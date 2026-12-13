@@ -20,7 +20,6 @@ import 'package:spacesound/features/player/playback_controller.dart';
 import 'package:spacesound/core/storage/settings_repository.dart';
 import 'package:spacesound/core/utils/app_logger.dart';
 import 'package:system_tray/system_tray.dart';
-import 'package:window_manager/window_manager.dart';
 import 'package:window_manager/src/legacy/window_manager.dart';
 import 'package:window_manager/src/legacy/window_listener.dart';
 

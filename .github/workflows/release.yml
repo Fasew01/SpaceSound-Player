@@ -45,11 +45,12 @@ jobs:
         run: |
           mkdir -p android/keystore
           echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > android/keystore/spacesound-release.jks
-          printf 'storePassword=%s
-keyPassword=%s
-keyAlias=%s
-storeFile=../keystore/spacesound-release.jks
-'             "${{ secrets.ANDROID_KEYSTORE_PASSWORD }}"             "${{ secrets.ANDROID_KEY_PASSWORD }}"             "${{ secrets.ANDROID_KEY_ALIAS }}" > android/key.properties
+          {
+            echo "storePassword=${{ secrets.ANDROID_KEYSTORE_PASSWORD }}"
+            echo "keyPassword=${{ secrets.ANDROID_KEY_PASSWORD }}"
+            echo "keyAlias=${{ secrets.ANDROID_KEY_ALIAS }}"
+            echo "storeFile=../keystore/spacesound-release.jks"
+          } > android/key.properties
       - run: flutter pub get
       - run: flutter build apk --release
       - name: Upload Android artifact
