@@ -113,9 +113,7 @@ final class MySpaceController extends Notifier<MySpaceState> {
     _reset();
     await loadMore();
     if (waveActive && state.tracks.isNotEmpty) {
-      unawaited(
-        ref.read(playbackProvider.notifier).playAll(state.tracks, index: 0),
-      );
+      await ref.read(playbackProvider.notifier).playAll(state.tracks, index: 0);
     }
   }
 
@@ -138,9 +136,7 @@ final class MySpaceController extends Notifier<MySpaceState> {
     _reset();
     await loadMore();
     if (waveActive && state.tracks.isNotEmpty) {
-      unawaited(
-        ref.read(playbackProvider.notifier).playAll(state.tracks, index: 0),
-      );
+      await ref.read(playbackProvider.notifier).playAll(state.tracks, index: 0);
     }
   }
 

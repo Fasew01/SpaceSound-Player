@@ -295,13 +295,13 @@ class AppLocalizationsRu extends AppLocalizations {
   String get mySpaceForeign => 'Иностранный';
 
   @override
-  String get mySpaceFavorites => 'Моё любимое';
+  String get mySpaceFavorites => 'Любимое';
 
   @override
   String get mySpaceBalance => 'Баланс';
 
   @override
-  String get mySpaceDiscover => 'Незнакомое';
+  String get mySpaceDiscover => 'Новое';
 
   @override
   String get mySpaceFilterMood => 'Настроение';
@@ -313,7 +313,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get mySpaceFilterLanguage => 'Язык';
 
   @override
-  String get mySpaceFilterFamiliarity => 'Знакомость';
+  String get mySpaceFilterFamiliarity => 'Открытия';
 
   @override
   String get mySpaceReset => 'Сбросить';

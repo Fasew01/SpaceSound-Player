@@ -33,9 +33,8 @@ class LyricsPanel extends ConsumerStatefulWidget {
 }
 
 class _LyricsPanelState extends ConsumerState<LyricsPanel> {
-  static const double _lineHeight = 64;
-
   final ScrollController _controller = ScrollController();
+  final GlobalKey _activeKey = GlobalKey();
   int _highlighted = -1;
   double? _dragSeconds;
 
@@ -354,7 +353,6 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
     }
     return ListView.builder(
       controller: _controller,
-      itemExtent: _lineHeight,
       itemCount: lines.length,
       itemBuilder: (context, i) {
         final active = i == index;
@@ -364,27 +362,31 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
             : (distance == 1 ? 0.7 : (distance == 2 ? 0.45 : 0.25));
         final fontSize = active ? 28.0 : (distance == 1 ? 20.0 : 18.0);
         return GestureDetector(
+          key: active ? _activeKey : null,
           onTap: () => ref.read(playbackProvider.notifier).seek(lines[i].time),
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: AnimatedOpacity(
-              duration: const Duration(milliseconds: 250),
-              opacity: opacity,
-              child: AnimatedDefaultTextStyle(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: AnimatedOpacity(
                 duration: const Duration(milliseconds: 250),
-                curve: Curves.easeOutCubic,
-                style: (theme.textTheme.titleMedium ?? const TextStyle())
-                    .copyWith(
-                      fontSize: fontSize,
-                      color: active
-                          ? const Color(0xFFFFFFFF)
-                          : theme.colorScheme.onSurfaceVariant,
-                      fontWeight: active ? FontWeight.w700 : FontWeight.w400,
-                    ),
-                child: Text(
-                  lines[i].text.isEmpty ? '♪' : lines[i].text,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
+                opacity: opacity,
+                child: AnimatedDefaultTextStyle(
+                  duration: const Duration(milliseconds: 250),
+                  curve: Curves.easeOutCubic,
+                  style: (theme.textTheme.titleMedium ?? const TextStyle())
+                      .copyWith(
+                        fontSize: fontSize,
+                        color: active
+                            ? const Color(0xFFFFFFFF)
+                            : theme.colorScheme.onSurfaceVariant,
+                        fontWeight: active ? FontWeight.w700 : FontWeight.w400,
+                      ),
+                  child: Text(
+                    lines[i].text.isEmpty ? '♪' : lines[i].text,
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
               ),
             ),
@@ -395,17 +397,17 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
   }
 
   void _scrollTo(int index) {
-    if (!_controller.hasClients || index < 0) return;
-    final viewport = _controller.position.viewportDimension;
-    final target = (index * _lineHeight - viewport / 2 + _lineHeight / 2).clamp(
-      0.0,
-      _controller.position.maxScrollExtent,
-    );
-    _controller.animateTo(
-      target,
-      duration: const Duration(milliseconds: 400),
-      curve: Curves.easeOutCubic,
-    );
+    if (index < 0) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final context = _activeKey.currentContext;
+      if (context == null) return;
+      Scrollable.ensureVisible(
+        context,
+        duration: const Duration(milliseconds: 650),
+        curve: Curves.easeInOutCubic,
+        alignment: 0.3,
+      );
+    });
   }
 
   static String _format(Duration value) {

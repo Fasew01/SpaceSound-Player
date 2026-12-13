@@ -662,7 +662,7 @@ abstract class AppLocalizations {
   /// No description provided for @mySpaceFavorites.
   ///
   /// In ru, this message translates to:
-  /// **'Моё любимое'**
+  /// **'Любимое'**
   String get mySpaceFavorites;
 
   /// No description provided for @mySpaceBalance.
@@ -674,7 +674,7 @@ abstract class AppLocalizations {
   /// No description provided for @mySpaceDiscover.
   ///
   /// In ru, this message translates to:
-  /// **'Незнакомое'**
+  /// **'Новое'**
   String get mySpaceDiscover;
 
   /// No description provided for @mySpaceFilterMood.
@@ -698,7 +698,7 @@ abstract class AppLocalizations {
   /// No description provided for @mySpaceFilterFamiliarity.
   ///
   /// In ru, this message translates to:
-  /// **'Знакомость'**
+  /// **'Открытия'**
   String get mySpaceFilterFamiliarity;
 
   /// No description provided for @mySpaceReset.

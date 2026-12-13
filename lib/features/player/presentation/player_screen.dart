@@ -51,26 +51,28 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     return Scaffold(
       appBar: AppBar(
         title: Text(l10n.playerNowPlaying),
-        actions: [
-          IconButton(
-            tooltip: l10n.playerAddToQueue,
-            icon: const Icon(Icons.playlist_add),
-            onPressed: () => notifier.enqueue(track),
-          ),
-          IconButton(
-            tooltip: l10n.queueTitle,
-            icon: const Icon(Icons.queue_music),
-            onPressed: () => context.push('/queue'),
-          ),
-          IconButton(
-            tooltip: state.liked ? l10n.playerUnlike : l10n.playerLike,
-            icon: Icon(
-              state.liked ? Icons.favorite : Icons.favorite_border,
-              color: state.liked ? colors.error : null,
-            ),
-            onPressed: notifier.toggleLike,
-          ),
-        ],
+        actions: wide
+            ? null
+            : [
+                IconButton(
+                  tooltip: l10n.playerAddToQueue,
+                  icon: const Icon(Icons.playlist_add),
+                  onPressed: () => notifier.enqueue(track),
+                ),
+                IconButton(
+                  tooltip: l10n.queueTitle,
+                  icon: const Icon(Icons.queue_music),
+                  onPressed: () => context.push('/queue'),
+                ),
+                IconButton(
+                  tooltip: state.liked ? l10n.playerUnlike : l10n.playerLike,
+                  icon: Icon(
+                    state.liked ? Icons.favorite : Icons.favorite_border,
+                    color: state.liked ? colors.error : null,
+                  ),
+                  onPressed: notifier.toggleLike,
+                ),
+              ],
       ),
       body: CoverBackdrop(
         url: track.artworkUrl,

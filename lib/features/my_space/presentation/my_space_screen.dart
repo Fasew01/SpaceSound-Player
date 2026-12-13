@@ -53,6 +53,9 @@ class _MySpaceScreenState extends ConsumerState<MySpaceScreen>
     final l10n = AppLocalizations.of(context);
     final settings = ref.watch(settingsProvider);
     final likes = ref.watch(likesProvider);
+    if (!likes.hasValue) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
     if (!settings.onboardingDone && (likes.value?.isEmpty ?? true)) {
       return const OnboardingScreen();
     }
@@ -431,7 +434,7 @@ class _CosmicPainter extends CustomPainter {
     final radius = size.shortestSide / 2;
     final (primary, secondary) = _palette(mood);
     final t = progress * math.pi * 2;
-    final breath = playing ? 1.0 + 0.05 * math.sin(t * 0.8) : 1.0;
+    final breath = playing ? 1.0 + 0.05 * math.sin(t) : 1.0;
 
     // Einstein-ring style gravitational arcs with a soft volumetric glow.
     for (var i = 0; i < 3; i++) {
@@ -447,7 +450,7 @@ class _CosmicPainter extends CustomPainter {
         ..strokeWidth = 8.0
         ..color = (i == 0 ? primary : secondary).withValues(alpha: 0.18)
         ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 22);
-      final start = t * (i.isEven ? 1.0 : -0.72) + i * 1.1;
+      final start = t * (i.isEven ? 1.0 : -1.0) + i * 1.1;
       canvas.drawArc(
         Rect.fromCircle(center: center, radius: arcRadius),
         start,
@@ -473,7 +476,7 @@ class _CosmicPainter extends CustomPainter {
     final rng = math.Random(7);
     for (var i = 0; i < 14; i++) {
       final threadRadius = radius * (0.46 + i * 0.036);
-      final speed = 0.35 + rng.nextDouble() * 0.95;
+      final speed = 1 + (i % 3);
       final start = t * speed + i * 0.55;
       final sweep = math.pi * (1.05 + rng.nextDouble() * 0.9);
       final paint = Paint()
@@ -520,7 +523,7 @@ class _CosmicPainter extends CustomPainter {
     final particlePaint = Paint();
     final particleRng = math.Random(99);
     for (var i = 0; i < 46; i++) {
-      final angle = t * 0.5 + i * math.pi / 23 + particleRng.nextDouble();
+      final angle = t + i * math.pi / 23 + particleRng.nextDouble();
       final distance = radius * (0.5 + particleRng.nextDouble() * 0.42);
       final x = center.dx + distance * math.cos(angle);
       final y = center.dy + distance * math.sin(angle) * 0.42;

@@ -5,7 +5,6 @@ import 'package:spacesound/core/i18n/generated/app_localizations.dart';
 import 'package:spacesound/features/player/playback_controller.dart';
 import 'package:spacesound/shared/widgets/cover_art.dart';
 import 'package:spacesound/shared/widgets/empty_state.dart';
-import 'package:spacesound/shared/widgets/screen_body.dart';
 
 /// Playback queue: reorder is not supported yet, but tracks can be removed.
 class QueueScreen extends ConsumerWidget {
@@ -18,9 +17,12 @@ class QueueScreen extends ConsumerWidget {
     final state = ref.watch(playbackProvider);
     final notifier = ref.read(playbackProvider.notifier);
 
-    return ScreenBody(
-      title: l10n.queueTitle,
-      child: state.queue.isEmpty
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(l10n.queueTitle),
+        leading: BackButton(onPressed: () => context.pop()),
+      ),
+      body: state.queue.isEmpty
           ? EmptyState(
               icon: Icons.queue_music,
               title: l10n.queueEmptyTitle,
@@ -32,7 +34,7 @@ class QueueScreen extends ConsumerWidget {
                 final track = state.queue[index];
                 final isCurrent = index == state.index;
                 return ListTile(
-                  contentPadding: EdgeInsets.zero,
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 16),
                   leading: CoverArt(url: track.artworkUrl, size: 44, radius: 8),
                   title: Text(
                     track.title,
