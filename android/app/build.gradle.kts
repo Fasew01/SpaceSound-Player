@@ -6,7 +6,8 @@ plugins {
 
 android {
     namespace = "com.fasew01.spacesound"
-    compileSdk = flutter.compileSdkVersion
+    // permission_handler_android 14.x requires API 37 at compile time.
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
