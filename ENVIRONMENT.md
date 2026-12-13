@@ -9,11 +9,11 @@
 | Framework revision | 493b58a7f9 (2026-12-10) |
 | Dart | 3.14.3 |
 | DevTools | 2.61.0 |
-| Android SDK | `C:\Android`, build-tools 35.0.0, платформы android-35/36, лицензии приняты |
+| Android SDK | `C:\Android`, build-tools 35.0.0/36.0.0, платформы android-35/36/37, NDK 28.2, CMake 3.22.1, лицензии приняты |
 | JDK | Microsoft OpenJDK 17, `C:\Android\jdk` |
 | Windows-сборка | Visual Studio Build Tools 2026 (18.11.3), C++ desktop workload |
 | Git / gh | установлены, `gh` авторизован как `Fasew01` (https) |
-| Тестовое устройство | Honor 200 Pro (Android, MagicOS) |
+| Тестовое устройство | Honor 200 Pro, Android 17 (API 37), MagicOS; отладка по Wi-Fi (USB-отладка не поднялась) |
 | macOS | нет; iOS собирается только в GitHub Actions на macOS-раннере |
 
 ## Параметры проекта

@@ -22,6 +22,10 @@
 | package_info_plus | BSD-3-Clause |
 | url_launcher | BSD-3-Clause |
 | intl | BSD-3-Clause |
+| just_audio | MIT |
+| audio_service | MIT |
+| audio_session | MIT |
+| permission_handler | MIT |
 
 ## Инструменты разработки
 
