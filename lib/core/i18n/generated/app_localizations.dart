@@ -712,6 +712,102 @@ abstract class AppLocalizations {
   /// In ru, this message translates to:
   /// **'Применить'**
   String get mySpaceApply;
+
+  /// No description provided for @onboardingTitle.
+  ///
+  /// In ru, this message translates to:
+  /// **'Выберите любимые жанры'**
+  String get onboardingTitle;
+
+  /// No description provided for @onboardingSubtitle.
+  ///
+  /// In ru, this message translates to:
+  /// **'Мы подстроим волну под ваши вкусы.'**
+  String get onboardingSubtitle;
+
+  /// No description provided for @onboardingStart.
+  ///
+  /// In ru, this message translates to:
+  /// **'Начать слушать'**
+  String get onboardingStart;
+
+  /// No description provided for @onboardingSkip.
+  ///
+  /// In ru, this message translates to:
+  /// **'Пропустить'**
+  String get onboardingSkip;
+
+  /// No description provided for @settingsFavoriteGenres.
+  ///
+  /// In ru, this message translates to:
+  /// **'Любимые жанры'**
+  String get settingsFavoriteGenres;
+
+  /// No description provided for @lyricsCollapse.
+  ///
+  /// In ru, this message translates to:
+  /// **'Свернуть'**
+  String get lyricsCollapse;
+
+  /// No description provided for @genrePop.
+  ///
+  /// In ru, this message translates to:
+  /// **'Поп'**
+  String get genrePop;
+
+  /// No description provided for @genreRock.
+  ///
+  /// In ru, this message translates to:
+  /// **'Рок'**
+  String get genreRock;
+
+  /// No description provided for @genreRap.
+  ///
+  /// In ru, this message translates to:
+  /// **'Рэп / Хип-хоп'**
+  String get genreRap;
+
+  /// No description provided for @genreElectronic.
+  ///
+  /// In ru, this message translates to:
+  /// **'Электроника'**
+  String get genreElectronic;
+
+  /// No description provided for @genrePhonk.
+  ///
+  /// In ru, this message translates to:
+  /// **'Фонк'**
+  String get genrePhonk;
+
+  /// No description provided for @genreIndie.
+  ///
+  /// In ru, this message translates to:
+  /// **'Инди'**
+  String get genreIndie;
+
+  /// No description provided for @genreMetal.
+  ///
+  /// In ru, this message translates to:
+  /// **'Метал'**
+  String get genreMetal;
+
+  /// No description provided for @genreLofi.
+  ///
+  /// In ru, this message translates to:
+  /// **'Лоу-фай'**
+  String get genreLofi;
+
+  /// No description provided for @genreClassical.
+  ///
+  /// In ru, this message translates to:
+  /// **'Классика / Саундтреки'**
+  String get genreClassical;
+
+  /// No description provided for @genreRnb.
+  ///
+  /// In ru, this message translates to:
+  /// **'R&B'**
+  String get genreRnb;
 }
 
 class _AppLocalizationsDelegate

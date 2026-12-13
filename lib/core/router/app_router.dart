@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:spacesound/features/library/presentation/library_screen.dart';
 import 'package:spacesound/features/my_space/presentation/my_space_screen.dart';
+import 'package:spacesound/features/onboarding/presentation/onboarding_screen.dart';
 import 'package:spacesound/features/player/presentation/player_screen.dart';
 import 'package:spacesound/features/player/presentation/queue_screen.dart';
 import 'package:spacesound/features/settings/presentation/backup_screen.dart';
@@ -78,6 +79,11 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/backup',
         name: 'backup',
         builder: (context, state) => const BackupScreen(),
+      ),
+      GoRoute(
+        path: '/onboarding',
+        name: 'onboarding',
+        builder: (context, state) => const OnboardingScreen(),
       ),
     ],
   );

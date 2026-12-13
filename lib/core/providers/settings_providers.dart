@@ -28,6 +28,14 @@ final class SettingsNotifier extends Notifier<AppSettings> {
   void setCoverCacheLimit(int megabytes) =>
       _update(state.copyWith(coverCacheLimitMb: megabytes));
 
+  /// Saves the favorite genres chosen during onboarding.
+  void setFavoriteGenres(List<String> genres) =>
+      _update(state.copyWith(favoriteGenres: genres));
+
+  /// Marks the onboarding genre picker as completed.
+  void setOnboardingDone(bool done) =>
+      _update(state.copyWith(onboardingDone: done));
+
   void _update(AppSettings next) {
     state = next;
     unawaited(ref.read(settingsRepositoryProvider).save(next));

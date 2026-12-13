@@ -13,6 +13,8 @@ final class AppSettings {
     this.language = AppLanguage.system,
     this.proxy = ProxyConfig.none,
     this.coverCacheLimitMb = 200,
+    this.favoriteGenres = const <String>[],
+    this.onboardingDone = false,
   });
 
   /// OLED black background.
@@ -27,17 +29,27 @@ final class AppSettings {
   /// Disk cache limit for album covers, in megabytes.
   final int coverCacheLimitMb;
 
+  /// Favorite genres chosen during onboarding.
+  final List<String> favoriteGenres;
+
+  /// Whether the onboarding genre picker has been completed.
+  final bool onboardingDone;
+
   /// Copy with changed fields.
   AppSettings copyWith({
     bool? oled,
     AppLanguage? language,
     ProxyConfig? proxy,
     int? coverCacheLimitMb,
+    List<String>? favoriteGenres,
+    bool? onboardingDone,
   }) => AppSettings(
     oled: oled ?? this.oled,
     language: language ?? this.language,
     proxy: proxy ?? this.proxy,
     coverCacheLimitMb: coverCacheLimitMb ?? this.coverCacheLimitMb,
+    favoriteGenres: favoriteGenres ?? this.favoriteGenres,
+    onboardingDone: onboardingDone ?? this.onboardingDone,
   );
 }
 
@@ -59,6 +71,8 @@ final class SettingsRepository {
   static const String _proxyUserKey = 'proxy.username';
   static const String _proxyPasswordKey = 'proxy.password';
   static const String _coverCacheLimitKey = 'settings.coverCacheLimitMb';
+  static const String _favoriteGenresKey = 'settings.favoriteGenres';
+  static const String _onboardingDoneKey = 'settings.onboardingDone';
 
   /// Plain preferences.
   final SharedPreferences prefs;
@@ -89,6 +103,9 @@ final class SettingsRepository {
     return AppSettings(
       oled: prefs.getBool(_oledKey) ?? false,
       coverCacheLimitMb: prefs.getInt(_coverCacheLimitKey) ?? 200,
+      favoriteGenres:
+          prefs.getStringList(_favoriteGenresKey) ?? const <String>[],
+      onboardingDone: prefs.getBool(_onboardingDoneKey) ?? false,
       language: AppLanguage.values.firstWhere(
         (value) => value.name == prefs.getString(_languageKey),
         orElse: () => AppLanguage.system,
@@ -106,6 +123,8 @@ final class SettingsRepository {
   Future<void> save(AppSettings settings, {String? proxyPassword}) async {
     await prefs.setBool(_oledKey, settings.oled);
     await prefs.setInt(_coverCacheLimitKey, settings.coverCacheLimitMb);
+    await prefs.setStringList(_favoriteGenresKey, settings.favoriteGenres);
+    await prefs.setBool(_onboardingDoneKey, settings.onboardingDone);
     await prefs.setString(_languageKey, settings.language.name);
     await prefs.setString(_proxyKindKey, settings.proxy.kind.name);
     await prefs.setString(_proxyHostKey, settings.proxy.host);

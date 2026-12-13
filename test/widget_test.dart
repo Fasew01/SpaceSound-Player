@@ -21,7 +21,7 @@ Future<void> _pumpApp(
   List<Object> overrides = const [],
   MusicSource? source,
 }) async {
-  SharedPreferences.setMockInitialValues({});
+  SharedPreferences.setMockInitialValues({'settings.onboardingDone': true});
   final prefs = await SharedPreferences.getInstance();
   final database = AppDatabase(NativeDatabase.memory());
   addTearDown(database.close);

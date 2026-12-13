@@ -1,7 +1,11 @@
+import 'dart:async';
+import 'dart:ui' as ui;
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:spacesound/core/db/app_database.dart';
 import 'package:spacesound/core/providers/db_providers.dart';
 import 'package:spacesound/core/providers/network_providers.dart';
+import 'package:spacesound/core/providers/settings_providers.dart';
 import 'package:spacesound/features/my_space/domain/match_score.dart';
 import 'package:spacesound/features/player/playback_controller.dart';
 import 'package:spacesound/features/sources/models/source_track.dart';
@@ -86,6 +90,9 @@ final class MySpaceController extends Notifier<MySpaceState> {
   Set<String> _likedArtists = <String>{};
   Set<String> _historyArtists = <String>{};
   Set<String> _likedTitles = <String>{};
+  Map<String, DateTime> _likedDates = <String, DateTime>{};
+  Set<String> _favoriteGenres = <String>{};
+  int _likesCount = 0;
 
   @override
   MySpaceState build() => const MySpaceState();
@@ -122,7 +129,9 @@ final class MySpaceController extends Notifier<MySpaceState> {
     _reset();
     await loadMore();
     if (wasPlaying && state.tracks.isNotEmpty) {
-      ref.read(playbackProvider.notifier).playAll(state.tracks, index: 0);
+      unawaited(
+        ref.read(playbackProvider.notifier).playAll(state.tracks, index: 0),
+      );
     }
   }
 
@@ -201,6 +210,9 @@ final class MySpaceController extends Notifier<MySpaceState> {
           vocal: state.vocal,
           language: state.language,
           familiarity: state.familiarity,
+          favoriteGenres: _favoriteGenres,
+          likesCount: _likesCount,
+          likedDates: _likedDates,
         ),
       ));
     }
@@ -222,6 +234,21 @@ final class MySpaceController extends Notifier<MySpaceState> {
     _historyArtists = {
       for (final entry in history) normalizeText(entry.artist),
     };
+    // Most recent like date per artist, for the recency boost.
+    _likedDates = <String, DateTime>{};
+    for (final like in likes) {
+      final key = normalizeText(like.artist);
+      final previous = _likedDates[key];
+      if (previous == null || like.likedAt.isAfter(previous)) {
+        _likedDates[key] = like.likedAt;
+      }
+    }
+    _likesCount = likes.length;
+    try {
+      _favoriteGenres = ref.read(settingsProvider).favoriteGenres.toSet();
+    } catch (_) {
+      _favoriteGenres = <String>{};
+    }
     for (final entry in history) {
       final key =
           '${entry.source}|'
@@ -253,6 +280,32 @@ final class MySpaceController extends Notifier<MySpaceState> {
         state.mood.genre,
       ],
     ];
+
+    // Starting language balance: fades out as likes accumulate.
+    final skewWeight = (1.0 - _likesCount / 25.0).clamp(0.0, 1.0);
+    final systemRu = ui.PlatformDispatcher.instance.locale.languageCode == 'ru';
+    final skewQueries = <String>[];
+    if (state.language == LanguageFilter.any && skewWeight > 0) {
+      final count = (skewWeight * 4).round().clamp(1, 4);
+      if (systemRu) {
+        const russian = [
+          'русская музыка',
+          'русский поп',
+          'русский рок',
+          'русский рэп',
+        ];
+        skewQueries.addAll(russian.take(count));
+      } else {
+        const foreign = [
+          'english music',
+          'pop hits',
+          'indie rock',
+          'electronic',
+        ];
+        skewQueries.addAll(foreign.take(count));
+      }
+    }
+
     if (state.language == LanguageFilter.ru) {
       _queries = [
         'русская музыка',
@@ -260,9 +313,10 @@ final class MySpaceController extends Notifier<MySpaceState> {
         'русский рок',
         'русский рэп',
         ...base.map((q) => '$q русский'),
+        ...skewQueries,
       ];
     } else {
-      _queries = base;
+      _queries = [...base, ...skewQueries];
     }
     _cursor = 0;
   }

@@ -322,4 +322,52 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get mySpaceApply => 'Apply';
+
+  @override
+  String get onboardingTitle => 'Pick your favorite genres';
+
+  @override
+  String get onboardingSubtitle => 'We will tune the wave to your taste.';
+
+  @override
+  String get onboardingStart => 'Start listening';
+
+  @override
+  String get onboardingSkip => 'Skip';
+
+  @override
+  String get settingsFavoriteGenres => 'Favorite genres';
+
+  @override
+  String get lyricsCollapse => 'Collapse';
+
+  @override
+  String get genrePop => 'Pop';
+
+  @override
+  String get genreRock => 'Rock';
+
+  @override
+  String get genreRap => 'Rap / Hip-hop';
+
+  @override
+  String get genreElectronic => 'Electronic';
+
+  @override
+  String get genrePhonk => 'Phonk';
+
+  @override
+  String get genreIndie => 'Indie';
+
+  @override
+  String get genreMetal => 'Metal';
+
+  @override
+  String get genreLofi => 'Lo-fi';
+
+  @override
+  String get genreClassical => 'Classical / Soundtracks';
+
+  @override
+  String get genreRnb => 'R&B';
 }

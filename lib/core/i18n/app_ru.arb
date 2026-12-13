@@ -115,5 +115,21 @@
   "mySpaceFilterLanguage": "Язык",
   "mySpaceFilterFamiliarity": "Знакомость",
   "mySpaceReset": "Сбросить",
-  "mySpaceApply": "Применить"
+  "mySpaceApply": "Применить",
+  "onboardingTitle": "Выберите любимые жанры",
+  "onboardingSubtitle": "Мы подстроим волну под ваши вкусы.",
+  "onboardingStart": "Начать слушать",
+  "onboardingSkip": "Пропустить",
+  "settingsFavoriteGenres": "Любимые жанры",
+  "lyricsCollapse": "Свернуть",
+  "genrePop": "Поп",
+  "genreRock": "Рок",
+  "genreRap": "Рэп / Хип-хоп",
+  "genreElectronic": "Электроника",
+  "genrePhonk": "Фонк",
+  "genreIndie": "Инди",
+  "genreMetal": "Метал",
+  "genreLofi": "Лоу-фай",
+  "genreClassical": "Классика / Саундтреки",
+  "genreRnb": "R&B"
 }

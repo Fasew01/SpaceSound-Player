@@ -320,4 +320,52 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get mySpaceApply => 'Применить';
+
+  @override
+  String get onboardingTitle => 'Выберите любимые жанры';
+
+  @override
+  String get onboardingSubtitle => 'Мы подстроим волну под ваши вкусы.';
+
+  @override
+  String get onboardingStart => 'Начать слушать';
+
+  @override
+  String get onboardingSkip => 'Пропустить';
+
+  @override
+  String get settingsFavoriteGenres => 'Любимые жанры';
+
+  @override
+  String get lyricsCollapse => 'Свернуть';
+
+  @override
+  String get genrePop => 'Поп';
+
+  @override
+  String get genreRock => 'Рок';
+
+  @override
+  String get genreRap => 'Рэп / Хип-хоп';
+
+  @override
+  String get genreElectronic => 'Электроника';
+
+  @override
+  String get genrePhonk => 'Фонк';
+
+  @override
+  String get genreIndie => 'Инди';
+
+  @override
+  String get genreMetal => 'Метал';
+
+  @override
+  String get genreLofi => 'Лоу-фай';
+
+  @override
+  String get genreClassical => 'Классика / Саундтреки';
+
+  @override
+  String get genreRnb => 'R&B';
 }

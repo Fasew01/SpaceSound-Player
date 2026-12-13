@@ -1,16 +1,15 @@
 import 'dart:math' as math;
-import 'dart:ui';
 
-import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:spacesound/core/i18n/generated/app_localizations.dart';
 import 'package:spacesound/features/my_space/domain/match_score.dart';
+import 'package:spacesound/core/providers/db_providers.dart';
+import 'package:spacesound/core/providers/settings_providers.dart';
 import 'package:spacesound/features/my_space/presentation/my_space_controller.dart';
+import 'package:spacesound/features/onboarding/presentation/onboarding_screen.dart';
 import 'package:spacesound/features/player/playback_controller.dart';
 import 'package:spacesound/shared/widgets/cover_art.dart';
-import 'package:spacesound/shared/widgets/empty_state.dart';
 import 'package:spacesound/shared/widgets/screen_body.dart';
 
 /// Start tab: endless recommendation queue with a mood switch (spec 8.3).
@@ -52,6 +51,11 @@ class _MySpaceScreenState extends ConsumerState<MySpaceScreen>
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    final settings = ref.watch(settingsProvider);
+    final likes = ref.watch(likesProvider);
+    if (!settings.onboardingDone && (likes.value?.isEmpty ?? true)) {
+      return const OnboardingScreen();
+    }
     final state = ref.watch(mySpaceProvider);
     final playing = ref.watch(playbackProvider.select((s) => s.playing));
     final current = ref.watch(playbackProvider.select((s) => s.current));
@@ -192,9 +196,38 @@ class _MySpaceScreenState extends ConsumerState<MySpaceScreen>
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        l10n.mySpaceTune,
-                        style: Theme.of(context).textTheme.titleLarge,
+                      Row(
+                        children: [
+                          Text(
+                            l10n.mySpaceTune,
+                            style: Theme.of(context).textTheme.titleLarge,
+                          ),
+                          const Spacer(),
+                          Builder(
+                            builder: (context) {
+                              final hasFilter =
+                                  current.vocal != VocalFilter.any ||
+                                  current.language != LanguageFilter.any ||
+                                  current.familiarity != Familiarity.balance;
+                              if (!hasFilter) return const SizedBox.shrink();
+                              return TextButton(
+                                onPressed: () async {
+                                  await notifier.setFilters(
+                                    vocal: VocalFilter.any,
+                                    language: LanguageFilter.any,
+                                    familiarity: Familiarity.balance,
+                                  );
+                                  setSheetState(() {});
+                                },
+                                child: Text(l10n.mySpaceReset),
+                              );
+                            },
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.close_rounded),
+                            onPressed: () => Navigator.pop(context),
+                          ),
+                        ],
                       ),
                       const SizedBox(height: 16),
                       _FilterGroup(
@@ -277,31 +310,7 @@ class _MySpaceScreenState extends ConsumerState<MySpaceScreen>
                           );
                         }).toList(),
                       ),
-                      const SizedBox(height: 20),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: OutlinedButton(
-                              onPressed: () async {
-                                await notifier.setFilters(
-                                  vocal: VocalFilter.any,
-                                  language: LanguageFilter.any,
-                                  familiarity: Familiarity.balance,
-                                );
-                                setSheetState(() {});
-                              },
-                              child: Text(l10n.mySpaceReset),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: FilledButton(
-                              onPressed: () => Navigator.pop(context),
-                              child: Text(l10n.mySpaceApply),
-                            ),
-                          ),
-                        ],
-                      ),
+                      const SizedBox(height: 12),
                     ],
                   ),
                 ),

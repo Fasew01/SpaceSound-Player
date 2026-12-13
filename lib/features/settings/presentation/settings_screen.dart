@@ -141,6 +141,16 @@ class SettingsScreen extends ConsumerWidget {
           ),
           ListTile(
             contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.interests_outlined),
+            title: Text(l10n.settingsFavoriteGenres),
+            onTap: () {
+              ref.read(settingsProvider.notifier).setOnboardingDone(false);
+              ref.read(settingsProvider.notifier).setFavoriteGenres(const []);
+              context.push('/onboarding');
+            },
+          ),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
             leading: const Icon(Icons.monitor_heart_outlined),
             title: Text(l10n.settingsDiagnostics),
             subtitle: Text(l10n.settingsDiagnosticsSoon),

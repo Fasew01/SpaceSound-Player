@@ -109,5 +109,21 @@
   "mySpaceFilterLanguage": "Language",
   "mySpaceFilterFamiliarity": "Familiarity",
   "mySpaceReset": "Reset",
-  "mySpaceApply": "Apply"
+  "mySpaceApply": "Apply",
+  "onboardingTitle": "Pick your favorite genres",
+  "onboardingSubtitle": "We will tune the wave to your taste.",
+  "onboardingStart": "Start listening",
+  "onboardingSkip": "Skip",
+  "settingsFavoriteGenres": "Favorite genres",
+  "lyricsCollapse": "Collapse",
+  "genrePop": "Pop",
+  "genreRock": "Rock",
+  "genreRap": "Rap / Hip-hop",
+  "genreElectronic": "Electronic",
+  "genrePhonk": "Phonk",
+  "genreIndie": "Indie",
+  "genreMetal": "Metal",
+  "genreLofi": "Lo-fi",
+  "genreClassical": "Classical / Soundtracks",
+  "genreRnb": "R&B"
 }

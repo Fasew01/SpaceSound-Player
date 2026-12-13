@@ -6,7 +6,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:spacesound/core/backup/profile_backup.dart';
-import 'package:spacesound/core/db/app_database.dart';
 import 'package:spacesound/core/db/library_repository.dart';
 import 'package:spacesound/core/i18n/generated/app_localizations.dart';
 import 'package:spacesound/core/providers/db_providers.dart';

@@ -1,3 +1,5 @@
+import 'dart:math' show max;
+
 import 'package:spacesound/features/sources/models/source_track.dart';
 
 /// Mood of the My Space selection (spec 8.3).
@@ -126,13 +128,32 @@ int matchScore({
   VocalFilter vocal = VocalFilter.any,
   LanguageFilter language = LanguageFilter.any,
   Familiarity familiarity = Familiarity.balance,
+  Set<String> favoriteGenres = const <String>{},
+  int likesCount = 0,
+  Map<String, DateTime>? likedDates,
+  DateTime? now,
 }) {
   var score = 0;
   final artist = normalizeText(track.artist);
   final title = normalizeText(track.title);
   final haystack = '$title $artist';
 
-  if (likedArtists.contains(artist)) score += 4;
+  if (likedArtists.contains(artist)) {
+    score += 4;
+    // Recency boost: recent likes weigh more than month-old ones.
+    final reference = now ?? DateTime.now();
+    final likedAt = likedDates?[artist];
+    if (likedAt != null) {
+      final days = reference.difference(likedAt).inDays.abs();
+      if (days <= 7) {
+        score += 3;
+      } else if (days <= 14) {
+        score += 2;
+      } else if (days <= 30) {
+        score += 1;
+      }
+    }
+  }
   if (historyArtists.contains(artist)) score += 2;
   if (likedArtists.contains(artist) && historyArtists.contains(artist)) {
     score += 1;
@@ -214,8 +235,37 @@ int matchScore({
       break;
   }
 
+  // Favorite genres from onboarding: strong bonus on start, fading with likes.
+  final genreWeight = max(0.0, 1.0 - likesCount / 25.0);
+  if (genreWeight > 0 && favoriteGenres.isNotEmpty) {
+    final haystackLower = haystack.toLowerCase();
+    for (final genre in favoriteGenres) {
+      final keywords = _keywordsForGenre(genre);
+      if (keywords.any((word) => haystackLower.contains(word))) {
+        score += (4 * genreWeight).round();
+      }
+    }
+  }
+
   return score;
 }
+
+/// Keywords associated with an onboarding genre key.
+const Map<String, List<String>> _genreKeywords = {
+  'pop': ['pop', 'dance', 'hit'],
+  'rock': ['rock', 'guitar', 'band'],
+  'rap': ['rap', 'hip', 'trap', 'beat'],
+  'electronic': ['electro', 'edm', 'synth', 'techno', 'house', 'dance'],
+  'phonk': ['phonk', 'drift'],
+  'indie': ['indie', 'alternative'],
+  'metal': ['metal', 'heavy', 'core'],
+  'lofi': ['lofi', 'lo-fi', 'chill'],
+  'classical': ['classical', 'orchestra', 'soundtrack', 'piano', 'score'],
+  'rnb': ['r&b', 'rnb', 'soul'],
+};
+
+List<String> _keywordsForGenre(String genre) =>
+    _genreKeywords[genre.toLowerCase()] ?? const <String>[];
 
 /// Vocal character filter for the My Space wave.
 enum VocalFilter { any, vocal, instrumental, remix }
