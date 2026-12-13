@@ -20,7 +20,6 @@ final audioEngineProvider = Provider<AudioEngine>((ref) {
   return engine;
 });
 
-
 /// System media handler. Overridden in `main()`.
 final mediaHandlerProvider = Provider<MediaHandler>(
   (ref) => throw StateError('mediaHandlerProvider is not overridden'),

@@ -15,17 +15,16 @@ jobs:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.24.0'
+          flutter-version: '3.50.3'
           channel: stable
       - run: flutter pub get
       - run: flutter build windows --release
       - name: Zip Windows build
-        run: |
-          cd build/windows/x64/runner/Release
-          7z a ../../../../spacesound-windows.zip *
+        run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath spacesound-windows.zip
       - name: Upload Windows artifact
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ github.ref_name }}
           files: spacesound-windows.zip
 
   build-android:
@@ -38,13 +37,14 @@ jobs:
           java-version: '17'
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.24.0'
+          flutter-version: '3.50.3'
           channel: stable
       - run: flutter pub get
       - run: flutter build apk --release
       - name: Upload Android artifact
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ github.ref_name }}
           files: build/app/outputs/flutter-apk/app-release.apk
 
   build-ios:
@@ -53,7 +53,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.24.0'
+          flutter-version: '3.50.3'
           channel: stable
       - run: flutter pub get
       - run: flutter build ios --release --no-codesign
@@ -64,5 +64,5 @@ jobs:
       - name: Upload iOS artifact
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ github.ref_name }}
           files: spacesound-ios.zip
-EOF

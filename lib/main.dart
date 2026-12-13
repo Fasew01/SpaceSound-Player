@@ -76,7 +76,12 @@ Future<void> main() async {
     await _registerHotkeys(container);
   }
 
-  runApp(UncontrolledProviderScope(container: container, child: const SpaceSoundApp()));
+  runApp(
+    UncontrolledProviderScope(
+      container: container,
+      child: const SpaceSoundApp(),
+    ),
+  );
 }
 
 Future<void> _setupTray(ProviderContainer container) async {
@@ -86,12 +91,37 @@ Future<void> _setupTray(ProviderContainer container) async {
     iconPath: 'windows/runner/resources/app_icon.ico',
   );
   await tray.setContextMenu([
-    MenuItem(label: 'Play/Pause', onClicked: () { unawaited(container.read(playbackProvider.notifier).togglePlay()); }),
-    MenuItem(label: 'Next', onClicked: () { unawaited(container.read(playbackProvider.notifier).next()); }),
-    MenuItem(label: 'Previous', onClicked: () { unawaited(container.read(playbackProvider.notifier).previous()); }),
+    MenuItem(
+      label: 'Play/Pause',
+      onClicked: () {
+        unawaited(container.read(playbackProvider.notifier).togglePlay());
+      },
+    ),
+    MenuItem(
+      label: 'Next',
+      onClicked: () {
+        unawaited(container.read(playbackProvider.notifier).next());
+      },
+    ),
+    MenuItem(
+      label: 'Previous',
+      onClicked: () {
+        unawaited(container.read(playbackProvider.notifier).previous());
+      },
+    ),
     MenuSeparator(),
-    MenuItem(label: 'Show', onClicked: () { unawaited(windowManager.show()); }),
-    MenuItem(label: 'Quit', onClicked: () { unawaited(windowManager.destroy()); }),
+    MenuItem(
+      label: 'Show',
+      onClicked: () {
+        unawaited(windowManager.show());
+      },
+    ),
+    MenuItem(
+      label: 'Quit',
+      onClicked: () {
+        unawaited(windowManager.destroy());
+      },
+    ),
   ]);
   tray.registerSystemTrayEventHandler((eventName) {
     if (eventName == "leftMouseUp") {
@@ -103,24 +133,15 @@ Future<void> _setupTray(ProviderContainer container) async {
 Future<void> _registerHotkeys(ProviderContainer container) async {
   final notifier = container.read(playbackProvider.notifier);
   await hotKeyManager.register(
-    HotKey(
-      key: PhysicalKeyboardKey.mediaPlayPause,
-      modifiers: [],
-    ),
+    HotKey(key: PhysicalKeyboardKey.mediaPlayPause, modifiers: []),
     keyDownHandler: (_) => notifier.togglePlay(),
   );
   await hotKeyManager.register(
-    HotKey(
-      key: PhysicalKeyboardKey.mediaTrackNext,
-      modifiers: [],
-    ),
+    HotKey(key: PhysicalKeyboardKey.mediaTrackNext, modifiers: []),
     keyDownHandler: (_) => notifier.next(),
   );
   await hotKeyManager.register(
-    HotKey(
-      key: PhysicalKeyboardKey.mediaTrackPrevious,
-      modifiers: [],
-    ),
+    HotKey(key: PhysicalKeyboardKey.mediaTrackPrevious, modifiers: []),
     keyDownHandler: (_) => notifier.previous(),
   );
 }

@@ -188,7 +188,11 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
     if (index < state.index) newIndex -= 1;
     if (index == state.index) {
       newIndex = newIndex.clamp(0, queue.length - 1);
-      state = state.copyWith(queue: queue, index: newIndex, position: Duration.zero);
+      state = state.copyWith(
+        queue: queue,
+        index: newIndex,
+        position: Duration.zero,
+      );
       await _loadCurrent();
     } else {
       state = state.copyWith(
@@ -216,7 +220,9 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
           id: track.ref.toString(),
           title: track.title,
           artist: track.artist,
-          artUri: track.artworkUrl != null ? Uri.tryParse(track.artworkUrl!) : null,
+          artUri: track.artworkUrl != null
+              ? Uri.tryParse(track.artworkUrl!)
+              : null,
           duration: track.duration ?? state.duration,
         ),
       );
@@ -235,13 +241,14 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
     state = state.copyWith(liked: liked);
   }
 
-  AudioProcessingState _mapAudioProcessing(ProcessingState state) => switch (state) {
-    ProcessingState.idle => AudioProcessingState.idle,
-    ProcessingState.loading => AudioProcessingState.loading,
-    ProcessingState.buffering => AudioProcessingState.buffering,
-    ProcessingState.ready => AudioProcessingState.ready,
-    ProcessingState.completed => AudioProcessingState.completed,
-  };
+  AudioProcessingState _mapAudioProcessing(ProcessingState state) =>
+      switch (state) {
+        ProcessingState.idle => AudioProcessingState.idle,
+        ProcessingState.loading => AudioProcessingState.loading,
+        ProcessingState.buffering => AudioProcessingState.buffering,
+        ProcessingState.ready => AudioProcessingState.ready,
+        ProcessingState.completed => AudioProcessingState.completed,
+      };
 
   void _syncPlaybackState({
     Duration? position,

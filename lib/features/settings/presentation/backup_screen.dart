@@ -56,15 +56,15 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       final likes = LikesRepository(db);
       final tracks = <SourceTrack>[];
       if (input.startsWith('http')) {
-        tracks.addAll(await (source as SoundCloudSource).client.resolvePlaylist(input));
+        tracks.addAll(
+          await (source as SoundCloudSource).client.resolvePlaylist(input),
+        );
       } else {
         for (final line in input.split('\n')) {
           final trimmed = line.trim();
           if (trimmed.isEmpty) continue;
           final parts = trimmed.split(RegExp(r'\s*[-—]\s*'));
-          final query = parts.length >= 2
-              ? '${parts[0]} ${parts[1]}'
-              : trimmed;
+          final query = parts.length >= 2 ? '${parts[0]} ${parts[1]}' : trimmed;
           final found = await source.searchTracks(query, limit: 1);
           if (found.isNotEmpty) tracks.add(found.first);
         }
@@ -164,8 +164,10 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       title: l10n.backupTitle,
       child: ListView(
         children: [
-          Text(l10n.backupImportPlaylist,
-              style: Theme.of(context).textTheme.titleSmall),
+          Text(
+            l10n.backupImportPlaylist,
+            style: Theme.of(context).textTheme.titleSmall,
+          ),
           const SizedBox(height: 8),
           TextField(
             controller: _importController,
@@ -181,8 +183,10 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
             child: Text(l10n.backupImport),
           ),
           const Divider(height: 24),
-          Text(l10n.backupExport,
-              style: Theme.of(context).textTheme.titleSmall),
+          Text(
+            l10n.backupExport,
+            style: Theme.of(context).textTheme.titleSmall,
+          ),
           const SizedBox(height: 8),
           FilledButton(
             onPressed: _busy ? null : _exportProfile,
@@ -202,8 +206,10 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
             child: Text(l10n.backupImportFile),
           ),
           const Divider(height: 24),
-          Text(l10n.backupWebDav,
-              style: Theme.of(context).textTheme.titleSmall),
+          Text(
+            l10n.backupWebDav,
+            style: Theme.of(context).textTheme.titleSmall,
+          ),
           const SizedBox(height: 8),
           TextField(
             controller: _webDavUrlController,
@@ -247,10 +253,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
               ),
             ],
           ),
-          if (_status != null) ...[
-            const SizedBox(height: 12),
-            Text(_status!),
-          ],
+          if (_status != null) ...[const SizedBox(height: 12), Text(_status!)],
         ],
       ),
     );

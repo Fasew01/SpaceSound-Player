@@ -19,22 +19,27 @@ abstract final class ProfileBackup {
   }
 
   /// Replaces the local profile with [data].
-  static Future<void> importData(AppDatabase db, Map<String, dynamic> data) async {
+  static Future<void> importData(
+    AppDatabase db,
+    Map<String, dynamic> data,
+  ) async {
     await db.delete(db.likes).go();
     await db.delete(db.historyEntries).go();
     await db.delete(db.queueItems).go();
     for (final raw in (data['likes'] as List? ?? const [])) {
-      await db.into(db.likes).insert(Like.fromJson(raw as Map<String, dynamic>));
+      await db
+          .into(db.likes)
+          .insert(Like.fromJson(raw as Map<String, dynamic>));
     }
     for (final raw in (data['history'] as List? ?? const [])) {
-      await db.into(db.historyEntries).insert(
-        HistoryEntry.fromJson(raw as Map<String, dynamic>),
-      );
+      await db
+          .into(db.historyEntries)
+          .insert(HistoryEntry.fromJson(raw as Map<String, dynamic>));
     }
     for (final raw in (data['queue'] as List? ?? const [])) {
-      await db.into(db.queueItems).insert(
-        QueueItem.fromJson(raw as Map<String, dynamic>),
-      );
+      await db
+          .into(db.queueItems)
+          .insert(QueueItem.fromJson(raw as Map<String, dynamic>));
     }
   }
 
