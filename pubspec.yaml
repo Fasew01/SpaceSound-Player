@@ -1,0 +1,49 @@
+name: spacesound
+description: "SpaceSound — cross-platform open-source music player aggregator."
+publish_to: 'none'
+
+# App version. Development builds stay at 0.0.1+1 until the first public
+# release (see docs/DECISIONS.md and the project spec, section 15.4).
+version: 0.0.1+1
+
+environment:
+  sdk: ^3.14.3
+
+# Versions are pinned exactly (no caret). Add packages with
+# `flutter pub add <package>`, then pin the resolved version.
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+
+  material_ui: 1.13.0
+  cupertino_icons: 1.0.9
+
+  flutter_riverpod: 3.5.0
+  go_router: 18.2.0
+
+  dio: 5.11.1
+  connectivity_plus: 7.3.2
+
+  logger: 2.8.0
+  shared_preferences: 2.5.6
+  path_provider: 2.1.6
+  flutter_secure_storage: 11.2.0
+
+  package_info_plus: 10.2.2
+  url_launcher: 6.3.3
+
+  intl: 0.20.3
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+  flutter_lints: 6.0.0
+  mocktail: 1.0.5
+  build_runner: 2.17.1
+
+flutter:
+  generate: true
+  uses-material-design: true

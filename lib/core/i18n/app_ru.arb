@@ -1,0 +1,11 @@
+{
+  "@@locale": "ru",
+  "appTitle": "SpaceSound",
+  "@appTitle": {
+    "description": "Название приложения"
+  },
+  "homeTagline": "Музыкальный плеер-агрегатор",
+  "@homeTagline": {
+    "description": "Короткий подзаголовок на стартовом экране"
+  }
+}

@@ -1,0 +1,42 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:spacesound/app.dart';
+import 'package:spacesound/core/providers/app_providers.dart';
+import 'package:spacesound/core/utils/app_logger.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+
+  final appLogger = await AppLogger.create();
+  _installErrorHandlers(appLogger);
+
+  runApp(
+    ProviderScope(
+      overrides: [loggerProvider.overrideWithValue(appLogger)],
+      child: const SpaceSoundApp(),
+    ),
+  );
+}
+
+void _installErrorHandlers(AppLogger appLogger) {
+  FlutterError.onError = (details) {
+    appLogger.error(
+      'FlutterError: ${details.exceptionAsString()}',
+      error: details.exception,
+      stackTrace: details.stack,
+    );
+    FlutterError.presentError(details);
+  };
+
+  PlatformDispatcher.instance.onError = (error, stackTrace) {
+    appLogger.error(
+      'Uncaught platform error',
+      error: error,
+      stackTrace: stackTrace,
+    );
+    return true;
+  };
+}
