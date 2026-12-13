@@ -8,6 +8,11 @@ typedef StreamUriResolver = Future<Uri> Function(TrackRef ref);
 ///
 /// Android and iOS use the native player; Windows uses the WinRT backend from
 /// `just_audio_windows` (gate Г2: `media_kit` cannot open HLS).
+/// Thrown when a newer load supersedes the current one.
+class LoadCancelledException implements Exception {
+  const LoadCancelledException();
+}
+
 final class JustAudioEngine implements AudioEngine {
   /// Creates the engine. [resolveStream] must return a fresh stream URL.
   JustAudioEngine({required this.resolveStream});
@@ -16,6 +21,8 @@ final class JustAudioEngine implements AudioEngine {
   final StreamUriResolver resolveStream;
   final ja.AudioPlayer _player = ja.AudioPlayer();
   bool _initialized = false;
+  int _operationId = 0;
+  static const Duration _timeout = Duration(seconds: 8);
 
   @override
   Future<void> init() async {
@@ -32,18 +39,45 @@ final class JustAudioEngine implements AudioEngine {
   @override
   Future<void> load(TrackRef ref, {Duration? startAt}) async {
     await init();
+    final op = ++_operationId;
     final uri = await resolveStream(ref);
-    await _player.setUrl(uri.toString(), initialPosition: startAt);
+    if (op != _operationId) {
+      throw const LoadCancelledException();
+    }
+    await _player
+        .setUrl(uri.toString(), initialPosition: startAt)
+        .timeout(_timeout);
+    if (op != _operationId) {
+      throw const LoadCancelledException();
+    }
   }
 
   @override
-  Future<void> play() => _player.play();
+  Future<void> play() async {
+    try {
+      await _player.play().timeout(_timeout);
+    } catch (_) {
+      // Ignore native failures so the UI stays responsive.
+    }
+  }
 
   @override
-  Future<void> pause() => _player.pause();
+  Future<void> pause() async {
+    try {
+      await _player.pause().timeout(_timeout);
+    } catch (_) {
+      // Ignore native failures so the UI stays responsive.
+    }
+  }
 
   @override
-  Future<void> stop() => _player.stop();
+  Future<void> stop() async {
+    try {
+      await _player.stop().timeout(_timeout);
+    } catch (_) {
+      // Ignore native failures so the UI stays responsive.
+    }
+  }
 
   @override
   Future<void> seek(Duration position) => _player.seek(position);

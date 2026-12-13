@@ -76,30 +76,36 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       ),
       body: CoverBackdrop(
         url: track.artworkUrl,
-        child: SafeArea(
-          child: wide
-              ? _wideLayout(
-                  context,
-                  track,
-                  state,
-                  notifier,
-                  colors,
-                  l10n,
-                  total,
-                  maxSeconds,
-                  seconds,
-                )
-              : _narrowLayout(
-                  context,
-                  track,
-                  state,
-                  notifier,
-                  colors,
-                  l10n,
-                  total,
-                  maxSeconds,
-                  seconds,
-                ),
+        child: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 350),
+          switchInCurve: Curves.easeOutCubic,
+          switchOutCurve: Curves.easeOutCubic,
+          child: SafeArea(
+            key: ValueKey(track.id),
+            child: wide
+                ? _wideLayout(
+                    context,
+                    track,
+                    state,
+                    notifier,
+                    colors,
+                    l10n,
+                    total,
+                    maxSeconds,
+                    seconds,
+                  )
+                : _narrowLayout(
+                    context,
+                    track,
+                    state,
+                    notifier,
+                    colors,
+                    l10n,
+                    total,
+                    maxSeconds,
+                    seconds,
+                  ),
+          ),
         ),
       ),
     );

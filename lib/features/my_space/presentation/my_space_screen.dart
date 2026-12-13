@@ -229,128 +229,136 @@ class _MySpaceScreenState extends ConsumerState<MySpaceScreen>
           builder: (context, setSheetState) {
             final current = ref.watch(mySpaceProvider);
             return SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: SingleChildScrollView(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 540),
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: SingleChildScrollView(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            l10n.mySpaceTune,
-                            style: Theme.of(context).textTheme.titleLarge,
-                          ),
-                          const Spacer(),
-                          Builder(
-                            builder: (context) {
-                              final hasFilter =
-                                  current.vocal != VocalFilter.any ||
-                                  current.language != LanguageFilter.any ||
-                                  current.familiarity != Familiarity.balance;
-                              if (!hasFilter) return const SizedBox.shrink();
-                              return TextButton(
-                                onPressed: () async {
-                                  await notifier.setFilters(
-                                    vocal: VocalFilter.any,
-                                    language: LanguageFilter.any,
-                                    familiarity: Familiarity.balance,
+                          Row(
+                            children: [
+                              Text(
+                                l10n.mySpaceTune,
+                                style: Theme.of(context).textTheme.titleLarge,
+                              ),
+                              const Spacer(),
+                              Builder(
+                                builder: (context) {
+                                  final hasFilter =
+                                      current.vocal != VocalFilter.any ||
+                                      current.language != LanguageFilter.any ||
+                                      current.familiarity !=
+                                          Familiarity.balance;
+                                  if (!hasFilter) {
+                                    return const SizedBox.shrink();
+                                  }
+                                  return TextButton(
+                                    onPressed: () async {
+                                      await notifier.setFilters(
+                                        vocal: VocalFilter.any,
+                                        language: LanguageFilter.any,
+                                        familiarity: Familiarity.balance,
+                                      );
+                                      setSheetState(() {});
+                                    },
+                                    child: Text(l10n.mySpaceReset),
                                   );
+                                },
+                              ),
+                              IconButton(
+                                icon: const Icon(Icons.close_rounded),
+                                onPressed: () => Navigator.pop(context),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 16),
+                          _FilterGroup(
+                            title: l10n.mySpaceFilterMood,
+                            children: Mood.values.map((m) {
+                              final label = switch (m) {
+                                Mood.calm => l10n.moodCalm,
+                                Mood.energy => l10n.moodEnergy,
+                                Mood.sad => l10n.mySpaceSad,
+                                Mood.focus => l10n.moodFocus,
+                                Mood.night => l10n.moodNight,
+                                Mood.drive => l10n.mySpaceDrive,
+                              };
+                              return _NeonChip(
+                                label: label,
+                                selected: current.mood == m,
+                                onTap: () async {
+                                  await notifier.setMood(m);
                                   setSheetState(() {});
                                 },
-                                child: Text(l10n.mySpaceReset),
                               );
-                            },
+                            }).toList(),
                           ),
-                          IconButton(
-                            icon: const Icon(Icons.close_rounded),
-                            onPressed: () => Navigator.pop(context),
+                          const SizedBox(height: 12),
+                          _FilterGroup(
+                            title: l10n.mySpaceFilterCharacter,
+                            children: VocalFilter.values.map((v) {
+                              final label = switch (v) {
+                                VocalFilter.any => l10n.mySpaceAny,
+                                VocalFilter.vocal => l10n.mySpaceVocal,
+                                VocalFilter.instrumental =>
+                                  l10n.mySpaceInstrumental,
+                                VocalFilter.remix => l10n.mySpaceRemix,
+                              };
+                              return _NeonChip(
+                                label: label,
+                                selected: current.vocal == v,
+                                onTap: () async {
+                                  await notifier.setFilters(vocal: v);
+                                  setSheetState(() {});
+                                },
+                              );
+                            }).toList(),
                           ),
+                          const SizedBox(height: 12),
+                          _FilterGroup(
+                            title: l10n.mySpaceFilterLanguage,
+                            children: LanguageFilter.values.map((v) {
+                              final label = switch (v) {
+                                LanguageFilter.any => l10n.mySpaceAny,
+                                LanguageFilter.ru => l10n.mySpaceRu,
+                                LanguageFilter.foreign => l10n.mySpaceForeign,
+                              };
+                              return _NeonChip(
+                                label: label,
+                                selected: current.language == v,
+                                onTap: () async {
+                                  await notifier.setFilters(language: v);
+                                  setSheetState(() {});
+                                },
+                              );
+                            }).toList(),
+                          ),
+                          const SizedBox(height: 12),
+                          _FilterGroup(
+                            title: l10n.mySpaceFilterFamiliarity,
+                            children: Familiarity.values.map((v) {
+                              final label = switch (v) {
+                                Familiarity.favorites => l10n.mySpaceFavorites,
+                                Familiarity.balance => l10n.mySpaceBalance,
+                                Familiarity.discover => l10n.mySpaceDiscover,
+                              };
+                              return _NeonChip(
+                                label: label,
+                                selected: current.familiarity == v,
+                                onTap: () async {
+                                  await notifier.setFilters(familiarity: v);
+                                  setSheetState(() {});
+                                },
+                              );
+                            }).toList(),
+                          ),
+                          const SizedBox(height: 12),
                         ],
                       ),
-                      const SizedBox(height: 16),
-                      _FilterGroup(
-                        title: l10n.mySpaceFilterMood,
-                        children: Mood.values.map((m) {
-                          final label = switch (m) {
-                            Mood.calm => l10n.moodCalm,
-                            Mood.energy => l10n.moodEnergy,
-                            Mood.sad => l10n.mySpaceSad,
-                            Mood.focus => l10n.moodFocus,
-                            Mood.night => l10n.moodNight,
-                            Mood.drive => l10n.mySpaceDrive,
-                          };
-                          return _NeonChip(
-                            label: label,
-                            selected: current.mood == m,
-                            onTap: () async {
-                              await notifier.setMood(m);
-                              setSheetState(() {});
-                            },
-                          );
-                        }).toList(),
-                      ),
-                      const SizedBox(height: 12),
-                      _FilterGroup(
-                        title: l10n.mySpaceFilterCharacter,
-                        children: VocalFilter.values.map((v) {
-                          final label = switch (v) {
-                            VocalFilter.any => l10n.mySpaceAny,
-                            VocalFilter.vocal => l10n.mySpaceVocal,
-                            VocalFilter.instrumental =>
-                              l10n.mySpaceInstrumental,
-                            VocalFilter.remix => l10n.mySpaceRemix,
-                          };
-                          return _NeonChip(
-                            label: label,
-                            selected: current.vocal == v,
-                            onTap: () async {
-                              await notifier.setFilters(vocal: v);
-                              setSheetState(() {});
-                            },
-                          );
-                        }).toList(),
-                      ),
-                      const SizedBox(height: 12),
-                      _FilterGroup(
-                        title: l10n.mySpaceFilterLanguage,
-                        children: LanguageFilter.values.map((v) {
-                          final label = switch (v) {
-                            LanguageFilter.any => l10n.mySpaceAny,
-                            LanguageFilter.ru => l10n.mySpaceRu,
-                            LanguageFilter.foreign => l10n.mySpaceForeign,
-                          };
-                          return _NeonChip(
-                            label: label,
-                            selected: current.language == v,
-                            onTap: () async {
-                              await notifier.setFilters(language: v);
-                              setSheetState(() {});
-                            },
-                          );
-                        }).toList(),
-                      ),
-                      const SizedBox(height: 12),
-                      _FilterGroup(
-                        title: l10n.mySpaceFilterFamiliarity,
-                        children: Familiarity.values.map((v) {
-                          final label = switch (v) {
-                            Familiarity.favorites => l10n.mySpaceFavorites,
-                            Familiarity.balance => l10n.mySpaceBalance,
-                            Familiarity.discover => l10n.mySpaceDiscover,
-                          };
-                          return _NeonChip(
-                            label: label,
-                            selected: current.familiarity == v,
-                            onTap: () async {
-                              await notifier.setFilters(familiarity: v);
-                              setSheetState(() {});
-                            },
-                          );
-                        }).toList(),
-                      ),
-                      const SizedBox(height: 12),
-                    ],
+                    ),
                   ),
                 ),
               ),

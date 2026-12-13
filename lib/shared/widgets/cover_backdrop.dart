@@ -53,15 +53,24 @@ class _CoverBackdropState extends State<CoverBackdrop>
       fit: StackFit.expand,
       children: [
         if (widget.url != null && widget.url!.isNotEmpty)
-          ImageFiltered(
-            imageFilter: ImageFilter.blur(sigmaX: 55, sigmaY: 55),
-            child: CachedNetworkImage(
-              imageUrl: widget.url!,
-              fit: BoxFit.cover,
-              width: double.infinity,
-              height: double.infinity,
-              placeholder: (_, _) => Container(color: Colors.black),
-              errorWidget: (_, _, _) => Container(color: Colors.black),
+          ClipRect(
+            child: Transform.scale(
+              scale: 1.15,
+              child: ImageFiltered(
+                imageFilter: ImageFilter.blur(
+                  sigmaX: 45,
+                  sigmaY: 45,
+                  tileMode: TileMode.clamp,
+                ),
+                child: CachedNetworkImage(
+                  imageUrl: widget.url!,
+                  fit: BoxFit.cover,
+                  width: double.infinity,
+                  height: double.infinity,
+                  placeholder: (_, _) => Container(color: Colors.black),
+                  errorWidget: (_, _, _) => Container(color: Colors.black),
+                ),
+              ),
             ),
           )
         else

@@ -57,6 +57,16 @@ android {
             signingConfig = if (keystorePropertiesFile.exists()) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
         }
     }
+
+    packaging {
+        jniLibs {
+            // media_kit is not used on Android (just_audio is). Drop its native libs.
+            excludes += setOf(
+                "lib/*/libmedia_kit*.so",
+                "lib/*/libmpv*.so",
+            )
+        }
+    }
 }
 
 kotlin {

@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:spacesound/core/audio/audio_engine.dart';
+import 'package:spacesound/core/audio/just_audio_engine.dart';
 import 'package:spacesound/core/providers/audio_providers.dart';
 import 'package:spacesound/core/providers/db_providers.dart';
 import 'package:spacesound/features/sources/models/source_track.dart';
@@ -369,6 +370,9 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
       state = state.copyWith(playing: true);
       _syncPlaybackState(playing: true);
     } catch (error) {
+      if (error is LoadCancelledException) {
+        return;
+      }
       state = state.copyWith(
         playing: false,
         processing: ProcessingState.idle,

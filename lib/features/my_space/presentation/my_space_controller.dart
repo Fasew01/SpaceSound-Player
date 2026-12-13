@@ -105,9 +105,6 @@ final class MySpaceController extends Notifier<MySpaceState> {
   /// Switches the mood and starts a new selection.
   Future<void> setMood(Mood mood) async {
     if (mood == state.mood) return;
-    final waveActive =
-        ref.read(playbackProvider).playing ||
-        ref.read(playbackProvider).queue.isNotEmpty;
     state = MySpaceState(
       mood: mood,
       vocal: state.vocal,
@@ -117,7 +114,7 @@ final class MySpaceController extends Notifier<MySpaceState> {
     );
     _reset();
     await loadMore();
-    if (waveActive && state.tracks.isNotEmpty) {
+    if (state.tracks.isNotEmpty) {
       await ref
           .read(playbackProvider.notifier)
           .playAll(state.tracks, index: 0, wave: true);
@@ -131,8 +128,6 @@ final class MySpaceController extends Notifier<MySpaceState> {
     LanguageFilter? language,
     Familiarity? familiarity,
   }) async {
-    final playback = ref.read(playbackProvider);
-    final waveActive = playback.playing || playback.queue.isNotEmpty;
     state = MySpaceState(
       mood: mood ?? state.mood,
       vocal: vocal ?? state.vocal,
@@ -142,7 +137,7 @@ final class MySpaceController extends Notifier<MySpaceState> {
     );
     _reset();
     await loadMore();
-    if (waveActive && state.tracks.isNotEmpty) {
+    if (state.tracks.isNotEmpty) {
       await ref
           .read(playbackProvider.notifier)
           .playAll(state.tracks, index: 0, wave: true);

@@ -14,13 +14,13 @@ class LyricsPanel extends ConsumerStatefulWidget {
   /// Creates the panel for [track].
   const LyricsPanel({
     super.key,
-    required this.track,
+    this.track,
     this.fullscreen = false,
     this.embedded = false,
   });
 
-  /// Track that is playing now.
-  final SourceTrack track;
+  /// Track that is playing now. When null, follows [playbackProvider].
+  final SourceTrack? track;
 
   /// Whether the panel is shown in fullscreen mode.
   final bool fullscreen;
@@ -47,7 +47,11 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final lyrics = ref.watch(lyricsProvider(widget.track));
+    final currentTrack = widget.track ?? ref.watch(playbackProvider).current;
+    if (currentTrack == null) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    final lyrics = ref.watch(lyricsProvider(currentTrack));
     final position = ref.watch(
       playbackProvider.select((state) => state.position),
     );
@@ -58,7 +62,7 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
       loading: () => const Center(child: CircularProgressIndicator()),
       error: (error, _) => _Message(
         text: l10n.lyricsNotFound,
-        onRetry: () => ref.invalidate(lyricsProvider(widget.track)),
+        onRetry: () => ref.invalidate(lyricsProvider(currentTrack)),
       ),
       data: (value) {
         if (value == null || value.isEmpty) {
@@ -74,7 +78,7 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
     );
 
     if (widget.fullscreen) {
-      return _fullscreen(context, l10n, theme, body, state);
+      return _fullscreen(context, l10n, theme, body, state, currentTrack);
     }
 
     if (widget.embedded) {
@@ -102,14 +106,11 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
                 icon: const Icon(Icons.fullscreen),
                 onPressed: () => showDialog<void>(
                   context: context,
-                  builder: (context) => Dialog.fullscreen(
+                  builder: (context) => const Dialog.fullscreen(
                     child: SafeArea(
                       child: Padding(
                         padding: const EdgeInsets.all(16),
-                        child: LyricsPanel(
-                          track: widget.track,
-                          fullscreen: true,
-                        ),
+                        child: LyricsPanel(fullscreen: true),
                       ),
                     ),
                   ),
@@ -130,21 +131,23 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
     ThemeData theme,
     Widget body,
     PlaybackSnapshot state,
+    SourceTrack track,
   ) {
-    final total = state.duration ?? widget.track.duration ?? Duration.zero;
+    final total = state.duration ?? track.duration ?? Duration.zero;
     final maxSeconds = total.inMilliseconds / 1000;
     final seconds = _dragSeconds ?? state.position.inMilliseconds / 1000;
     final colors = theme.colorScheme;
     final notifier = ref.read(playbackProvider.notifier);
 
     final content = SafeArea(
+      key: ValueKey(track.id),
       child: Column(
         children: [
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             child: Row(
               children: [
-                CoverArt(url: widget.track.artworkUrl, size: 40, radius: 8),
+                CoverArt(url: track.artworkUrl, size: 40, radius: 8),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(
@@ -152,13 +155,13 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
-                        widget.track.title,
+                        track.title,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.titleMedium,
                       ),
                       Text(
-                        widget.track.artist,
+                        track.artist,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.bodySmall?.copyWith(
@@ -325,7 +328,15 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
             Navigator.of(context).pop();
           }
         },
-        child: CoverBackdrop(url: widget.track.artworkUrl, child: content),
+        child: CoverBackdrop(
+          url: track.artworkUrl,
+          child: AnimatedSwitcher(
+            duration: const Duration(milliseconds: 350),
+            switchInCurve: Curves.easeOutCubic,
+            switchOutCurve: Curves.easeOutCubic,
+            child: content,
+          ),
+        ),
       ),
     );
   }

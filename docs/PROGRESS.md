@@ -438,6 +438,17 @@ Workflow `.github/workflows/ios-smoke.yml`: `workflow_dispatch` и push в ве�
   позиции > 300 мс — 360 мс. Задержка сегмента HLS через локальный прокси —
   0,2–1,0 с. Бюджет ≤ 2 с.
 
+## Релиз v1.3.0 — 14.12.2026
+
+- Усилен JustAudioEngine: _operationId, таймауты 8с, защита от гонок.
+- Полноэкранный текст подписан на playbackProvider, AnimatedSwitcher.
+- Исправлено размытие фона: ClipRect, blur 45, TileMode.clamp, scale 1.15.
+- Настройки My Space: Center + ConstrainedBox(540) + SingleChildScrollView,
+  автозапуск после смены фильтров.
+- Анимации: AnimatedSwitcher 350мс, караоке фокус 30%, дыхание кольца.
+- Android: исключены неиспользуемые media_kit .so.
+- Версия 1.3.0+1.
+
 ## Релиз v1.2.1 — 14.12.2026
 
 - Исправлена обрывка волны My Space: PlaybackController теперь дозагружает

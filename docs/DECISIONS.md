@@ -70,3 +70,12 @@
 - На последнем треке await loadMore перед переходом.
 - MySpaceController.loadMore накапливает >=12 новых уникальных треков.
 - Интеграционный тест 15 next() без остановки.
+
+## v1.3.0 — стабильность и UI
+
+- JustAudioEngine: _operationId, таймаут 8с, LoadCancelledException.
+- Полноэкранные тексты следят за playbackProvider и AnimatedSwitcher.
+- Фон: ClipRect + ImageFiltered blur 45 tileMode clamp + scale 1.15.
+- Настройки My Space: Center + ConstrainedBox(maxWidth 540) + SingleChildScrollView.
+- После смены фильтра очередь сбрасывается и воспроизведение запускается.
+- Android исключает media_kit/mpv .so.
