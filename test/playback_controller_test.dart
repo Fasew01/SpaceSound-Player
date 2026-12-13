@@ -73,13 +73,45 @@ void main() {
     expect(container.read(playbackProvider).current?.title, 'First');
   });
 
-  test('enqueue appends to the queue and saves it', () async {
+    test('enqueue appends to the queue and saves it', () async {
     final controller = container.read(playbackProvider.notifier);
+
     await controller.playAll([_tracks.first]);
 
     await controller.enqueue(_tracks.last);
 
     expect(container.read(playbackProvider).queue, hasLength(2));
     expect(await QueueRepository(db).load(), hasLength(2));
+  });
+
+  test('pause updates playback state', () async {
+    final controller = container.read(playbackProvider.notifier);
+
+    await controller.playAll(_tracks);
+    expect(container.read(playbackProvider).playing, isTrue);
+
+    await controller.pause();
+    expect(container.read(playbackProvider).playing, isFalse);
+  });
+
+  test('switching tracks loads the next track without overlap', () async {
+    final controller = container.read(playbackProvider.notifier);
+
+    await controller.playAll(_tracks);
+    await controller.next();
+
+    expect(container.read(playbackProvider).current?.title, 'Second');
+    expect(engine.loaded, hasLength(2));
+    expect(engine.loaded.last.sourceId, '2');
+  });
+
+  test('shutdown disposes the audio engine', () async {
+    final controller = container.read(playbackProvider.notifier);
+
+    await controller.playAll(_tracks);
+    await controller.shutdown();
+
+    expect(engine.disposed, isTrue);
+    expect(container.read(playbackProvider).current, isNull);
   });
 }

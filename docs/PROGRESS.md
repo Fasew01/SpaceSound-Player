@@ -438,6 +438,15 @@ Workflow `.github/workflows/ios-smoke.yml`: `workflow_dispatch` и push в ве�
   позиции > 300 мс — 360 мс. Задержка сегмента HLS через локальный прокси —
   0,2–1,0 с. Бюджет ≤ 2 с.
 
+## Хотфикс v1.1.3 — 14.12.2026
+
+- Исправлена пауза: `pause()`/`togglePlay()` обновляют состояние и вызывают
+  `player.pause()` напрямую; перед загрузкой нового трека вызывается `stop()`.
+- Добавлен `shutdown()` для корректного завершения на Windows (трей «Выход»
+  и `AppLifecycleListener`): `stop()` + `dispose()` + `exit(0)`.
+- Аудит: утечки и гонки проверены; CI дополнен установкой GTK/X11/Xi.
+- Версия `1.1.3+1`. Проверки: gen-l10n, format, analyze, test — зелёные.
+
 ## Хотфикс v0.1.1 — запуск на Android 17 — 13.12.2026
 
 - **MainActivity.** Наследование от `AudioServiceActivity` вместо `FlutterActivity`

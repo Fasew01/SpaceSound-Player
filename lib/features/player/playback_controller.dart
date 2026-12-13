@@ -138,12 +138,17 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
 
   /// Starts or resumes the current track.
   Future<void> togglePlay() async {
-    if (state.current == null) return;
+    final track = state.current;
+    if (track == null) return;
     final engine = _engine ?? await _ensureEngine();
     if (state.playing) {
       await engine.pause();
+      state = state.copyWith(playing: false);
+      _syncPlaybackState(playing: false);
     } else {
       await engine.play();
+      state = state.copyWith(playing: true);
+      _syncPlaybackState(playing: true);
     }
   }
 
@@ -181,7 +186,12 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
   }
 
   /// Stops playback.
-  Future<void> pause() async => _engine?.pause();
+  Future<void> pause() async {
+    final engine = _engine;
+    if (engine != null) await engine.pause();
+    state = state.copyWith(playing: false);
+    _syncPlaybackState(playing: false);
+  }
 
   /// Seeks to [position].
   Future<void> seek(Duration position) async {
@@ -244,6 +254,23 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
     });
   }
 
+  /// Releases the audio engine and stops playback. Used on app exit.
+  Future<void> shutdown() async {
+    _sleepTimer?.cancel();
+    _sleepTimer = null;
+    final engine = _engine;
+    if (engine != null) {
+      try {
+        await engine.stop();
+      } catch (_) {}
+      try {
+        await engine.dispose();
+      } catch (_) {}
+      _engine = null;
+    }
+    state = const PlaybackSnapshot();
+  }
+
   /// Plays the track at [index] in the current queue.
   Future<void> playAt(int index) async {
     if (index < 0 || index >= state.queue.length) return;
@@ -284,12 +311,16 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
     final track = state.current;
     if (track == null) return;
     final engine = await _ensureEngine();
+    await engine.stop();
     state = state.copyWith(
       processing: ProcessingState.loading,
       duration: track.duration,
+      playing: false,
     );
     await engine.load(track.ref);
     await engine.play();
+    state = state.copyWith(playing: true);
+    _syncPlaybackState(playing: true);
     try {
       final handler = ref.read(mediaHandlerProvider);
       handler?.mediaItem.add(

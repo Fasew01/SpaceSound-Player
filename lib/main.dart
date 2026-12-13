@@ -105,6 +105,11 @@ Future<void> _initBackgroundServices(ProviderContainer container) async {
       windowManager.addListener(_WindowListener(container));
       await _setupTray(container);
       await _registerHotkeys(container);
+      AppLifecycleListener(
+        onDetach: () {
+          unawaited(container.read(playbackProvider.notifier).shutdown());
+        },
+      );
     } catch (error, stackTrace) {
       try {
         container
@@ -155,8 +160,9 @@ Future<void> _setupTray(ProviderContainer container) async {
     ),
     MenuItem(
       label: 'Quit',
-      onClicked: () {
-        unawaited(windowManager.destroy());
+      onClicked: () async {
+        await container.read(playbackProvider.notifier).shutdown();
+        exit(0);
       },
     ),
   ]);
