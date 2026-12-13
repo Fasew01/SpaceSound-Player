@@ -132,7 +132,11 @@ class _MySpaceScreenState extends ConsumerState<MySpaceScreen>
                                 }
                                 ref
                                     .read(playbackProvider.notifier)
-                                    .playAll(state.tracks, index: 0);
+                                    .playAll(
+                                      state.tracks,
+                                      index: 0,
+                                      wave: true,
+                                    );
                               },
                               child: Icon(
                                 playing
@@ -162,6 +166,38 @@ class _MySpaceScreenState extends ConsumerState<MySpaceScreen>
                 style: Theme.of(context).textTheme.titleMedium
                     ?.copyWith(color: accent, fontWeight: FontWeight.w600),
               ),
+              const SizedBox(height: 12),
+              if (current != null) ...[
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    IconButton(
+                      icon: const Icon(Icons.skip_previous),
+                      onPressed: ref.read(playbackProvider.notifier).previous,
+                    ),
+                    IconButton.filled(
+                      icon: Icon(playing ? Icons.pause : Icons.play_arrow),
+                      onPressed: ref.read(playbackProvider.notifier).togglePlay,
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.skip_next),
+                      onPressed: ref.read(playbackProvider.notifier).next,
+                    ),
+                    IconButton(
+                      icon: Icon(
+                        ref.watch(playbackProvider.select((s) => s.liked))
+                            ? Icons.favorite
+                            : Icons.favorite_border,
+                        color:
+                            ref.watch(playbackProvider.select((s) => s.liked))
+                            ? Theme.of(context).colorScheme.error
+                            : null,
+                      ),
+                      onPressed: ref.read(playbackProvider.notifier).toggleLike,
+                    ),
+                  ],
+                ),
+              ],
               const SizedBox(height: 12),
               if (state.tracks.isEmpty)
                 Text(l10n.mySpaceEmptyTitle, textAlign: TextAlign.center),

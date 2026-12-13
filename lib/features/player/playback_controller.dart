@@ -7,6 +7,8 @@ import 'package:spacesound/core/audio/audio_engine.dart';
 import 'package:spacesound/core/providers/audio_providers.dart';
 import 'package:spacesound/core/providers/db_providers.dart';
 import 'package:spacesound/features/sources/models/source_track.dart';
+import 'package:spacesound/features/my_space/presentation/my_space_controller.dart';
+import 'package:spacesound/features/my_space/domain/match_score.dart';
 
 /// Repeat modes for the player.
 enum RepeatMode { off, all, one }
@@ -29,6 +31,7 @@ final class PlaybackSnapshot {
     this.repeat = RepeatMode.off,
     this.shuffle = false,
     this.sleepTimer = SleepTimer.off,
+    this.wave = false,
   });
 
   /// Tracks in play order.
@@ -64,6 +67,9 @@ final class PlaybackSnapshot {
   /// Sleep timer.
   final SleepTimer sleepTimer;
 
+  /// `true` when the queue comes from the My Space wave.
+  final bool wave;
+
   /// Current track, if any.
   SourceTrack? get current =>
       queue.isEmpty || index >= queue.length ? null : queue[index];
@@ -89,19 +95,23 @@ final class PlaybackSnapshot {
     RepeatMode? repeat,
     bool? shuffle,
     SleepTimer? sleepTimer,
-  }) => PlaybackSnapshot(
-    queue: queue ?? this.queue,
-    index: index ?? this.index,
-    playing: playing ?? this.playing,
-    position: position ?? this.position,
-    duration: duration ?? this.duration,
-    processing: processing ?? this.processing,
-    liked: liked ?? this.liked,
-    error: clearError ? null : (error ?? this.error),
-    repeat: repeat ?? this.repeat,
-    shuffle: shuffle ?? this.shuffle,
-    sleepTimer: sleepTimer ?? this.sleepTimer,
-  );
+    bool? wave,
+  }) {
+    return PlaybackSnapshot(
+      queue: queue ?? this.queue,
+      index: index ?? this.index,
+      playing: playing ?? this.playing,
+      position: position ?? this.position,
+      duration: duration ?? this.duration,
+      processing: processing ?? this.processing,
+      liked: liked ?? this.liked,
+      error: clearError ? null : (error ?? this.error),
+      repeat: repeat ?? this.repeat,
+      shuffle: shuffle ?? this.shuffle,
+      sleepTimer: sleepTimer ?? this.sleepTimer,
+      wave: wave ?? this.wave,
+    );
+  }
 }
 
 /// Player state: queue, transport controls, history and queue persistence.
@@ -123,7 +133,11 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
   }
 
   /// Plays [tracks] starting at [index].
-  Future<void> playAll(List<SourceTrack> tracks, {int index = 0}) async {
+  Future<void> playAll(
+    List<SourceTrack> tracks, {
+    int index = 0,
+    bool wave = false,
+  }) async {
     if (tracks.isEmpty) return;
     state = state.copyWith(
       queue: List<SourceTrack>.unmodifiable(tracks),
@@ -131,6 +145,7 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
       position: Duration.zero,
       duration: tracks[index].duration,
       playing: false,
+      wave: wave,
       clearError: true,
     );
     await _loadCurrent();
@@ -169,6 +184,25 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
         state = state.copyWith(index: 0, position: Duration.zero);
         await _loadCurrent();
         return;
+      }
+      if (state.wave) {
+        try {
+          await ref.read(mySpaceProvider.notifier).loadMore();
+        } catch (_) {}
+        final more = ref.read(mySpaceProvider).tracks;
+        final keys = state.queue.map(trackKey).toSet();
+        final toAdd = <SourceTrack>[];
+        for (final t in more) {
+          if (keys.add(trackKey(t))) toAdd.add(t);
+        }
+        if (toAdd.isNotEmpty) {
+          state = state.copyWith(
+            queue: [...state.queue, ...toAdd],
+          );
+          state = state.copyWith(index: state.index + 1, position: Duration.zero);
+          await _loadCurrent();
+          return;
+        }
       }
       await _engine?.stop();
       state = state.copyWith(playing: false, position: Duration.zero);
@@ -317,10 +351,33 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
       duration: track.duration,
       playing: false,
     );
-    await engine.load(track.ref);
-    await engine.play();
-    state = state.copyWith(playing: true);
-    _syncPlaybackState(playing: true);
+    try {
+      await engine.load(track.ref);
+      await engine.play();
+      state = state.copyWith(playing: true);
+      _syncPlaybackState(playing: true);
+    } catch (error) {
+      state = state.copyWith(
+        playing: false,
+        processing: ProcessingState.idle,
+        error: '$error',
+      );
+      final queue = [...state.queue];
+      if (queue.length > 1) {
+        queue.removeAt(state.index.clamp(0, queue.length - 1));
+        if (queue.isEmpty) {
+          state = const PlaybackSnapshot();
+          return;
+        }
+        state = state.copyWith(
+          queue: queue,
+          index: state.index.clamp(0, queue.length - 1),
+          position: Duration.zero,
+        );
+        await _loadCurrent();
+      }
+      return;
+    }
     try {
       final handler = ref.read(mediaHandlerProvider);
       handler?.mediaItem.add(

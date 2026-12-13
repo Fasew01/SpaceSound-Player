@@ -1,13 +1,15 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:spacesound/core/i18n/generated/app_localizations.dart';
+import 'package:spacesound/features/player/playback_controller.dart';
 import 'package:spacesound/features/player/presentation/mini_player.dart';
 
 /// Width from which the bottom bar becomes a left rail (section 8.2).
 const double _railBreakpoint = 900;
 
 /// Shell around the four main tabs: bottom bar on phones, rail on Windows.
-class AppShell extends StatelessWidget {
+class AppShell extends ConsumerWidget {
   /// Creates the shell for the router branch stack.
   const AppShell({super.key, required this.navigationShell});
 
@@ -20,8 +22,11 @@ class AppShell extends StatelessWidget {
   );
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
+    final hasTrack = ref.watch(
+      playbackProvider.select((state) => state.current != null),
+    );
     final tabs = <_Tab>[
       _Tab(Icons.rocket_launch_outlined, Icons.rocket_launch, l10n.navMySpace),
       _Tab(Icons.search_outlined, Icons.search, l10n.navSearch),
@@ -54,7 +59,17 @@ class AppShell extends StatelessWidget {
                   ],
                 ),
               ),
-              const MiniPlayer(),
+              AnimatedSlide(
+                offset: hasTrack ? Offset.zero : const Offset(0, 1),
+                duration: const Duration(milliseconds: 350),
+                curve: Curves.easeOutCubic,
+                child: AnimatedOpacity(
+                  opacity: hasTrack ? 1.0 : 0.0,
+                  duration: const Duration(milliseconds: 350),
+                  curve: Curves.easeOutCubic,
+                  child: const MiniPlayer(),
+                ),
+              ),
             ],
           ),
         ),
@@ -68,7 +83,17 @@ class AppShell extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const MiniPlayer(),
+            AnimatedSlide(
+              offset: hasTrack ? Offset.zero : const Offset(0, 1),
+              duration: const Duration(milliseconds: 350),
+              curve: Curves.easeOutCubic,
+              child: AnimatedOpacity(
+                opacity: hasTrack ? 1.0 : 0.0,
+                duration: const Duration(milliseconds: 350),
+                curve: Curves.easeOutCubic,
+                child: const MiniPlayer(),
+              ),
+            ),
             NavigationBar(
               selectedIndex: navigationShell.currentIndex,
               onDestinationSelected: _select,

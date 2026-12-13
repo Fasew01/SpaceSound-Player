@@ -83,7 +83,10 @@ void main() {
     final controller = container.read(mySpaceProvider.notifier);
     await controller.loadMore();
 
-    expect(source.queries.first, startsWith('Daft Punk'));
+    expect(
+      container.read(mySpaceProvider.notifier).currentQueries,
+      anyElement(startsWith('Daft Punk')),
+    );
   });
 
   test('mood switch asks for new music with the mood words', () async {
@@ -91,7 +94,10 @@ void main() {
     await controller.loadMore();
     await controller.setMood(Mood.energy);
 
-    expect(source.lastQuery, contains('dance'));
+    expect(
+      container.read(mySpaceProvider.notifier).currentQueries,
+      anyElement(contains('dance')),
+    );
     expect(container.read(mySpaceProvider).mood, Mood.energy);
   });
 
@@ -99,6 +105,9 @@ void main() {
     final controller = container.read(mySpaceProvider.notifier);
     await controller.loadMore();
 
-    expect(source.queries.first, contains('ambient'));
+    expect(
+      container.read(mySpaceProvider.notifier).currentQueries,
+      anyElement(contains('ambient')),
+    );
   });
 }

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -85,6 +86,10 @@ final class MySpaceController extends Notifier<MySpaceState> {
   static const int _cycles = 5;
 
   final Set<String> _seen = <String>{};
+  final Set<String> _sessionPlayed = <String>{};
+
+  /// Current search queries (for tests and debugging).
+  List<String> get currentQueries => List<String>.unmodifiable(_queries);
   List<String> _queries = const <String>[];
   int _cursor = 0;
   Set<String> _likedArtists = <String>{};
@@ -113,7 +118,9 @@ final class MySpaceController extends Notifier<MySpaceState> {
     _reset();
     await loadMore();
     if (waveActive && state.tracks.isNotEmpty) {
-      await ref.read(playbackProvider.notifier).playAll(state.tracks, index: 0);
+      await ref
+          .read(playbackProvider.notifier)
+          .playAll(state.tracks, index: 0, wave: true);
     }
   }
 
@@ -136,7 +143,9 @@ final class MySpaceController extends Notifier<MySpaceState> {
     _reset();
     await loadMore();
     if (waveActive && state.tracks.isNotEmpty) {
-      await ref.read(playbackProvider.notifier).playAll(state.tracks, index: 0);
+      await ref
+          .read(playbackProvider.notifier)
+          .playAll(state.tracks, index: 0, wave: true);
     }
   }
 
@@ -203,7 +212,9 @@ final class MySpaceController extends Notifier<MySpaceState> {
       }
       final key = trackKey(track);
       if (_seen.contains(key)) continue;
+      if (_sessionPlayed.contains(key)) continue;
       _seen.add(key);
+      _sessionPlayed.add(key);
       scored.add((
         track: track,
         score: matchScore(
@@ -259,6 +270,7 @@ final class MySpaceController extends Notifier<MySpaceState> {
           '${entry.source}|'
           '${normalizeText(entry.title)}|${normalizeText(entry.artist)}';
       _seen.add(key);
+      _sessionPlayed.add(key);
     }
 
     final seedArtists = <String>[
@@ -323,6 +335,7 @@ final class MySpaceController extends Notifier<MySpaceState> {
     } else {
       _queries = [...base, ...skewQueries];
     }
+    _queries = List<String>.from(_queries)..shuffle(math.Random());
     _cursor = 0;
   }
 

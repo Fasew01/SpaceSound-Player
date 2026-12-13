@@ -73,7 +73,7 @@ void main() {
     expect(container.read(playbackProvider).current?.title, 'First');
   });
 
-    test('enqueue appends to the queue and saves it', () async {
+  test('enqueue appends to the queue and saves it', () async {
     final controller = container.read(playbackProvider.notifier);
 
     await controller.playAll([_tracks.first]);

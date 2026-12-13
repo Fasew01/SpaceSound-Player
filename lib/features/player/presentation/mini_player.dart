@@ -39,10 +39,33 @@ class MiniPlayer extends ConsumerWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
-              trailing: IconButton(
-                tooltip: state.playing ? l10n.playerPause : l10n.playerPlay,
-                icon: Icon(state.playing ? Icons.pause : Icons.play_arrow),
-                onPressed: ref.read(playbackProvider.notifier).togglePlay,
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    tooltip: l10n.playerPrevious,
+                    icon: const Icon(Icons.skip_previous),
+                    onPressed: ref.read(playbackProvider.notifier).previous,
+                  ),
+                  IconButton(
+                    tooltip: state.playing ? l10n.playerPause : l10n.playerPlay,
+                    icon: Icon(state.playing ? Icons.pause : Icons.play_arrow),
+                    onPressed: ref.read(playbackProvider.notifier).togglePlay,
+                  ),
+                  IconButton(
+                    tooltip: l10n.playerNext,
+                    icon: const Icon(Icons.skip_next),
+                    onPressed: ref.read(playbackProvider.notifier).next,
+                  ),
+                  IconButton(
+                    tooltip: state.liked ? l10n.playerUnlike : l10n.playerLike,
+                    icon: Icon(
+                      state.liked ? Icons.favorite : Icons.favorite_border,
+                      color: state.liked ? colors.error : null,
+                    ),
+                    onPressed: ref.read(playbackProvider.notifier).toggleLike,
+                  ),
+                ],
               ),
             ),
           ],

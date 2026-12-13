@@ -33,10 +33,24 @@ final class SoundCloudSource implements MusicSource {
   /// player never talks to SoundCloud and the route stays the same.
   @override
   Future<Uri> resolveStream(TrackRef ref) async {
-    final playable = await client.resolvePlayable(ref);
-    if (playable.path.toLowerCase().endsWith('.m3u8')) {
-      return proxy.bridge(playable);
+    Object? lastError;
+    for (var attempt = 0; attempt < 2; attempt++) {
+      try {
+        final playable = await client.resolvePlayable(ref);
+        if (playable.toString().isEmpty) {
+          throw StateError('SoundCloud returned an empty stream URL');
+        }
+        if (playable.path.toLowerCase().endsWith('.m3u8')) {
+          return proxy.bridge(playable);
+        }
+        return playable;
+      } catch (error) {
+        lastError = error;
+        if (attempt == 0) {
+          await client.clientId(refresh: true);
+        }
+      }
     }
-    return playable;
+    throw lastError ?? StateError('SoundCloud stream unavailable');
   }
 }
