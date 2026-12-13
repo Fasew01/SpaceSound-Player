@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:spacesound/core/audio/audio_engine.dart';
 import 'package:spacesound/core/audio/just_audio_engine.dart';
+import 'package:spacesound/core/audio/media_handler.dart';
 
 /// Resolves a stream URL for a track. The source layer (step 6) overrides it.
 final streamResolverProvider = Provider<StreamUriResolver>(
@@ -18,3 +19,9 @@ final audioEngineProvider = Provider<AudioEngine>((ref) {
   ref.onDispose(engine.dispose);
   return engine;
 });
+
+
+/// System media handler. Overridden in `main()`.
+final mediaHandlerProvider = Provider<MediaHandler>(
+  (ref) => throw StateError('mediaHandlerProvider is not overridden'),
+);

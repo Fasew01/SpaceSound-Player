@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:audio_service/audio_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:spacesound/core/audio/audio_engine.dart';
 import 'package:spacesound/core/providers/audio_providers.dart';
@@ -208,11 +209,71 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
     );
     await engine.load(track.ref);
     await engine.play();
+    try {
+      final handler = ref.read(mediaHandlerProvider);
+      handler.mediaItem.add(
+        MediaItem(
+          id: track.ref.toString(),
+          title: track.title,
+          artist: track.artist,
+          artUri: track.artworkUrl != null ? Uri.tryParse(track.artworkUrl!) : null,
+          duration: track.duration ?? state.duration,
+        ),
+      );
+    } catch (_) {
+      // Media handler is not available in tests.
+    }
+    _syncPlaybackState(
+      position: Duration.zero,
+      playing: true,
+      processing: ProcessingState.loading,
+    );
     await ref.read(historyRepositoryProvider).record(track);
     ref.invalidate(recentHistoryProvider);
     await ref.read(queueRepositoryProvider).save(state.queue);
     final liked = await ref.read(likesRepositoryProvider).isLiked(track.ref);
     state = state.copyWith(liked: liked);
+  }
+
+  AudioProcessingState _mapAudioProcessing(ProcessingState state) => switch (state) {
+    ProcessingState.idle => AudioProcessingState.idle,
+    ProcessingState.loading => AudioProcessingState.loading,
+    ProcessingState.buffering => AudioProcessingState.buffering,
+    ProcessingState.ready => AudioProcessingState.ready,
+    ProcessingState.completed => AudioProcessingState.completed,
+  };
+
+  void _syncPlaybackState({
+    Duration? position,
+    bool? playing,
+    ProcessingState? processing,
+  }) {
+    try {
+      final handler = ref.read(mediaHandlerProvider);
+      handler.playbackState.add(
+        PlaybackState(
+          controls: const [
+            MediaControl.skipToPrevious,
+            MediaControl.play,
+            MediaControl.pause,
+            MediaControl.skipToNext,
+          ],
+          systemActions: const {
+            MediaAction.seek,
+            MediaAction.skipToNext,
+            MediaAction.skipToPrevious,
+          },
+          androidCompactActionIndices: const [0, 1, 3],
+          processingState: _mapAudioProcessing(processing ?? state.processing),
+          playing: playing ?? state.playing,
+          updatePosition: position ?? state.position,
+          bufferedPosition: Duration.zero,
+          speed: 1.0,
+        ),
+      );
+    } catch (_) {
+      // Handler may not be ready yet.
+    }
   }
 
   Future<AudioEngine> _ensureEngine() async {
@@ -223,9 +284,10 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
     await engine.init();
     _subscriptions
       ..add(
-        engine.positionStream.listen(
-          (position) => state = state.copyWith(position: position),
-        ),
+        engine.positionStream.listen((position) {
+          state = state.copyWith(position: position);
+          _syncPlaybackState(position: position);
+        }),
       )
       ..add(
         engine.durationStream.listen(
@@ -233,14 +295,16 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
         ),
       )
       ..add(
-        engine.playingStream.listen(
-          (playing) => state = state.copyWith(playing: playing),
-        ),
+        engine.playingStream.listen((playing) {
+          state = state.copyWith(playing: playing);
+          _syncPlaybackState(playing: playing);
+        }),
       )
       ..add(
-        engine.processingStateStream.listen(
-          (processing) => state = state.copyWith(processing: processing),
-        ),
+        engine.processingStateStream.listen((processing) {
+          state = state.copyWith(processing: processing);
+          _syncPlaybackState(processing: processing);
+        }),
       )
       ..add(engine.completedStream.listen((_) => unawaited(_onCompleted())))
       ..add(

@@ -45,6 +45,9 @@ dependencies:
   sqlite3: 3.9.3
   path: 1.9.1
   cached_network_image: 4.1.1
+  system_tray: 0.1.1
+  hotkey_manager: 0.4.1
+  window_manager: 0.7.2
 
 dev_dependencies:
   flutter_test:
