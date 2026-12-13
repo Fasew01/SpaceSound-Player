@@ -1,0 +1,44 @@
+name: iOS smoke
+
+# Gate Г3 (spec section 17): an unsigned iOS build must assemble on a macOS
+# runner. The engine packages from gates Г1/Г1-W are installed, so the build
+# covers the real plugin set, not a bare template.
+on:
+  workflow_dispatch:
+  push:
+    branches: [spike/ios-ci]
+
+jobs:
+  build-ios:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.50.3'
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get --enforce-lockfile
+
+      - name: Build iOS without code signing
+        run: flutter build ios --no-codesign
+
+      - name: Package unsigned ipa
+        run: |
+          mkdir -p Payload
+          cp -R build/ios/iphoneos/Runner.app Payload/
+          zip -qry Runner-unsigned.ipa Payload
+          ls -lh Runner-unsigned.ipa
+
+      - name: Upload unsigned ipa
+        uses: actions/upload-artifact@v4
+        with:
+          name: Runner-unsigned-ipa
+          path: Runner-unsigned.ipa
+          if-no-files-found: error

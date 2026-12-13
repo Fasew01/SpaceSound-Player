@@ -35,6 +35,8 @@ dependencies:
   url_launcher: 6.3.3
 
   intl: 0.20.3
+  just_audio: 0.10.6
+  audio_service: 0.18.19
 
 dev_dependencies:
   flutter_test:
