@@ -84,7 +84,9 @@ Future<void> _initBackgroundServices(ProviderContainer container) async {
     container.invalidate(mediaHandlerProvider);
   } catch (error, stackTrace) {
     try {
-      container.read(loggerProvider).error(
+      container
+          .read(loggerProvider)
+          .error(
             'AudioService init failed or timed out',
             error: error,
             stackTrace: stackTrace,
@@ -103,7 +105,9 @@ Future<void> _initBackgroundServices(ProviderContainer container) async {
       await _registerHotkeys(container);
     } catch (error, stackTrace) {
       try {
-        container.read(loggerProvider).error(
+        container
+            .read(loggerProvider)
+            .error(
               'Windows tray/hotkeys init failed',
               error: error,
               stackTrace: stackTrace,

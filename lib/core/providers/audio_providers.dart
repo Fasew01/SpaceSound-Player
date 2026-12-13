@@ -28,6 +28,4 @@ MediaHandler? _mediaHandler;
 void setMediaHandler(MediaHandler? handler) => _mediaHandler = handler;
 
 /// System media handler. `null` until background init completes.
-final mediaHandlerProvider = Provider<MediaHandler?>(
-  (ref) => _mediaHandler,
-);
+final mediaHandlerProvider = Provider<MediaHandler?>((ref) => _mediaHandler);
