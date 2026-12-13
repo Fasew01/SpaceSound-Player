@@ -103,5 +103,11 @@
   "mySpaceForeign": "Foreign",
   "mySpaceFavorites": "Favorites",
   "mySpaceBalance": "Balance",
-  "mySpaceDiscover": "Discover"
+  "mySpaceDiscover": "Discover",
+  "mySpaceFilterMood": "Mood",
+  "mySpaceFilterCharacter": "Character",
+  "mySpaceFilterLanguage": "Language",
+  "mySpaceFilterFamiliarity": "Familiarity",
+  "mySpaceReset": "Reset",
+  "mySpaceApply": "Apply"
 }

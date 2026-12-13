@@ -302,4 +302,22 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get mySpaceDiscover => 'Незнакомое';
+
+  @override
+  String get mySpaceFilterMood => 'Настроение';
+
+  @override
+  String get mySpaceFilterCharacter => 'Характер';
+
+  @override
+  String get mySpaceFilterLanguage => 'Язык';
+
+  @override
+  String get mySpaceFilterFamiliarity => 'Знакомость';
+
+  @override
+  String get mySpaceReset => 'Сбросить';
+
+  @override
+  String get mySpaceApply => 'Применить';
 }

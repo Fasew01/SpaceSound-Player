@@ -676,6 +676,42 @@ abstract class AppLocalizations {
   /// In ru, this message translates to:
   /// **'Незнакомое'**
   String get mySpaceDiscover;
+
+  /// No description provided for @mySpaceFilterMood.
+  ///
+  /// In ru, this message translates to:
+  /// **'Настроение'**
+  String get mySpaceFilterMood;
+
+  /// No description provided for @mySpaceFilterCharacter.
+  ///
+  /// In ru, this message translates to:
+  /// **'Характер'**
+  String get mySpaceFilterCharacter;
+
+  /// No description provided for @mySpaceFilterLanguage.
+  ///
+  /// In ru, this message translates to:
+  /// **'Язык'**
+  String get mySpaceFilterLanguage;
+
+  /// No description provided for @mySpaceFilterFamiliarity.
+  ///
+  /// In ru, this message translates to:
+  /// **'Знакомость'**
+  String get mySpaceFilterFamiliarity;
+
+  /// No description provided for @mySpaceReset.
+  ///
+  /// In ru, this message translates to:
+  /// **'Сбросить'**
+  String get mySpaceReset;
+
+  /// No description provided for @mySpaceApply.
+  ///
+  /// In ru, this message translates to:
+  /// **'Применить'**
+  String get mySpaceApply;
 }
 
 class _AppLocalizationsDelegate

@@ -109,5 +109,11 @@
   "mySpaceForeign": "Иностранный",
   "mySpaceFavorites": "Моё любимое",
   "mySpaceBalance": "Баланс",
-  "mySpaceDiscover": "Незнакомое"
+  "mySpaceDiscover": "Незнакомое",
+  "mySpaceFilterMood": "Настроение",
+  "mySpaceFilterCharacter": "Характер",
+  "mySpaceFilterLanguage": "Язык",
+  "mySpaceFilterFamiliarity": "Знакомость",
+  "mySpaceReset": "Сбросить",
+  "mySpaceApply": "Применить"
 }

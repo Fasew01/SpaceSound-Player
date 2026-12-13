@@ -304,4 +304,22 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get mySpaceDiscover => 'Discover';
+
+  @override
+  String get mySpaceFilterMood => 'Mood';
+
+  @override
+  String get mySpaceFilterCharacter => 'Character';
+
+  @override
+  String get mySpaceFilterLanguage => 'Language';
+
+  @override
+  String get mySpaceFilterFamiliarity => 'Familiarity';
+
+  @override
+  String get mySpaceReset => 'Reset';
+
+  @override
+  String get mySpaceApply => 'Apply';
 }

@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -30,7 +31,7 @@ class _MySpaceScreenState extends ConsumerState<MySpaceScreen>
     super.initState();
     _rotation = AnimationController(
       vsync: this,
-      duration: const Duration(seconds: 6),
+      duration: const Duration(seconds: 3),
     );
     Future.microtask(_loadFirstPage);
   }
@@ -53,6 +54,8 @@ class _MySpaceScreenState extends ConsumerState<MySpaceScreen>
     final l10n = AppLocalizations.of(context);
     final state = ref.watch(mySpaceProvider);
     final playing = ref.watch(playbackProvider.select((s) => s.playing));
+    final current = ref.watch(playbackProvider.select((s) => s.current));
+
     if (playing) {
       _rotation.duration = const Duration(seconds: 3);
       if (!_rotation.isAnimating) _rotation.repeat();
@@ -62,114 +65,107 @@ class _MySpaceScreenState extends ConsumerState<MySpaceScreen>
     }
 
     final notifier = ref.read(mySpaceProvider.notifier);
+    final canvasSize = MediaQuery.sizeOf(context).width >= 600 ? 380.0 : 300.0;
+    final accent = _accentColor(state.mood);
+    final trackLabel = playing && current != null
+        ? '${current.title} — ${current.artist}'
+        : l10n.mySpaceLaunch;
 
-    return ScreenBody(
-      title: l10n.navMySpace,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
+    return Stack(
+      children: [
+        AnimatedBuilder(
+          animation: _rotation,
+          builder: (context, _) => Positioned.fill(
+            child: CustomPaint(
+              painter: _StarfieldPainter(progress: _rotation.value),
+            ),
+          ),
+        ),
+        ScreenBody(
+          title: l10n.navMySpace,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  IconButton(
+                    tooltip: l10n.mySpaceTune,
+                    icon: const Icon(Icons.tune),
+                    onPressed: () =>
+                        _openTuneSheet(context, state, notifier, l10n),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
               Expanded(
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: SegmentedButton<Mood>(
-                    showSelectedIcon: false,
-                    segments: [
-                      ButtonSegment(
-                        value: Mood.calm,
-                        label: Text(l10n.moodCalm),
-                      ),
-                      ButtonSegment(
-                        value: Mood.energy,
-                        label: Text(l10n.moodEnergy),
-                      ),
-                      ButtonSegment(
-                        value: Mood.sad,
-                        label: Text(l10n.mySpaceSad),
-                      ),
-                      ButtonSegment(
-                        value: Mood.focus,
-                        label: Text(l10n.moodFocus),
-                      ),
-                      ButtonSegment(
-                        value: Mood.night,
-                        label: Text(l10n.moodNight),
-                      ),
-                      ButtonSegment(
-                        value: Mood.drive,
-                        label: Text(l10n.mySpaceDrive),
-                      ),
-                    ],
-                    selected: {state.mood},
-                    onSelectionChanged: (value) =>
-                        notifier.setMood(value.first),
+                child: Center(
+                  child: AnimatedBuilder(
+                    animation: _rotation,
+                    builder: (context, _) {
+                      return SizedBox(
+                        width: canvasSize,
+                        height: canvasSize,
+                        child: Stack(
+                          alignment: Alignment.center,
+                          children: [
+                            CustomPaint(
+                              size: Size(canvasSize, canvasSize),
+                              painter: _CosmicPainter(
+                                progress: _rotation.value,
+                                playing: playing,
+                                mood: state.mood,
+                              ),
+                            ),
+                            GestureDetector(
+                              onTap: () {
+                                if (state.tracks.isEmpty) {
+                                  notifier.loadMore();
+                                  return;
+                                }
+                                ref
+                                    .read(playbackProvider.notifier)
+                                    .playAll(state.tracks, index: 0);
+                              },
+                              child: Icon(
+                                playing
+                                    ? Icons.pause_rounded
+                                    : Icons.play_arrow_rounded,
+                                size: 42,
+                                color: accent,
+                                shadows: [
+                                  Shadow(
+                                    color: accent.withValues(alpha: 0.85),
+                                    blurRadius: 16,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
                   ),
                 ),
               ),
-              IconButton(
-                tooltip: l10n.mySpaceTune,
-                icon: const Icon(Icons.tune),
-                onPressed: () => _openTuneSheet(context, state, notifier, l10n),
+              const SizedBox(height: 12),
+              Text(
+                trackLabel,
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.titleMedium
+                    ?.copyWith(color: accent, fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 12),
+              if (state.tracks.isEmpty)
+                Text(l10n.mySpaceEmptyTitle, textAlign: TextAlign.center),
+              FilledButton.tonal(
+                onPressed: () => _openQueueSheet(context, state, l10n),
+                child: Text(l10n.mySpaceQueue),
               ),
             ],
           ),
-          const SizedBox(height: 12),
-          Expanded(
-            child: Center(
-              child: AnimatedBuilder(
-                animation: _rotation,
-                builder: (context, _) {
-                  return SizedBox(
-                    width: 260,
-                    height: 260,
-                    child: Stack(
-                      alignment: Alignment.center,
-                      children: [
-                        CustomPaint(
-                          size: const Size(260, 260),
-                          painter: _BlackHolePainter(
-                            progress: _rotation.value,
-                            playing: playing,
-                            mood: state.mood,
-                          ),
-                        ),
-                        FilledButton(
-                          onPressed: () {
-                            if (state.tracks.isEmpty) {
-                              notifier.loadMore();
-                              return;
-                            }
-                            final track = state.tracks.first;
-                            ref
-                                .read(playbackProvider.notifier)
-                                .playAll(state.tracks, index: 0);
-                          },
-                          style: FilledButton.styleFrom(
-                            minimumSize: const Size(120, 120),
-                            shape: const CircleBorder(),
-                          ),
-                          child: Text(
-                            playing ? l10n.mySpacePause : l10n.mySpaceLaunch,
-                            textAlign: TextAlign.center,
-                          ),
-                        ),
-                      ],
-                    ),
-                  );
-                },
-              ),
-            ),
-          ),
-          const SizedBox(height: 12),
-          if (state.tracks.isEmpty)
-            Text(l10n.mySpaceEmptyTitle, textAlign: TextAlign.center),
-          FilledButton.tonal(
-            onPressed: () => _openQueueSheet(context, state, l10n),
-            child: Text(l10n.mySpaceQueue),
-          ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 
@@ -202,7 +198,7 @@ class _MySpaceScreenState extends ConsumerState<MySpaceScreen>
                       ),
                       const SizedBox(height: 16),
                       _FilterGroup(
-                        title: '����������',
+                        title: l10n.mySpaceFilterMood,
                         children: Mood.values.map((m) {
                           final label = switch (m) {
                             Mood.calm => l10n.moodCalm,
@@ -224,7 +220,7 @@ class _MySpaceScreenState extends ConsumerState<MySpaceScreen>
                       ),
                       const SizedBox(height: 12),
                       _FilterGroup(
-                        title: '��������',
+                        title: l10n.mySpaceFilterCharacter,
                         children: VocalFilter.values.map((v) {
                           final label = switch (v) {
                             VocalFilter.any => l10n.mySpaceAny,
@@ -245,7 +241,7 @@ class _MySpaceScreenState extends ConsumerState<MySpaceScreen>
                       ),
                       const SizedBox(height: 12),
                       _FilterGroup(
-                        title: '����',
+                        title: l10n.mySpaceFilterLanguage,
                         children: LanguageFilter.values.map((v) {
                           final label = switch (v) {
                             LanguageFilter.any => l10n.mySpaceAny,
@@ -264,7 +260,7 @@ class _MySpaceScreenState extends ConsumerState<MySpaceScreen>
                       ),
                       const SizedBox(height: 12),
                       _FilterGroup(
-                        title: '����������',
+                        title: l10n.mySpaceFilterFamiliarity,
                         children: Familiarity.values.map((v) {
                           final label = switch (v) {
                             Familiarity.favorites => l10n.mySpaceFavorites,
@@ -294,14 +290,14 @@ class _MySpaceScreenState extends ConsumerState<MySpaceScreen>
                                 );
                                 setSheetState(() {});
                               },
-                              child: const Text('��������'),
+                              child: Text(l10n.mySpaceReset),
                             ),
                           ),
                           const SizedBox(width: 12),
                           Expanded(
                             child: FilledButton(
                               onPressed: () => Navigator.pop(context),
-                              child: const Text('���������'),
+                              child: Text(l10n.mySpaceApply),
                             ),
                           ),
                         ],
@@ -355,8 +351,62 @@ class _MySpaceScreenState extends ConsumerState<MySpaceScreen>
   }
 }
 
-class _BlackHolePainter extends CustomPainter {
-  _BlackHolePainter({
+Color _accentColor(Mood mood) {
+  switch (mood) {
+    case Mood.calm:
+    case Mood.focus:
+      return const Color(0xFF00E5FF);
+    case Mood.energy:
+    case Mood.drive:
+      return const Color(0xFFFFB300);
+    case Mood.sad:
+    case Mood.night:
+      return const Color(0xFFB388FF);
+  }
+}
+
+class _StarfieldPainter extends CustomPainter {
+  _StarfieldPainter({required this.progress});
+
+  final double progress;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final background = Paint()
+      ..shader = RadialGradient(
+        center: Alignment.center,
+        radius: 1.0,
+        colors: const [Color(0xFF050816), Color(0xFF000000)],
+      ).createShader(Offset.zero & size);
+    canvas.drawRect(Offset.zero & size, background);
+
+    final rng = math.Random(42);
+    final starPaint = Paint();
+    for (var i = 0; i < 170; i++) {
+      final x = rng.nextDouble() * size.width;
+      final y = rng.nextDouble() * size.height;
+      final base = 0.25 + rng.nextDouble() * 0.75;
+      final twinkle = 0.55 + 0.45 * math.sin(progress * math.pi * 2 + i * 0.73);
+      final radius = 0.4 + rng.nextDouble() * 1.3;
+      final choice = rng.nextInt(3);
+      final color = switch (choice) {
+        0 => const Color(0xFFFFFFFF),
+        1 => const Color(0xFF90CAF9),
+        _ => const Color(0xFFFFE082),
+      };
+      starPaint.color = color.withValues(
+        alpha: (base * twinkle).clamp(0.0, 1.0),
+      );
+      canvas.drawCircle(Offset(x, y), radius, starPaint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _StarfieldPainter oldDelegate) => true;
+}
+
+class _CosmicPainter extends CustomPainter {
+  _CosmicPainter({
     required this.progress,
     required this.playing,
     required this.mood,
@@ -370,85 +420,124 @@ class _BlackHolePainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final center = Offset(size.width / 2, size.height / 2);
     final radius = size.shortestSide / 2;
-    final color = _moodColor(mood);
+    final (primary, secondary) = _palette(mood);
     final t = progress * math.pi * 2;
-    final pulse = playing ? 1.0 + 0.06 * math.sin(t * 2) : 1.0;
+    final breath = playing ? 1.0 + 0.05 * math.sin(t * 0.8) : 1.0;
 
-    // Glowing halo.
-    final haloPaint = Paint()
-      ..shader = RadialGradient(
-        colors: [
-          color.withValues(alpha: 0.35),
-          color.withValues(alpha: 0.12),
-          const Color(0x00000000),
-        ],
-      ).createShader(Rect.fromCircle(center: center, radius: radius));
-    canvas.drawCircle(center, radius * pulse, haloPaint);
-
-    // Tilted accretion disk.
-    canvas.save();
-    canvas.translate(center.dx, center.dy);
-    canvas.rotate(0.45);
-    canvas.scale(1.0, 0.38);
-    for (var i = 0; i < 4; i++) {
-      final r = radius * (0.55 + i * 0.1);
-      final start = t + i * 0.9;
+    // Einstein-ring style gravitational arcs.
+    for (var i = 0; i < 2; i++) {
+      final arcRadius = radius * (0.56 + i * 0.15);
       final paint = Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 3
-        ..color = color.withValues(alpha: 0.75 - i * 0.15)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6);
+        ..strokeWidth = 2.4
+        ..color = (i == 0 ? primary : secondary).withValues(alpha: 0.9)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 9);
+      final start = t * (i.isEven ? 1.0 : -0.72) + i * 1.1;
       canvas.drawArc(
-        Rect.fromCircle(center: Offset.zero, radius: r),
+        Rect.fromCircle(center: center, radius: arcRadius),
         start,
-        math.pi * 1.35,
+        math.pi * 1.45,
         false,
         paint,
       );
     }
+
+    // Tilted accretion-disk threads.
+    canvas.save();
+    canvas.translate(center.dx, center.dy);
+    canvas.rotate(0.42);
+    canvas.scale(1.0, 0.38);
+
+    final rng = math.Random(7);
+    for (var i = 0; i < 14; i++) {
+      final threadRadius = radius * (0.46 + i * 0.036);
+      final speed = 0.35 + rng.nextDouble() * 0.95;
+      final start = t * speed + i * 0.55;
+      final sweep = math.pi * (1.05 + rng.nextDouble() * 0.9);
+      final paint = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.1
+        ..shader =
+            SweepGradient(
+              colors: [
+                primary.withValues(alpha: 0.0),
+                primary.withValues(alpha: 0.75),
+                secondary.withValues(alpha: 0.95),
+                primary.withValues(alpha: 0.55),
+                primary.withValues(alpha: 0.0),
+              ],
+            ).createShader(
+              Rect.fromCircle(center: Offset.zero, radius: threadRadius),
+            )
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3);
+      canvas.drawArc(
+        Rect.fromCircle(center: Offset.zero, radius: threadRadius),
+        start,
+        sweep,
+        false,
+        paint,
+      );
+
+      // Bright flare on each orbit.
+      final flareAngle = start + sweep * 0.62;
+      final flarePaint = Paint()
+        ..color = (i.isEven ? primary : secondary).withValues(alpha: 0.95)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6);
+      canvas.drawCircle(
+        Offset(
+          threadRadius * math.cos(flareAngle),
+          threadRadius * math.sin(flareAngle),
+        ),
+        2.6,
+        flarePaint,
+      );
+    }
     canvas.restore();
 
-    // Orbital particles.
-    final particlePaint = Paint()..color = color.withValues(alpha: 0.9);
-    for (var i = 0; i < 12; i++) {
-      final angle = t * 0.6 + i * math.pi / 6;
-      final r = radius * (0.7 + 0.15 * math.sin(t + i));
-      final pos = Offset(
-        center.dx + r * math.cos(angle),
-        center.dy + r * math.sin(angle) * 0.4,
+    // Glowing micro-particles around the disk.
+    final particlePaint = Paint();
+    final particleRng = math.Random(99);
+    for (var i = 0; i < 46; i++) {
+      final angle = t * 0.5 + i * math.pi / 23 + particleRng.nextDouble();
+      final distance = radius * (0.5 + particleRng.nextDouble() * 0.42);
+      final x = center.dx + distance * math.cos(angle);
+      final y = center.dy + distance * math.sin(angle) * 0.42;
+      final alpha = 0.25 + 0.75 * (0.5 + 0.5 * math.sin(t + i));
+      particlePaint.color = (i.isEven ? primary : secondary).withValues(
+        alpha: alpha.clamp(0.0, 1.0),
       );
-      canvas.drawCircle(pos, 2.0, particlePaint);
+      canvas.drawCircle(Offset(x, y), 1.3, particlePaint);
     }
 
-    // Deep black core.
+    // Deep black event horizon.
+    final coreRadius = radius * 0.16 * breath;
     final corePaint = Paint()..color = const Color(0xFF000000);
-    canvas.drawCircle(center, radius * 0.22 * pulse, corePaint);
+    canvas.drawCircle(center, coreRadius, corePaint);
+
     final rimPaint = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 2
-      ..color = color.withValues(alpha: 0.9);
-    canvas.drawCircle(center, radius * 0.22 * pulse, rimPaint);
+      ..strokeWidth = 1.6
+      ..color = primary.withValues(alpha: 0.9)
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5);
+    canvas.drawCircle(center, coreRadius, rimPaint);
   }
 
-  Color _moodColor(Mood mood) {
+  (Color, Color) _palette(Mood mood) {
     switch (mood) {
       case Mood.calm:
-        return const Color(0xFF2196F3);
-      case Mood.energy:
-        return const Color(0xFFFF9800);
-      case Mood.sad:
-        return const Color(0xFF3F51B5);
       case Mood.focus:
-        return const Color(0xFF009688);
-      case Mood.night:
-        return const Color(0xFF673AB7);
+        return (const Color(0xFF00E5FF), const Color(0xFF26C6DA));
+      case Mood.energy:
       case Mood.drive:
-        return const Color(0xFFF44336);
+        return (const Color(0xFFFFB300), const Color(0xFFFF6D00));
+      case Mood.sad:
+      case Mood.night:
+        return (const Color(0xFFB388FF), const Color(0xFFB0BEC5));
     }
   }
 
   @override
-  bool shouldRepaint(covariant _BlackHolePainter oldDelegate) => true;
+  bool shouldRepaint(covariant _CosmicPainter oldDelegate) => true;
 }
 
 class _FilterGroup extends StatelessWidget {
