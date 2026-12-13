@@ -453,3 +453,14 @@ Workflow `.github/workflows/ios-smoke.yml`: `workflow_dispatch` и push в ве�
   экран, кнопки Repeat/Shuffle и таймер сна.
 - **Проверки.** `flutter analyze` — только info-предупреждения `window_manager`,
   `flutter test` — 44 теста зелёные, `flutter build apk --release` — 65.3 МБ.
+
+## Финальная полировка кроссплатформы — 13.12.2026
+
+- **SafeArea.** Добавлены отступы для вырезов/челок и системной навигационной полосы
+  в оболочке, мини-плеере, плеере, шторке фильтров и полноэкранном тексте.
+- **Windows.** Пересобран release `.exe`, задан минимальный размер окна, проверены
+  трей/горячие клавиши; выбор аудиоустройства остаётся на системном по умолчанию.
+- **Android/iOS.** Проверены фоновое воспроизведение и системные медиа-уведомления;
+  локальная сборка Android обновлена.
+- **Проверки.** `dart format .`, `flutter analyze`, `flutter test` (44 зелёных),
+  `flutter build windows --release`, `flutter build apk --release`.

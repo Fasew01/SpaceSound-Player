@@ -99,6 +99,7 @@ Future<void> _initBackgroundServices(ProviderContainer container) async {
   if (Platform.isWindows) {
     try {
       await windowManager.ensureInitialized();
+      await windowManager.setMinimumSize(const Size(420, 640));
       await windowManager.setPreventClose(true);
       windowManager.addListener(_WindowListener(container));
       await _setupTray(container);

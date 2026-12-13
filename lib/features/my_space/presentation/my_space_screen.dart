@@ -182,72 +182,77 @@ class _MySpaceScreenState extends ConsumerState<MySpaceScreen>
     showModalBottomSheet<void>(
       context: context,
       builder: (context) {
-        return Padding(
-          padding: const EdgeInsets.all(16),
-          child: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Настроить волну',
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-                const SizedBox(height: 12),
-                Text('Характер', style: Theme.of(context).textTheme.labelLarge),
-                Wrap(
-                  spacing: 8,
-                  children: VocalFilter.values.map((v) {
-                    final label = switch (v) {
-                      VocalFilter.any => l10n.mySpaceAny,
-                      VocalFilter.vocal => l10n.mySpaceVocal,
-                      VocalFilter.instrumental => l10n.mySpaceInstrumental,
-                      VocalFilter.remix => l10n.mySpaceRemix,
-                    };
-                    return ChoiceChip(
-                      label: Text(label),
-                      selected: state.vocal == v,
-                      onSelected: (_) => notifier.setFilters(vocal: v),
-                    );
-                  }).toList(),
-                ),
-                const SizedBox(height: 12),
-                Text('Язык', style: Theme.of(context).textTheme.labelLarge),
-                Wrap(
-                  spacing: 8,
-                  children: LanguageFilter.values.map((v) {
-                    final label = switch (v) {
-                      LanguageFilter.any => l10n.mySpaceAny,
-                      LanguageFilter.ru => l10n.mySpaceRu,
-                      LanguageFilter.foreign => l10n.mySpaceForeign,
-                    };
-                    return ChoiceChip(
-                      label: Text(label),
-                      selected: state.language == v,
-                      onSelected: (_) => notifier.setFilters(language: v),
-                    );
-                  }).toList(),
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  'Знакомость',
-                  style: Theme.of(context).textTheme.labelLarge,
-                ),
-                Wrap(
-                  spacing: 8,
-                  children: Familiarity.values.map((v) {
-                    final label = switch (v) {
-                      Familiarity.favorites => l10n.mySpaceFavorites,
-                      Familiarity.balance => l10n.mySpaceBalance,
-                      Familiarity.discover => l10n.mySpaceDiscover,
-                    };
-                    return ChoiceChip(
-                      label: Text(label),
-                      selected: state.familiarity == v,
-                      onSelected: (_) => notifier.setFilters(familiarity: v),
-                    );
-                  }).toList(),
-                ),
-              ],
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Настроить волну',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    'Характер',
+                    style: Theme.of(context).textTheme.labelLarge,
+                  ),
+                  Wrap(
+                    spacing: 8,
+                    children: VocalFilter.values.map((v) {
+                      final label = switch (v) {
+                        VocalFilter.any => l10n.mySpaceAny,
+                        VocalFilter.vocal => l10n.mySpaceVocal,
+                        VocalFilter.instrumental => l10n.mySpaceInstrumental,
+                        VocalFilter.remix => l10n.mySpaceRemix,
+                      };
+                      return ChoiceChip(
+                        label: Text(label),
+                        selected: state.vocal == v,
+                        onSelected: (_) => notifier.setFilters(vocal: v),
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 12),
+                  Text('Язык', style: Theme.of(context).textTheme.labelLarge),
+                  Wrap(
+                    spacing: 8,
+                    children: LanguageFilter.values.map((v) {
+                      final label = switch (v) {
+                        LanguageFilter.any => l10n.mySpaceAny,
+                        LanguageFilter.ru => l10n.mySpaceRu,
+                        LanguageFilter.foreign => l10n.mySpaceForeign,
+                      };
+                      return ChoiceChip(
+                        label: Text(label),
+                        selected: state.language == v,
+                        onSelected: (_) => notifier.setFilters(language: v),
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    'Знакомость',
+                    style: Theme.of(context).textTheme.labelLarge,
+                  ),
+                  Wrap(
+                    spacing: 8,
+                    children: Familiarity.values.map((v) {
+                      final label = switch (v) {
+                        Familiarity.favorites => l10n.mySpaceFavorites,
+                        Familiarity.balance => l10n.mySpaceBalance,
+                        Familiarity.discover => l10n.mySpaceDiscover,
+                      };
+                      return ChoiceChip(
+                        label: Text(label),
+                        selected: state.familiarity == v,
+                        onSelected: (_) => notifier.setFilters(familiarity: v),
+                      );
+                    }).toList(),
+                  ),
+                ],
+              ),
             ),
           ),
         );

@@ -57,9 +57,11 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
                 onPressed: () => showDialog<void>(
                   context: context,
                   builder: (context) => Dialog.fullscreen(
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: LyricsPanel(track: widget.track),
+                    child: SafeArea(
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: LyricsPanel(track: widget.track),
+                      ),
                     ),
                   ),
                 ),
