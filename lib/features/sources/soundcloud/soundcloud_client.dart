@@ -70,6 +70,25 @@ final class SoundCloudClient {
     ];
   }
 
+  /// Resolves a public playlist or track URL into tracks.
+  Future<List<SourceTrack>> resolvePlaylist(String url) async {
+    final json = await _apiGet(
+      '/resolve',
+      query: {'url': url},
+    );
+    if (json['tracks'] is List) {
+      final collection = json['tracks'] as List;
+      return [
+        for (final raw in collection)
+          if (raw is Map<String, dynamic>)
+            if (SoundCloudTrack.tryParse(raw) case final track?) track.toSourceTrack(),
+      ];
+    }
+    final track = SoundCloudTrack.tryParse(json);
+    if (track != null) return [track.toSourceTrack()];
+    return const <SourceTrack>[];
+  }
+
   /// Reads one track by id.
   Future<SoundCloudTrack> fetchTrack(String id) async {
     final json = await _apiGet('/tracks/$id');

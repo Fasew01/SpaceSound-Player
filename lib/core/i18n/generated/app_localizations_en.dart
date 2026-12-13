@@ -172,6 +172,33 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsClearCoverCache => 'Clear cover cache';
 
   @override
+  String get backupTitle => 'Import and backup';
+
+  @override
+  String get backupImportPlaylist => 'Import playlist';
+
+  @override
+  String get backupImport => 'Import';
+
+  @override
+  String get backupExport => 'Export profile';
+
+  @override
+  String get backupExportButton => 'Export';
+
+  @override
+  String get backupImportFile => 'Import from file';
+
+  @override
+  String get backupWebDav => 'WebDAV';
+
+  @override
+  String get backupUpload => 'Upload';
+
+  @override
+  String get backupDownload => 'Download';
+
+  @override
   String get settingsCoverCacheCleared => 'Cache cleared';
 
   @override

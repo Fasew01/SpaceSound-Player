@@ -413,6 +413,60 @@ abstract class AppLocalizations {
   /// **'Очистить кэш обложек'**
   String get settingsClearCoverCache;
 
+  /// No description provided for @backupTitle.
+  ///
+  /// In ru, this message translates to:
+  /// **'Импорт и резервная копия'**
+  String get backupTitle;
+
+  /// No description provided for @backupImportPlaylist.
+  ///
+  /// In ru, this message translates to:
+  /// **'Импорт плейлиста'**
+  String get backupImportPlaylist;
+
+  /// No description provided for @backupImport.
+  ///
+  /// In ru, this message translates to:
+  /// **'Импорт'**
+  String get backupImport;
+
+  /// No description provided for @backupExport.
+  ///
+  /// In ru, this message translates to:
+  /// **'Экспорт профиля'**
+  String get backupExport;
+
+  /// No description provided for @backupExportButton.
+  ///
+  /// In ru, this message translates to:
+  /// **'Экспортировать'**
+  String get backupExportButton;
+
+  /// No description provided for @backupImportFile.
+  ///
+  /// In ru, this message translates to:
+  /// **'Импортировать из файла'**
+  String get backupImportFile;
+
+  /// No description provided for @backupWebDav.
+  ///
+  /// In ru, this message translates to:
+  /// **'WebDAV'**
+  String get backupWebDav;
+
+  /// No description provided for @backupUpload.
+  ///
+  /// In ru, this message translates to:
+  /// **'Выгрузить'**
+  String get backupUpload;
+
+  /// No description provided for @backupDownload.
+  ///
+  /// In ru, this message translates to:
+  /// **'Загрузить'**
+  String get backupDownload;
+
   /// No description provided for @settingsCoverCacheCleared.
   ///
   /// In ru, this message translates to:

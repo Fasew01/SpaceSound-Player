@@ -170,6 +170,33 @@ class AppLocalizationsRu extends AppLocalizations {
   String get settingsClearCoverCache => 'Очистить кэш обложек';
 
   @override
+  String get backupTitle => 'Импорт и резервная копия';
+
+  @override
+  String get backupImportPlaylist => 'Импорт плейлиста';
+
+  @override
+  String get backupImport => 'Импорт';
+
+  @override
+  String get backupExport => 'Экспорт профиля';
+
+  @override
+  String get backupExportButton => 'Экспортировать';
+
+  @override
+  String get backupImportFile => 'Импортировать из файла';
+
+  @override
+  String get backupWebDav => 'WebDAV';
+
+  @override
+  String get backupUpload => 'Выгрузить';
+
+  @override
+  String get backupDownload => 'Загрузить';
+
+  @override
   String get settingsCoverCacheCleared => 'Кэш очищен';
 
   @override

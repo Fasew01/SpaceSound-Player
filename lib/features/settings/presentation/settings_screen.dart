@@ -107,6 +107,12 @@ class SettingsScreen extends ConsumerWidget {
           ),
           ListTile(
             contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.import_export),
+            title: Text(l10n.backupTitle),
+            onTap: () => context.push('/backup'),
+          ),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
             leading: const Icon(Icons.monitor_heart_outlined),
             title: Text(l10n.settingsDiagnostics),
             subtitle: Text(l10n.settingsDiagnosticsSoon),
