@@ -134,9 +134,9 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
           url,
           data: data,
           options: Options(
-            headers: {
-              if (auth != null) 'Authorization': auth,
+            headers: <String, String>{
               'Content-Type': 'application/json',
+              'Authorization': ?auth,
             },
           ),
         );
@@ -144,7 +144,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       } else {
         final response = await dio.get<Map<String, dynamic>>(
           url,
-          options: Options(headers: {if (auth != null) 'Authorization': auth}),
+          options: Options(headers: {'Authorization': ?auth}),
         );
         await ProfileBackup.importData(db, response.data ?? const {});
         setState(() => _status = 'Downloaded');

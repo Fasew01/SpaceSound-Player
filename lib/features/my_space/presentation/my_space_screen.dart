@@ -385,10 +385,10 @@ class _StarfieldPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final background = Paint()
-      ..shader = RadialGradient(
+      ..shader = const RadialGradient(
         center: Alignment.center,
         radius: 1.0,
-        colors: const [Color(0xFF050816), Color(0xFF000000)],
+        colors: [Color(0xFF050816), Color(0xFF000000)],
       ).createShader(Offset.zero & size);
     canvas.drawRect(Offset.zero & size, background);
 

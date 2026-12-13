@@ -331,16 +331,16 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
   }
 
   Shader _fadeShader(Rect bounds) {
-    return LinearGradient(
+    return const LinearGradient(
       begin: Alignment.topCenter,
       end: Alignment.bottomCenter,
-      colors: const [
+      colors: [
         Colors.transparent,
         Colors.white,
         Colors.white,
         Colors.transparent,
       ],
-      stops: const [0.0, 0.12, 0.88, 1.0],
+      stops: [0.0, 0.12, 0.88, 1.0],
     ).createShader(bounds);
   }
 
