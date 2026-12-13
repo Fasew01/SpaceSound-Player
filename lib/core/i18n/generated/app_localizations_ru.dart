@@ -38,10 +38,46 @@ class AppLocalizationsRu extends AppLocalizations {
   String get searchHint => 'Трек, артист или альбом';
 
   @override
+  String get searchNothing => 'Ничего не найдено';
+
+  @override
+  String get searchNothingHint => 'Проверьте сеть на экране диагностики.';
+
+  @override
+  String get searchPreview => 'отрывок';
+
+  @override
+  String get searchRetry => 'Повторить';
+
+  @override
+  String get playerNowPlaying => 'Сейчас играет';
+
+  @override
+  String get playerPlay => 'Играть';
+
+  @override
+  String get playerPause => 'Пауза';
+
+  @override
+  String get playerNext => 'Следующий';
+
+  @override
+  String get playerPrevious => 'Предыдущий';
+
+  @override
+  String get playerAddToQueue => 'В очередь';
+
+  @override
+  String get playerLike => 'В избранное';
+
+  @override
+  String get playerUnlike => 'Убрать из избранного';
+
+  @override
   String get searchEmptyTitle => 'Введите запрос';
 
   @override
-  String get searchEmptyBody => 'Поиск по источникам подключим на шаге 6.';
+  String get searchEmptyBody => 'Введите минимум два символа.';
 
   @override
   String get libraryEmptyTitle => 'Нет сохранённой музыки';

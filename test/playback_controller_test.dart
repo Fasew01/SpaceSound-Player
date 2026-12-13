@@ -1,0 +1,85 @@
+import 'package:drift/native.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:spacesound/core/db/app_database.dart';
+import 'package:spacesound/core/db/library_repository.dart';
+import 'package:spacesound/core/providers/audio_providers.dart';
+import 'package:spacesound/core/providers/db_providers.dart';
+import 'package:spacesound/features/player/playback_controller.dart';
+import 'package:spacesound/features/sources/models/source_track.dart';
+
+import 'fakes.dart';
+
+const _tracks = [
+  SourceTrack(source: 'soundcloud', id: '1', title: 'First', artist: 'A'),
+  SourceTrack(source: 'soundcloud', id: '2', title: 'Second', artist: 'B'),
+];
+
+void main() {
+  late FakeAudioEngine engine;
+  late AppDatabase db;
+  late ProviderContainer container;
+
+  setUp(() {
+    engine = FakeAudioEngine();
+    db = AppDatabase(NativeDatabase.memory());
+    container = ProviderContainer(
+      overrides: [
+        audioEngineProvider.overrideWithValue(engine),
+        databaseProvider.overrideWithValue(db),
+      ],
+    );
+  });
+
+  tearDown(() async {
+    container.dispose();
+    await db.close();
+  });
+
+  test('plays a track, records history and saves the queue', () async {
+    final controller = container.read(playbackProvider.notifier);
+
+    await controller.playAll(_tracks);
+
+    final state = container.read(playbackProvider);
+    expect(state.current?.title, 'First');
+    expect(engine.loaded.single.sourceId, '1');
+    expect((await HistoryRepository(db).recent()).single.title, 'First');
+    expect((await QueueRepository(db).load()), hasLength(2));
+  });
+
+  test('like toggle updates state and database', () async {
+    final controller = container.read(playbackProvider.notifier);
+    await controller.playAll(_tracks);
+
+    await controller.toggleLike();
+    expect(container.read(playbackProvider).liked, isTrue);
+    expect(await LikesRepository(db).isLiked(_tracks.first.ref), isTrue);
+
+    await controller.toggleLike();
+    expect(container.read(playbackProvider).liked, isFalse);
+    expect(await LikesRepository(db).all(), isEmpty);
+  });
+
+  test('next and previous move through the queue', () async {
+    final controller = container.read(playbackProvider.notifier);
+    await controller.playAll(_tracks);
+
+    await controller.next();
+    expect(container.read(playbackProvider).current?.title, 'Second');
+    expect(engine.loaded.last.sourceId, '2');
+
+    await controller.previous();
+    expect(container.read(playbackProvider).current?.title, 'First');
+  });
+
+  test('enqueue appends to the queue and saves it', () async {
+    final controller = container.read(playbackProvider.notifier);
+    await controller.playAll([_tracks.first]);
+
+    await controller.enqueue(_tracks.last);
+
+    expect(container.read(playbackProvider).queue, hasLength(2));
+    expect(await QueueRepository(db).load(), hasLength(2));
+  });
+}

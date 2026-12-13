@@ -8,6 +8,7 @@ import 'package:spacesound/core/audio/hls_proxy.dart';
 import 'package:spacesound/core/network/circuit_breaker.dart';
 import 'package:spacesound/core/network/network_client.dart';
 import 'package:spacesound/core/network/route_racer.dart';
+import 'package:spacesound/features/sources/music_source.dart';
 import 'package:spacesound/core/providers/settings_providers.dart';
 import 'package:spacesound/features/sources/soundcloud/client_id_store.dart';
 import 'package:spacesound/features/sources/soundcloud/soundcloud_client.dart';
@@ -55,7 +56,7 @@ final soundCloudClientProvider = Provider<SoundCloudClient>(
 );
 
 /// SoundCloud source with the HLS bridge started once.
-final soundCloudSourceProvider = FutureProvider<SoundCloudSource>((ref) async {
+final soundCloudSourceProvider = FutureProvider<MusicSource>((ref) async {
   final proxy = await HlsProxy.start(dio: ref.watch(dioProvider));
   ref.onDispose(proxy.close);
   return SoundCloudSource(

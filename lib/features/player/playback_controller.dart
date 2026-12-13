@@ -1,0 +1,221 @@
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:spacesound/core/audio/audio_engine.dart';
+import 'package:spacesound/core/providers/audio_providers.dart';
+import 'package:spacesound/core/providers/db_providers.dart';
+import 'package:spacesound/features/sources/models/source_track.dart';
+
+/// Everything the player UI needs to draw itself.
+final class PlaybackSnapshot {
+  /// Creates a snapshot.
+  const PlaybackSnapshot({
+    this.queue = const <SourceTrack>[],
+    this.index = 0,
+    this.playing = false,
+    this.position = Duration.zero,
+    this.duration,
+    this.processing = ProcessingState.idle,
+    this.liked = false,
+  });
+
+  /// Tracks in play order.
+  final List<SourceTrack> queue;
+
+  /// Index of the current track.
+  final int index;
+
+  /// `true` while sound is playing.
+  final bool playing;
+
+  /// Current position.
+  final Duration position;
+
+  /// Length of the current track.
+  final Duration? duration;
+
+  /// Engine state.
+  final ProcessingState processing;
+
+  /// `true` when the current track is liked.
+  final bool liked;
+
+  /// Current track, if any.
+  SourceTrack? get current =>
+      queue.isEmpty || index >= queue.length ? null : queue[index];
+
+  /// Progress from 0 to 1.
+  double get progress {
+    final total = duration;
+    if (total == null || total.inMilliseconds == 0) return 0;
+    return (position.inMilliseconds / total.inMilliseconds).clamp(0, 1);
+  }
+
+  /// Copy with changed fields.
+  PlaybackSnapshot copyWith({
+    List<SourceTrack>? queue,
+    int? index,
+    bool? playing,
+    Duration? position,
+    Duration? duration,
+    ProcessingState? processing,
+    bool? liked,
+  }) => PlaybackSnapshot(
+    queue: queue ?? this.queue,
+    index: index ?? this.index,
+    playing: playing ?? this.playing,
+    position: position ?? this.position,
+    duration: duration ?? this.duration,
+    processing: processing ?? this.processing,
+    liked: liked ?? this.liked,
+  );
+}
+
+/// Player state: queue, transport controls, history and queue persistence.
+final class PlaybackController extends Notifier<PlaybackSnapshot> {
+  AudioEngine? _engine;
+  final List<StreamSubscription<Object?>> _subscriptions = [];
+
+  @override
+  PlaybackSnapshot build() {
+    ref.onDispose(() {
+      for (final subscription in _subscriptions) {
+        unawaited(subscription.cancel());
+      }
+      unawaited(_engine?.dispose());
+    });
+    return const PlaybackSnapshot();
+  }
+
+  /// Plays [tracks] starting at [index].
+  Future<void> playAll(List<SourceTrack> tracks, {int index = 0}) async {
+    if (tracks.isEmpty) return;
+    state = state.copyWith(
+      queue: List<SourceTrack>.unmodifiable(tracks),
+      index: index.clamp(0, tracks.length - 1),
+      position: Duration.zero,
+      duration: tracks[index].duration,
+      playing: false,
+    );
+    await _loadCurrent();
+  }
+
+  /// Starts or resumes the current track.
+  Future<void> togglePlay() async {
+    final engine = _engine;
+    if (engine == null || state.current == null) return;
+    if (state.playing) {
+      await engine.pause();
+    } else {
+      await engine.play();
+    }
+  }
+
+  /// Goes to the next track.
+  Future<void> next() async {
+    if (state.queue.isEmpty) return;
+    if (state.index + 1 >= state.queue.length) {
+      await _engine?.stop();
+      state = state.copyWith(playing: false, position: Duration.zero);
+      return;
+    }
+    state = state.copyWith(index: state.index + 1, position: Duration.zero);
+    await _loadCurrent();
+  }
+
+  /// Goes to the previous track.
+  Future<void> previous() async {
+    if (state.queue.isEmpty || state.index == 0) return;
+    state = state.copyWith(index: state.index - 1, position: Duration.zero);
+    await _loadCurrent();
+  }
+
+  /// Stops playback.
+  Future<void> pause() async => _engine?.pause();
+
+  /// Seeks to [position].
+  Future<void> seek(Duration position) async {
+    await _engine?.seek(position);
+    state = state.copyWith(position: position);
+  }
+
+  /// Adds [track] to the end of the queue, or starts it when the queue is empty.
+  Future<void> enqueue(SourceTrack track) async {
+    if (state.queue.isEmpty) {
+      await playAll([track]);
+      return;
+    }
+    state = state.copyWith(queue: [...state.queue, track]);
+    await ref.read(queueRepositoryProvider).save(state.queue);
+  }
+
+  /// Adds or removes the current track from likes.
+  Future<void> toggleLike() async {
+    final track = state.current;
+    if (track == null) return;
+    final liked = await ref.read(likesRepositoryProvider).toggle(track);
+    state = state.copyWith(liked: liked);
+    ref.invalidate(likesProvider);
+  }
+
+  Future<void> _loadCurrent() async {
+    final track = state.current;
+    if (track == null) return;
+    final engine = await _ensureEngine();
+    state = state.copyWith(
+      processing: ProcessingState.loading,
+      duration: track.duration,
+    );
+    await engine.load(track.ref);
+    await engine.play();
+    await ref.read(historyRepositoryProvider).record(track);
+    ref.invalidate(recentHistoryProvider);
+    await ref.read(queueRepositoryProvider).save(state.queue);
+    final liked = await ref.read(likesRepositoryProvider).isLiked(track.ref);
+    state = state.copyWith(liked: liked);
+  }
+
+  Future<AudioEngine> _ensureEngine() async {
+    final ready = _engine;
+    if (ready != null) return ready;
+    final engine = ref.read(audioEngineProvider);
+    _engine = engine;
+    await engine.init();
+    _subscriptions
+      ..add(
+        engine.positionStream.listen(
+          (position) => state = state.copyWith(position: position),
+        ),
+      )
+      ..add(
+        engine.durationStream.listen(
+          (duration) => state = state.copyWith(duration: duration),
+        ),
+      )
+      ..add(
+        engine.playingStream.listen(
+          (playing) => state = state.copyWith(playing: playing),
+        ),
+      )
+      ..add(
+        engine.processingStateStream.listen(
+          (processing) => state = state.copyWith(processing: processing),
+        ),
+      )
+      ..add(engine.completedStream.listen((_) => unawaited(_onCompleted())));
+    return engine;
+  }
+
+  Future<void> _onCompleted() async {
+    if (state.index + 1 < state.queue.length) {
+      await next();
+    } else {
+      state = state.copyWith(playing: false, position: Duration.zero);
+    }
+  }
+}
+
+/// Current playback state.
+final playbackProvider = NotifierProvider<PlaybackController, PlaybackSnapshot>(
+  PlaybackController.new,
+);

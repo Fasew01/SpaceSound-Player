@@ -38,10 +38,47 @@ class AppLocalizationsEn extends AppLocalizations {
   String get searchHint => 'Track, artist or album';
 
   @override
+  String get searchNothing => 'Nothing found';
+
+  @override
+  String get searchNothingHint =>
+      'Check the network on the diagnostics screen.';
+
+  @override
+  String get searchPreview => 'preview';
+
+  @override
+  String get searchRetry => 'Retry';
+
+  @override
+  String get playerNowPlaying => 'Now playing';
+
+  @override
+  String get playerPlay => 'Play';
+
+  @override
+  String get playerPause => 'Pause';
+
+  @override
+  String get playerNext => 'Next';
+
+  @override
+  String get playerPrevious => 'Previous';
+
+  @override
+  String get playerAddToQueue => 'Add to queue';
+
+  @override
+  String get playerLike => 'Like';
+
+  @override
+  String get playerUnlike => 'Remove like';
+
+  @override
   String get searchEmptyTitle => 'Type a query';
 
   @override
-  String get searchEmptyBody => 'Source search arrives in step 6.';
+  String get searchEmptyBody => 'Type at least two characters.';
 
   @override
   String get libraryEmptyTitle => 'No saved music';

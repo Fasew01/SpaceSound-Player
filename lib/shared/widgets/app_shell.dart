@@ -1,6 +1,7 @@
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:spacesound/core/i18n/generated/app_localizations.dart';
+import 'package:spacesound/features/player/presentation/mini_player.dart';
 
 /// Width from which the bottom bar becomes a left rail (section 8.2).
 const double _railBreakpoint = 900;
@@ -31,22 +32,29 @@ class AppShell extends StatelessWidget {
     if (MediaQuery.sizeOf(context).width >= _railBreakpoint) {
       return Scaffold(
         body: SafeArea(
-          child: Row(
+          child: Column(
             children: [
-              NavigationRail(
-                selectedIndex: navigationShell.currentIndex,
-                onDestinationSelected: _select,
-                destinations: [
-                  for (final tab in tabs)
-                    NavigationRailDestination(
-                      icon: Icon(tab.icon),
-                      selectedIcon: Icon(tab.selectedIcon),
-                      label: Text(tab.label),
+              Expanded(
+                child: Row(
+                  children: [
+                    NavigationRail(
+                      selectedIndex: navigationShell.currentIndex,
+                      onDestinationSelected: _select,
+                      destinations: [
+                        for (final tab in tabs)
+                          NavigationRailDestination(
+                            icon: Icon(tab.icon),
+                            selectedIcon: Icon(tab.selectedIcon),
+                            label: Text(tab.label),
+                          ),
+                      ],
                     ),
-                ],
+                    const VerticalDivider(width: 1),
+                    Expanded(child: navigationShell),
+                  ],
+                ),
               ),
-              const VerticalDivider(width: 1),
-              Expanded(child: navigationShell),
+              const MiniPlayer(),
             ],
           ),
         ),
@@ -55,16 +63,22 @@ class AppShell extends StatelessWidget {
 
     return Scaffold(
       body: navigationShell,
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: navigationShell.currentIndex,
-        onDestinationSelected: _select,
-        destinations: [
-          for (final tab in tabs)
-            NavigationDestination(
-              icon: Icon(tab.icon),
-              selectedIcon: Icon(tab.selectedIcon),
-              label: tab.label,
-            ),
+      bottomNavigationBar: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const MiniPlayer(),
+          NavigationBar(
+            selectedIndex: navigationShell.currentIndex,
+            onDestinationSelected: _select,
+            destinations: [
+              for (final tab in tabs)
+                NavigationDestination(
+                  icon: Icon(tab.icon),
+                  selectedIcon: Icon(tab.selectedIcon),
+                  label: tab.label,
+                ),
+            ],
+          ),
         ],
       ),
     );

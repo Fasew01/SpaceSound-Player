@@ -6,7 +6,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:spacesound/app.dart';
 import 'package:spacesound/core/db/app_database.dart';
 import 'package:spacesound/core/providers/app_providers.dart';
+import 'package:spacesound/core/providers/audio_providers.dart';
 import 'package:spacesound/core/providers/db_providers.dart';
+import 'package:spacesound/core/providers/network_providers.dart';
 import 'package:spacesound/core/providers/settings_providers.dart';
 import 'package:spacesound/core/storage/settings_repository.dart';
 import 'package:spacesound/core/utils/app_logger.dart';
@@ -26,6 +28,13 @@ Future<void> main() async {
         loggerProvider.overrideWithValue(appLogger),
         databaseProvider.overrideWithValue(database),
         settingsRepositoryProvider.overrideWithValue(settings),
+        // Stream URLs come from the SoundCloud source; step 6.
+        streamResolverProvider.overrideWith(
+          (ref) => (track) async {
+            final source = await ref.read(soundCloudSourceProvider.future);
+            return source.resolveStream(track);
+          },
+        ),
       ],
       child: const SpaceSoundApp(),
     ),

@@ -1,0 +1,93 @@
+import 'dart:async';
+
+import 'package:dio/dio.dart';
+import 'package:spacesound/core/audio/audio_engine.dart';
+import 'package:spacesound/features/sources/models/source_track.dart';
+import 'package:spacesound/features/sources/music_source.dart';
+
+/// Audio engine that records calls and lets a test push state changes.
+final class FakeAudioEngine implements AudioEngine {
+  final StreamController<Duration> position = StreamController.broadcast();
+  final StreamController<Duration?> duration = StreamController.broadcast();
+  final StreamController<Duration> buffered = StreamController.broadcast();
+  final StreamController<bool> playing = StreamController.broadcast();
+  final StreamController<ProcessingState> processing =
+      StreamController.broadcast();
+  final StreamController<Object> errors = StreamController.broadcast();
+  final StreamController<void> completed = StreamController.broadcast();
+
+  final List<TrackRef> loaded = <TrackRef>[];
+  bool disposed = false;
+
+  @override
+  Stream<Duration> get positionStream => position.stream;
+  @override
+  Stream<Duration?> get durationStream => duration.stream;
+  @override
+  Stream<Duration> get bufferedPositionStream => buffered.stream;
+  @override
+  Stream<bool> get playingStream => playing.stream;
+  @override
+  Stream<ProcessingState> get processingStateStream => processing.stream;
+  @override
+  Stream<Object> get errorStream => errors.stream;
+  @override
+  Stream<void> get completedStream => completed.stream;
+
+  @override
+  Future<void> init() async {}
+
+  @override
+  Future<void> dispose() async {
+    disposed = true;
+  }
+
+  @override
+  Future<void> load(TrackRef ref, {Duration? startAt}) async {
+    loaded.add(ref);
+    duration.add(const Duration(seconds: 205));
+  }
+
+  @override
+  Future<void> play() async => playing.add(true);
+
+  @override
+  Future<void> pause() async => playing.add(false);
+
+  @override
+  Future<void> stop() async => playing.add(false);
+
+  @override
+  Future<void> seek(Duration position) async {}
+
+  @override
+  Future<void> setVolume(double volume) async {}
+
+  @override
+  Future<void> setSpeed(double speed) async {}
+}
+
+/// Music source with a fixed answer.
+final class FakeMusicSource implements MusicSource {
+  FakeMusicSource(this.answer);
+
+  /// Tracks returned by [searchTracks].
+  final List<SourceTrack> answer;
+
+  /// Last query.
+  String? lastQuery;
+
+  @override
+  Future<List<SourceTrack>> searchTracks(
+    String query, {
+    int limit = 25,
+    CancelToken? cancelToken,
+  }) async {
+    lastQuery = query;
+    return answer;
+  }
+
+  @override
+  Future<Uri> resolveStream(TrackRef ref) async =>
+      Uri.parse('http://127.0.0.1:1/stream.m3u8');
+}

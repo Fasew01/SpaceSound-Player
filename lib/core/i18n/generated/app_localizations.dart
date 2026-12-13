@@ -149,6 +149,78 @@ abstract class AppLocalizations {
   /// **'Трек, артист или альбом'**
   String get searchHint;
 
+  /// No description provided for @searchNothing.
+  ///
+  /// In ru, this message translates to:
+  /// **'Ничего не найдено'**
+  String get searchNothing;
+
+  /// No description provided for @searchNothingHint.
+  ///
+  /// In ru, this message translates to:
+  /// **'Проверьте сеть на экране диагностики.'**
+  String get searchNothingHint;
+
+  /// No description provided for @searchPreview.
+  ///
+  /// In ru, this message translates to:
+  /// **'отрывок'**
+  String get searchPreview;
+
+  /// No description provided for @searchRetry.
+  ///
+  /// In ru, this message translates to:
+  /// **'Повторить'**
+  String get searchRetry;
+
+  /// No description provided for @playerNowPlaying.
+  ///
+  /// In ru, this message translates to:
+  /// **'Сейчас играет'**
+  String get playerNowPlaying;
+
+  /// No description provided for @playerPlay.
+  ///
+  /// In ru, this message translates to:
+  /// **'Играть'**
+  String get playerPlay;
+
+  /// No description provided for @playerPause.
+  ///
+  /// In ru, this message translates to:
+  /// **'Пауза'**
+  String get playerPause;
+
+  /// No description provided for @playerNext.
+  ///
+  /// In ru, this message translates to:
+  /// **'Следующий'**
+  String get playerNext;
+
+  /// No description provided for @playerPrevious.
+  ///
+  /// In ru, this message translates to:
+  /// **'Предыдущий'**
+  String get playerPrevious;
+
+  /// No description provided for @playerAddToQueue.
+  ///
+  /// In ru, this message translates to:
+  /// **'В очередь'**
+  String get playerAddToQueue;
+
+  /// No description provided for @playerLike.
+  ///
+  /// In ru, this message translates to:
+  /// **'В избранное'**
+  String get playerLike;
+
+  /// No description provided for @playerUnlike.
+  ///
+  /// In ru, this message translates to:
+  /// **'Убрать из избранного'**
+  String get playerUnlike;
+
   /// No description provided for @searchEmptyTitle.
   ///
   /// In ru, this message translates to:
@@ -158,7 +230,7 @@ abstract class AppLocalizations {
   /// No description provided for @searchEmptyBody.
   ///
   /// In ru, this message translates to:
-  /// **'Поиск по источникам подключим на шаге 6.'**
+  /// **'Введите минимум два символа.'**
   String get searchEmptyBody;
 
   /// No description provided for @libraryEmptyTitle.

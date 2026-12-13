@@ -7,11 +7,17 @@ import 'package:spacesound/app.dart';
 import 'package:spacesound/core/db/app_database.dart';
 import 'package:spacesound/core/providers/db_providers.dart';
 import 'package:spacesound/core/providers/settings_providers.dart';
+import 'package:spacesound/core/providers/audio_providers.dart';
+import 'package:spacesound/core/providers/network_providers.dart';
 import 'package:spacesound/core/storage/settings_repository.dart';
+import 'package:spacesound/features/sources/models/source_track.dart';
+
+import 'fakes.dart';
 
 Future<void> _pumpApp(
   WidgetTester tester, {
   Locale? locale = const Locale('ru'),
+  List<Object> overrides = const [],
 }) async {
   SharedPreferences.setMockInitialValues({});
   final prefs = await SharedPreferences.getInstance();
@@ -25,6 +31,7 @@ Future<void> _pumpApp(
           SettingsRepository(prefs: prefs),
         ),
         databaseProvider.overrideWithValue(database),
+        ...overrides.cast(),
       ],
       child: SpaceSoundApp(locale: locale),
     ),
@@ -80,6 +87,39 @@ void main() {
 
     expect(find.text('Настройки'), findsWidgets);
     expect(find.text('Поиск'), findsOneWidget);
+  });
+
+  testWidgets('search shows results and opens the player', (tester) async {
+    final engine = FakeAudioEngine();
+    final source = FakeMusicSource(const [
+      SourceTrack(
+        source: 'soundcloud',
+        id: '42',
+        title: 'Get Lucky',
+        artist: 'Daft Punk',
+      ),
+    ]);
+    await _pumpApp(
+      tester,
+      overrides: [
+        audioEngineProvider.overrideWithValue(engine),
+        soundCloudSourceProvider.overrideWith((ref) async => source),
+      ],
+    );
+
+    await tester.tap(find.text('Поиск'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Daft');
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Get Lucky'), findsOneWidget);
+
+    await tester.tap(find.text('Get Lucky'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Сейчас играет'), findsOneWidget);
+    expect(engine.loaded.single.sourceId, '42');
   });
 }
 
