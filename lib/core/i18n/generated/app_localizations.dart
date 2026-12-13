@@ -586,6 +586,96 @@ abstract class AppLocalizations {
   /// In ru, this message translates to:
   /// **'Без прокси'**
   String get diagProxyOff;
+
+  /// No description provided for @mySpaceLaunch.
+  ///
+  /// In ru, this message translates to:
+  /// **'Запустить My Space'**
+  String get mySpaceLaunch;
+
+  /// No description provided for @mySpacePause.
+  ///
+  /// In ru, this message translates to:
+  /// **'Пауза'**
+  String get mySpacePause;
+
+  /// No description provided for @mySpaceTune.
+  ///
+  /// In ru, this message translates to:
+  /// **'Настроить волну'**
+  String get mySpaceTune;
+
+  /// No description provided for @mySpaceQueue.
+  ///
+  /// In ru, this message translates to:
+  /// **'Очередь волны'**
+  String get mySpaceQueue;
+
+  /// No description provided for @mySpaceSad.
+  ///
+  /// In ru, this message translates to:
+  /// **'Грустно'**
+  String get mySpaceSad;
+
+  /// No description provided for @mySpaceDrive.
+  ///
+  /// In ru, this message translates to:
+  /// **'Драйв'**
+  String get mySpaceDrive;
+
+  /// No description provided for @mySpaceAny.
+  ///
+  /// In ru, this message translates to:
+  /// **'Любое'**
+  String get mySpaceAny;
+
+  /// No description provided for @mySpaceVocal.
+  ///
+  /// In ru, this message translates to:
+  /// **'С вокалом'**
+  String get mySpaceVocal;
+
+  /// No description provided for @mySpaceInstrumental.
+  ///
+  /// In ru, this message translates to:
+  /// **'Инструментал'**
+  String get mySpaceInstrumental;
+
+  /// No description provided for @mySpaceRemix.
+  ///
+  /// In ru, this message translates to:
+  /// **'Ремиксы'**
+  String get mySpaceRemix;
+
+  /// No description provided for @mySpaceRu.
+  ///
+  /// In ru, this message translates to:
+  /// **'Русский'**
+  String get mySpaceRu;
+
+  /// No description provided for @mySpaceForeign.
+  ///
+  /// In ru, this message translates to:
+  /// **'Иностранный'**
+  String get mySpaceForeign;
+
+  /// No description provided for @mySpaceFavorites.
+  ///
+  /// In ru, this message translates to:
+  /// **'Моё любимое'**
+  String get mySpaceFavorites;
+
+  /// No description provided for @mySpaceBalance.
+  ///
+  /// In ru, this message translates to:
+  /// **'Баланс'**
+  String get mySpaceBalance;
+
+  /// No description provided for @mySpaceDiscover.
+  ///
+  /// In ru, this message translates to:
+  /// **'Незнакомое'**
+  String get mySpaceDiscover;
 }
 
 class _AppLocalizationsDelegate

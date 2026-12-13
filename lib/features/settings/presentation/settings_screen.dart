@@ -81,10 +81,38 @@ class SettingsScreen extends ConsumerWidget {
               padding: const EdgeInsets.only(top: 8),
               child: SegmentedButton<int>(
                 segments: const [
-                  ButtonSegment(value: 50, label: Text('50')),
-                  ButtonSegment(value: 100, label: Text('100')),
-                  ButtonSegment(value: 200, label: Text('200')),
-                  ButtonSegment(value: 500, label: Text('500')),
+                  ButtonSegment(
+                    value: 50,
+                    label: Text(
+                      '50',
+                      softWrap: false,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  ButtonSegment(
+                    value: 100,
+                    label: Text(
+                      '100',
+                      softWrap: false,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  ButtonSegment(
+                    value: 200,
+                    label: Text(
+                      '200',
+                      softWrap: false,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  ButtonSegment(
+                    value: 500,
+                    label: Text(
+                      '500',
+                      softWrap: false,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
                 ],
                 selected: {settings.coverCacheLimitMb},
                 onSelectionChanged: (value) =>

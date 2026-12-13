@@ -259,4 +259,49 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get diagProxyOff => 'No proxy';
+
+  @override
+  String get mySpaceLaunch => 'Launch My Space';
+
+  @override
+  String get mySpacePause => 'Pause';
+
+  @override
+  String get mySpaceTune => 'Tune wave';
+
+  @override
+  String get mySpaceQueue => 'Wave queue';
+
+  @override
+  String get mySpaceSad => 'Sad';
+
+  @override
+  String get mySpaceDrive => 'Drive';
+
+  @override
+  String get mySpaceAny => 'Any';
+
+  @override
+  String get mySpaceVocal => 'With vocals';
+
+  @override
+  String get mySpaceInstrumental => 'Instrumental';
+
+  @override
+  String get mySpaceRemix => 'Remixes';
+
+  @override
+  String get mySpaceRu => 'Russian';
+
+  @override
+  String get mySpaceForeign => 'Foreign';
+
+  @override
+  String get mySpaceFavorites => 'Favorites';
+
+  @override
+  String get mySpaceBalance => 'Balance';
+
+  @override
+  String get mySpaceDiscover => 'Discover';
 }

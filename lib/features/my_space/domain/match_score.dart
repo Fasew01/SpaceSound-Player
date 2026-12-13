@@ -54,6 +54,20 @@ enum Mood {
     genre: 'night chill synthwave',
     boost: ['night', 'midnight', 'dream', 'wave', 'slow', 'dark', 'rain'],
     avoid: ['morning', 'sunny', 'kids'],
+  ),
+
+  /// Sad, melancholic music.
+  sad(
+    genre: 'sad melancholic slow',
+    boost: ['sad', 'melancholy', 'slow', 'rain', 'heart', 'blue', 'cry'],
+    avoid: ['party', 'dance', 'happy', 'upbeat'],
+  ),
+
+  /// Driving, intense music.
+  drive(
+    genre: 'drive rock intense',
+    boost: ['drive', 'rock', 'intense', 'guitar', 'energy', 'fast', 'power'],
+    avoid: ['sleep', 'lullaby', 'ambient'],
   );
 
   const Mood({required this.genre, required this.boost, required this.avoid});
@@ -109,6 +123,9 @@ int matchScore({
   required Set<String> historyArtists,
   required Set<String> likedTitles,
   required Mood mood,
+  VocalFilter vocal = VocalFilter.any,
+  LanguageFilter language = LanguageFilter.any,
+  Familiarity familiarity = Familiarity.balance,
 }) {
   var score = 0;
   final artist = normalizeText(track.artist);
@@ -149,5 +166,62 @@ int matchScore({
       score += 1;
     }
   }
+
+  // Vocal character filter.
+  switch (vocal) {
+    case VocalFilter.instrumental:
+      if (haystack.contains('instrumental') ||
+          haystack.contains('lofi') ||
+          haystack.contains('beats')) {
+        score += 2;
+      } else if (haystack.contains('vocal') || haystack.contains('feat')) {
+        score -= 1;
+      }
+    case VocalFilter.vocal:
+      if (haystack.contains('vocal') || haystack.contains('feat')) {
+        score += 2;
+      }
+    case VocalFilter.remix:
+      if (haystack.contains('remix') || haystack.contains('mix')) {
+        score += 2;
+      }
+    case VocalFilter.any:
+      break;
+  }
+
+  // Language filter.
+  final hasCyrillic = RegExp(r'[а-яА-Я]').hasMatch(haystack);
+  switch (language) {
+    case LanguageFilter.ru:
+      if (hasCyrillic) score += 2;
+    case LanguageFilter.foreign:
+      if (!hasCyrillic) score += 2;
+    case LanguageFilter.any:
+      break;
+  }
+
+  // Familiarity filter.
+  switch (familiarity) {
+    case Familiarity.favorites:
+      if (likedArtists.contains(artist)) score += 2;
+    case Familiarity.discover:
+      if (!historyArtists.contains(artist) && !likedArtists.contains(artist)) {
+        score += 2;
+      } else {
+        score -= 1;
+      }
+    case Familiarity.balance:
+      break;
+  }
+
   return score;
 }
+
+/// Vocal character filter for the My Space wave.
+enum VocalFilter { any, vocal, instrumental, remix }
+
+/// Language filter for the My Space wave.
+enum LanguageFilter { any, ru, foreign }
+
+/// Familiarity filter for the My Space wave.
+enum Familiarity { favorites, balance, discover }

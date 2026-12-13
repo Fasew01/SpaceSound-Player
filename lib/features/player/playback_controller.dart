@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,6 +7,12 @@ import 'package:spacesound/core/audio/audio_engine.dart';
 import 'package:spacesound/core/providers/audio_providers.dart';
 import 'package:spacesound/core/providers/db_providers.dart';
 import 'package:spacesound/features/sources/models/source_track.dart';
+
+/// Repeat modes for the player.
+enum RepeatMode { off, all, one }
+
+/// Sleep timer options.
+enum SleepTimer { off, m15, m30, m45, m60, endOfTrack }
 
 /// Everything the player UI needs to draw itself.
 final class PlaybackSnapshot {
@@ -19,6 +26,9 @@ final class PlaybackSnapshot {
     this.processing = ProcessingState.idle,
     this.liked = false,
     this.error,
+    this.repeat = RepeatMode.off,
+    this.shuffle = false,
+    this.sleepTimer = SleepTimer.off,
   });
 
   /// Tracks in play order.
@@ -45,6 +55,15 @@ final class PlaybackSnapshot {
   /// Text of the last playback error, if any.
   final String? error;
 
+  /// Repeat mode.
+  final RepeatMode repeat;
+
+  /// Shuffle enabled.
+  final bool shuffle;
+
+  /// Sleep timer.
+  final SleepTimer sleepTimer;
+
   /// Current track, if any.
   SourceTrack? get current =>
       queue.isEmpty || index >= queue.length ? null : queue[index];
@@ -67,6 +86,9 @@ final class PlaybackSnapshot {
     bool? liked,
     String? error,
     bool clearError = false,
+    RepeatMode? repeat,
+    bool? shuffle,
+    SleepTimer? sleepTimer,
   }) => PlaybackSnapshot(
     queue: queue ?? this.queue,
     index: index ?? this.index,
@@ -76,6 +98,9 @@ final class PlaybackSnapshot {
     processing: processing ?? this.processing,
     liked: liked ?? this.liked,
     error: clearError ? null : (error ?? this.error),
+    repeat: repeat ?? this.repeat,
+    shuffle: shuffle ?? this.shuffle,
+    sleepTimer: sleepTimer ?? this.sleepTimer,
   );
 }
 
@@ -83,10 +108,12 @@ final class PlaybackSnapshot {
 final class PlaybackController extends Notifier<PlaybackSnapshot> {
   AudioEngine? _engine;
   final List<StreamSubscription<Object?>> _subscriptions = [];
+  Timer? _sleepTimer;
 
   @override
   PlaybackSnapshot build() {
     ref.onDispose(() {
+      _sleepTimer?.cancel();
       for (final subscription in _subscriptions) {
         unawaited(subscription.cancel());
       }
@@ -123,7 +150,21 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
   /// Goes to the next track.
   Future<void> next() async {
     if (state.queue.isEmpty) return;
+    if (state.shuffle && state.queue.length > 1) {
+      var nextIndex = state.index;
+      while (nextIndex == state.index) {
+        nextIndex = math.Random().nextInt(state.queue.length);
+      }
+      state = state.copyWith(index: nextIndex, position: Duration.zero);
+      await _loadCurrent();
+      return;
+    }
     if (state.index + 1 >= state.queue.length) {
+      if (state.repeat == RepeatMode.all) {
+        state = state.copyWith(index: 0, position: Duration.zero);
+        await _loadCurrent();
+        return;
+      }
       await _engine?.stop();
       state = state.copyWith(playing: false, position: Duration.zero);
       return;
@@ -165,6 +206,42 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
     final liked = await ref.read(likesRepositoryProvider).toggle(track);
     state = state.copyWith(liked: liked);
     ref.invalidate(likesProvider);
+  }
+
+  /// Sets the repeat mode.
+  void setRepeat(RepeatMode mode) {
+    state = state.copyWith(repeat: mode);
+  }
+
+  /// Toggles shuffle.
+  void toggleShuffle() {
+    state = state.copyWith(shuffle: !state.shuffle);
+  }
+
+  /// Sets the sleep timer.
+  void setSleepTimer(SleepTimer value) {
+    _sleepTimer?.cancel();
+    _sleepTimer = null;
+    if (value == SleepTimer.off) {
+      state = state.copyWith(sleepTimer: value);
+      return;
+    }
+    if (value == SleepTimer.endOfTrack) {
+      state = state.copyWith(sleepTimer: value);
+      return;
+    }
+    final minutes = switch (value) {
+      SleepTimer.m15 => 15,
+      SleepTimer.m30 => 30,
+      SleepTimer.m45 => 45,
+      SleepTimer.m60 => 60,
+      _ => 0,
+    };
+    state = state.copyWith(sleepTimer: value);
+    _sleepTimer = Timer(Duration(minutes: minutes), () async {
+      await _engine?.pause();
+      state = state.copyWith(playing: false, sleepTimer: SleepTimer.off);
+    });
   }
 
   /// Plays the track at [index] in the current queue.
@@ -327,7 +404,17 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
   }
 
   Future<void> _onCompleted() async {
-    if (state.index + 1 < state.queue.length) {
+    if (state.repeat == RepeatMode.one) {
+      await _loadCurrent();
+      return;
+    }
+    if (state.sleepTimer == SleepTimer.endOfTrack) {
+      await _engine?.pause();
+      state = state.copyWith(playing: false, position: Duration.zero);
+      return;
+    }
+    if (state.index + 1 < state.queue.length ||
+        state.repeat == RepeatMode.all) {
       await next();
     } else {
       state = state.copyWith(playing: false, position: Duration.zero);

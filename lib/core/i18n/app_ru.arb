@@ -84,7 +84,9 @@
   "diagProxyCurrent": "Сейчас: {label}",
   "@diagProxyCurrent": {
     "placeholders": {
-      "label": {"type": "String"}
+      "label": {
+        "type": "String"
+      }
     }
   },
   "diagProxyHttp": "HTTP",
@@ -92,5 +94,20 @@
   "diagProxyHost": "Хост",
   "diagProxyPort": "Порт",
   "diagProxyApply": "Применить",
-  "diagProxyOff": "Без прокси"
+  "diagProxyOff": "Без прокси",
+  "mySpaceLaunch": "Запустить My Space",
+  "mySpacePause": "Пауза",
+  "mySpaceTune": "Настроить волну",
+  "mySpaceQueue": "Очередь волны",
+  "mySpaceSad": "Грустно",
+  "mySpaceDrive": "Драйв",
+  "mySpaceAny": "Любое",
+  "mySpaceVocal": "С вокалом",
+  "mySpaceInstrumental": "Инструментал",
+  "mySpaceRemix": "Ремиксы",
+  "mySpaceRu": "Русский",
+  "mySpaceForeign": "Иностранный",
+  "mySpaceFavorites": "Моё любимое",
+  "mySpaceBalance": "Баланс",
+  "mySpaceDiscover": "Незнакомое"
 }

@@ -19,7 +19,7 @@ class LyricsPanel extends ConsumerStatefulWidget {
 }
 
 class _LyricsPanelState extends ConsumerState<LyricsPanel> {
-  static const double _lineHeight = 40;
+  static const double _lineHeight = 52;
 
   final ScrollController _controller = ScrollController();
   int _highlighted = -1;
@@ -48,7 +48,24 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(l10n.lyricsTitle, style: theme.textTheme.titleSmall),
+          Row(
+            children: [
+              Text(l10n.lyricsTitle, style: theme.textTheme.titleSmall),
+              const Spacer(),
+              IconButton(
+                icon: const Icon(Icons.fullscreen),
+                onPressed: () => showDialog<void>(
+                  context: context,
+                  builder: (context) => Dialog.fullscreen(
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: LyricsPanel(track: widget.track),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
           const SizedBox(height: 8),
           Expanded(
             child: lyrics.when(
@@ -91,17 +108,27 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
       itemCount: lines.length,
       itemBuilder: (context, i) {
         final active = i == index;
-        return Align(
-          alignment: Alignment.centerLeft,
-          child: Text(
-            lines[i].text.isEmpty ? '♪' : lines[i].text,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: active
-                  ? theme.colorScheme.primary
-                  : theme.colorScheme.onSurfaceVariant,
-              fontWeight: active ? FontWeight.w600 : FontWeight.w400,
+        final distance = (i - index).abs();
+        final opacity = active
+            ? 1.0
+            : (distance == 1 ? 0.7 : (distance == 2 ? 0.45 : 0.25));
+        return GestureDetector(
+          onTap: () => ref.read(playbackProvider.notifier).seek(lines[i].time),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: Text(
+              lines[i].text.isEmpty ? '♪' : lines[i].text,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontSize: 18,
+                color:
+                    (active
+                            ? theme.colorScheme.primary
+                            : theme.colorScheme.onSurfaceVariant)
+                        .withValues(alpha: opacity),
+                fontWeight: active ? FontWeight.w700 : FontWeight.w400,
+              ),
             ),
           ),
         );
@@ -111,14 +138,15 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
 
   void _scrollTo(int index) {
     if (!_controller.hasClients || index < 0) return;
-    final target = (index * _lineHeight - 80).clamp(
+    final viewport = _controller.position.viewportDimension;
+    final target = (index * _lineHeight - viewport / 2 + _lineHeight / 2).clamp(
       0.0,
       _controller.position.maxScrollExtent,
     );
     _controller.animateTo(
       target,
-      duration: const Duration(milliseconds: 300),
-      curve: Curves.easeOut,
+      duration: const Duration(milliseconds: 400),
+      curve: Curves.easeOutCubic,
     );
   }
 }

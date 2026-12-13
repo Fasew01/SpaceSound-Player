@@ -2,7 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:material_ui/material_ui.dart' hide RepeatMode;
 import 'package:spacesound/core/i18n/generated/app_localizations.dart';
 import 'package:spacesound/features/lyrics/lyrics_panel.dart';
 import 'package:spacesound/shared/widgets/cover_art.dart';
@@ -152,6 +152,77 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                     iconSize: 36,
                     icon: const Icon(Icons.skip_next),
                     onPressed: notifier.next,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  IconButton(
+                    tooltip: 'Repeat',
+                    icon: Icon(
+                      state.repeat == RepeatMode.one
+                          ? Icons.repeat_one
+                          : Icons.repeat,
+                      color: state.repeat == RepeatMode.off
+                          ? null
+                          : Theme.of(context).colorScheme.primary,
+                    ),
+                    onPressed: () {
+                      final next = switch (state.repeat) {
+                        RepeatMode.off => RepeatMode.all,
+                        RepeatMode.all => RepeatMode.one,
+                        RepeatMode.one => RepeatMode.off,
+                      };
+                      notifier.setRepeat(next);
+                    },
+                  ),
+                  IconButton(
+                    tooltip: 'Shuffle',
+                    icon: Icon(
+                      Icons.shuffle,
+                      color: state.shuffle
+                          ? Theme.of(context).colorScheme.primary
+                          : null,
+                    ),
+                    onPressed: notifier.toggleShuffle,
+                  ),
+                  PopupMenuButton<SleepTimer>(
+                    tooltip: 'Sleep timer',
+                    icon: Icon(
+                      Icons.bedtime,
+                      color: state.sleepTimer == SleepTimer.off
+                          ? null
+                          : Theme.of(context).colorScheme.primary,
+                    ),
+                    onSelected: notifier.setSleepTimer,
+                    itemBuilder: (context) => [
+                      const PopupMenuItem(
+                        value: SleepTimer.off,
+                        child: Text('Off'),
+                      ),
+                      const PopupMenuItem(
+                        value: SleepTimer.m15,
+                        child: Text('15 min'),
+                      ),
+                      const PopupMenuItem(
+                        value: SleepTimer.m30,
+                        child: Text('30 min'),
+                      ),
+                      const PopupMenuItem(
+                        value: SleepTimer.m45,
+                        child: Text('45 min'),
+                      ),
+                      const PopupMenuItem(
+                        value: SleepTimer.m60,
+                        child: Text('60 min'),
+                      ),
+                      const PopupMenuItem(
+                        value: SleepTimer.endOfTrack,
+                        child: Text('End of track'),
+                      ),
+                    ],
                   ),
                 ],
               ),

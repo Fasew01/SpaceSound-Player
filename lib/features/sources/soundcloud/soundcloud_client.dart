@@ -133,7 +133,10 @@ final class SoundCloudClient {
     for (final script in scripts.reversed) {
       final js = await dio.get<String>(
         script,
-        options: Options(responseType: ResponseType.plain),
+        options: Options(
+          responseType: ResponseType.plain,
+          headers: {'User-Agent': NetworkLimits.browserUserAgent},
+        ),
       );
       final match = _clientIdPattern.firstMatch(js.data ?? '');
       final id = match?.group(1);

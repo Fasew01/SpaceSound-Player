@@ -257,4 +257,49 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get diagProxyOff => 'Без прокси';
+
+  @override
+  String get mySpaceLaunch => 'Запустить My Space';
+
+  @override
+  String get mySpacePause => 'Пауза';
+
+  @override
+  String get mySpaceTune => 'Настроить волну';
+
+  @override
+  String get mySpaceQueue => 'Очередь волны';
+
+  @override
+  String get mySpaceSad => 'Грустно';
+
+  @override
+  String get mySpaceDrive => 'Драйв';
+
+  @override
+  String get mySpaceAny => 'Любое';
+
+  @override
+  String get mySpaceVocal => 'С вокалом';
+
+  @override
+  String get mySpaceInstrumental => 'Инструментал';
+
+  @override
+  String get mySpaceRemix => 'Ремиксы';
+
+  @override
+  String get mySpaceRu => 'Русский';
+
+  @override
+  String get mySpaceForeign => 'Иностранный';
+
+  @override
+  String get mySpaceFavorites => 'Моё любимое';
+
+  @override
+  String get mySpaceBalance => 'Баланс';
+
+  @override
+  String get mySpaceDiscover => 'Незнакомое';
 }

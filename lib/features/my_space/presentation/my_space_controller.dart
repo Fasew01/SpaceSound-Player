@@ -11,6 +11,9 @@ final class MySpaceState {
   /// Creates a state.
   const MySpaceState({
     this.mood = Mood.calm,
+    this.vocal = VocalFilter.any,
+    this.language = LanguageFilter.any,
+    this.familiarity = Familiarity.balance,
     this.tracks = const <SourceTrack>[],
     this.loading = false,
     this.loadingMore = false,
@@ -20,6 +23,15 @@ final class MySpaceState {
 
   /// Selected mood.
   final Mood mood;
+
+  /// Selected vocal character.
+  final VocalFilter vocal;
+
+  /// Selected language.
+  final LanguageFilter language;
+
+  /// Selected familiarity.
+  final Familiarity familiarity;
 
   /// Recommended tracks, best first.
   final List<SourceTrack> tracks;
@@ -39,6 +51,9 @@ final class MySpaceState {
   /// Copy with changed fields.
   MySpaceState copyWith({
     Mood? mood,
+    VocalFilter? vocal,
+    LanguageFilter? language,
+    Familiarity? familiarity,
     List<SourceTrack>? tracks,
     bool? loading,
     bool? loadingMore,
@@ -47,6 +62,9 @@ final class MySpaceState {
     bool clearError = false,
   }) => MySpaceState(
     mood: mood ?? this.mood,
+    vocal: vocal ?? this.vocal,
+    language: language ?? this.language,
+    familiarity: familiarity ?? this.familiarity,
     tracks: tracks ?? this.tracks,
     loading: loading ?? this.loading,
     loadingMore: loadingMore ?? this.loadingMore,
@@ -74,7 +92,30 @@ final class MySpaceController extends Notifier<MySpaceState> {
   /// Switches the mood and starts a new selection.
   Future<void> setMood(Mood mood) async {
     if (mood == state.mood) return;
-    state = MySpaceState(mood: mood, loading: true);
+    state = MySpaceState(
+      mood: mood,
+      vocal: state.vocal,
+      language: state.language,
+      familiarity: state.familiarity,
+      loading: true,
+    );
+    _reset();
+    await loadMore();
+  }
+
+  /// Updates one filter group and restarts the selection.
+  Future<void> setFilters({
+    VocalFilter? vocal,
+    LanguageFilter? language,
+    Familiarity? familiarity,
+  }) async {
+    state = MySpaceState(
+      mood: state.mood,
+      vocal: vocal ?? state.vocal,
+      language: language ?? state.language,
+      familiarity: familiarity ?? state.familiarity,
+      loading: true,
+    );
     _reset();
     await loadMore();
   }
@@ -141,6 +182,9 @@ final class MySpaceController extends Notifier<MySpaceState> {
           historyArtists: _historyArtists,
           likedTitles: _likedTitles,
           mood: state.mood,
+          vocal: state.vocal,
+          language: state.language,
+          familiarity: state.familiarity,
         ),
       ));
     }
