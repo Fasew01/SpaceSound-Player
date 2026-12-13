@@ -433,19 +433,32 @@ class _CosmicPainter extends CustomPainter {
     final t = progress * math.pi * 2;
     final breath = playing ? 1.0 + 0.05 * math.sin(t * 0.8) : 1.0;
 
-    // Einstein-ring style gravitational arcs.
-    for (var i = 0; i < 2; i++) {
-      final arcRadius = radius * (0.56 + i * 0.15);
+    // Einstein-ring style gravitational arcs with a soft volumetric glow.
+    for (var i = 0; i < 3; i++) {
+      final arcRadius = radius * (0.52 + i * 0.13);
       final paint = Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.4
-        ..color = (i == 0 ? primary : secondary).withValues(alpha: 0.9)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 9);
+        ..strokeWidth = 3.2
+        ..color = (i == 0 ? primary : secondary).withValues(alpha: 0.95)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 14);
+      // Outer glow pass.
+      final glowPaint = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 8.0
+        ..color = (i == 0 ? primary : secondary).withValues(alpha: 0.18)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 22);
       final start = t * (i.isEven ? 1.0 : -0.72) + i * 1.1;
       canvas.drawArc(
         Rect.fromCircle(center: center, radius: arcRadius),
         start,
-        math.pi * 1.45,
+        math.pi * 1.5,
+        false,
+        glowPaint,
+      );
+      canvas.drawArc(
+        Rect.fromCircle(center: center, radius: arcRadius),
+        start,
+        math.pi * 1.5,
         false,
         paint,
       );
@@ -465,20 +478,20 @@ class _CosmicPainter extends CustomPainter {
       final sweep = math.pi * (1.05 + rng.nextDouble() * 0.9);
       final paint = Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.1
+        ..strokeWidth = 1.6
         ..shader =
             SweepGradient(
               colors: [
                 primary.withValues(alpha: 0.0),
-                primary.withValues(alpha: 0.75),
-                secondary.withValues(alpha: 0.95),
-                primary.withValues(alpha: 0.55),
+                primary.withValues(alpha: 0.85),
+                secondary.withValues(alpha: 1.0),
+                primary.withValues(alpha: 0.7),
                 primary.withValues(alpha: 0.0),
               ],
             ).createShader(
               Rect.fromCircle(center: Offset.zero, radius: threadRadius),
             )
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3);
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5);
       canvas.drawArc(
         Rect.fromCircle(center: Offset.zero, radius: threadRadius),
         start,
@@ -497,7 +510,7 @@ class _CosmicPainter extends CustomPainter {
           threadRadius * math.cos(flareAngle),
           threadRadius * math.sin(flareAngle),
         ),
-        2.6,
+        3.2,
         flarePaint,
       );
     }
