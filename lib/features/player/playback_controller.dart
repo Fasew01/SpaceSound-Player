@@ -215,7 +215,7 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
     await engine.play();
     try {
       final handler = ref.read(mediaHandlerProvider);
-      handler.mediaItem.add(
+      handler?.mediaItem.add(
         MediaItem(
           id: track.ref.toString(),
           title: track.title,
@@ -257,7 +257,7 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
   }) {
     try {
       final handler = ref.read(mediaHandlerProvider);
-      handler.playbackState.add(
+      handler?.playbackState.add(
         PlaybackState(
           controls: const [
             MediaControl.skipToPrevious,

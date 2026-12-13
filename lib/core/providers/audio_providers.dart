@@ -20,7 +20,14 @@ final audioEngineProvider = Provider<AudioEngine>((ref) {
   return engine;
 });
 
-/// System media handler. Overridden in `main()`.
-final mediaHandlerProvider = Provider<MediaHandler>(
-  (ref) => throw StateError('mediaHandlerProvider is not overridden'),
+/// System media handler. Initialized asynchronously in `main()` after the UI
+/// starts; may be `null` until then (or if init fails/times out).
+MediaHandler? _mediaHandler;
+
+/// Updates the global handler once [AudioService.init] completes.
+void setMediaHandler(MediaHandler? handler) => _mediaHandler = handler;
+
+/// System media handler. `null` until background init completes.
+final mediaHandlerProvider = Provider<MediaHandler?>(
+  (ref) => _mediaHandler,
 );

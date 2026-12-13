@@ -30,34 +30,16 @@ Future<void> main() async {
   final appLogger = await AppLogger.create();
   _installErrorHandlers(appLogger);
 
+  // Local, fast storage: open before runApp so providers never see a missing DB.
   final database = AppDatabase.openFile(await defaultDatabaseFile());
   final settings = await SettingsRepository.create();
   unawaited(CoverCache.cleanup(settings.load().coverCacheLimitMb));
 
-  late ProviderContainer container;
-  final handler = await AudioService.init(
-    builder: () => MediaHandler(
-      onPlay: () async =>
-          container.read(playbackProvider.notifier).togglePlay(),
-      onPause: () async => container.read(playbackProvider.notifier).pause(),
-      onNext: () async => container.read(playbackProvider.notifier).next(),
-      onPrevious: () async =>
-          container.read(playbackProvider.notifier).previous(),
-      onSeek: (position) async =>
-          container.read(playbackProvider.notifier).seek(position),
-    ),
-    config: const AudioServiceConfig(
-      androidNotificationChannelName: 'SpaceSound',
-      androidNotificationOngoing: true,
-    ),
-  );
-
-  container = ProviderContainer(
+  final container = ProviderContainer(
     overrides: [
       loggerProvider.overrideWithValue(appLogger),
       databaseProvider.overrideWithValue(database),
       settingsRepositoryProvider.overrideWithValue(settings),
-      mediaHandlerProvider.overrideWithValue(handler),
       // Stream URLs come from the SoundCloud source; step 6.
       streamResolverProvider.overrideWith(
         (ref) => (track) async {
@@ -68,20 +50,69 @@ Future<void> main() async {
     ],
   );
 
-  if (Platform.isWindows) {
-    await windowManager.ensureInitialized();
-    await windowManager.setPreventClose(true);
-    windowManager.addListener(_WindowListener(container));
-    await _setupTray(container);
-    await _registerHotkeys(container);
-  }
-
+  // Show the UI immediately; heavy/background services init afterwards.
   runApp(
     UncontrolledProviderScope(
       container: container,
       child: const SpaceSoundApp(),
     ),
   );
+
+  unawaited(_initBackgroundServices(container));
+}
+
+Future<void> _initBackgroundServices(ProviderContainer container) async {
+  // System media service: never block startup, never crash the app on failure.
+  try {
+    final handler = await AudioService.init(
+      builder: () => MediaHandler(
+        onPlay: () async =>
+            container.read(playbackProvider.notifier).togglePlay(),
+        onPause: () async => container.read(playbackProvider.notifier).pause(),
+        onNext: () async => container.read(playbackProvider.notifier).next(),
+        onPrevious: () async =>
+            container.read(playbackProvider.notifier).previous(),
+        onSeek: (position) async =>
+            container.read(playbackProvider.notifier).seek(position),
+      ),
+      config: const AudioServiceConfig(
+        androidNotificationChannelName: 'SpaceSound',
+        androidNotificationOngoing: true,
+      ),
+    ).timeout(const Duration(seconds: 3));
+    setMediaHandler(handler);
+    container.invalidate(mediaHandlerProvider);
+  } catch (error, stackTrace) {
+    try {
+      container.read(loggerProvider).error(
+            'AudioService init failed or timed out',
+            error: error,
+            stackTrace: stackTrace,
+          );
+    } catch (_) {
+      // Logger may not be available; ignore.
+    }
+  }
+
+  if (Platform.isWindows) {
+    try {
+      await windowManager.ensureInitialized();
+      await windowManager.setPreventClose(true);
+      windowManager.addListener(_WindowListener(container));
+      await _setupTray(container);
+      await _registerHotkeys(container);
+    } catch (error, stackTrace) {
+      try {
+        container.read(loggerProvider).error(
+              'Windows tray/hotkeys init failed',
+              error: error,
+              stackTrace: stackTrace,
+            );
+      } catch (_) {
+        // Ignore.
+      }
+    }
+  }
 }
 
 Future<void> _setupTray(ProviderContainer container) async {

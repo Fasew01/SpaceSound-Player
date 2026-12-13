@@ -422,3 +422,17 @@ Workflow `.github/workflows/ios-smoke.yml`: `workflow_dispatch` и push в ве�
 - Г2 (SoundCloud, Windows, debug, движок `just_audio_windows`): от старта до
   позиции > 300 мс — 360 мс. Задержка сегмента HLS через локальный прокси —
   0,2–1,0 с. Бюджет ≤ 2 с.
+
+## Хотфикс v0.1.1 — запуск на Android 17 — 13.12.2026
+
+- **MainActivity.** Наследование от `AudioServiceActivity` вместо `FlutterActivity`
+  (требование `audio_service` на Android 14–17).
+- **Старт приложения.** `AudioService.init` и инициализация Windows- трея/горячих
+  клавиш вынесены из блокирующего ожидания до `runApp()`: UI показывается сразу,
+  фоновый медиа-сервис стартует асинхронно в `try/catch` с таймаутом 3 с.
+  `mediaHandlerProvider` стал nullable (`MediaHandler?`).
+- **Manifest.** Убраны дублирующиеся разрешения и блоки `service`/`receiver`,
+  добавлено `POST_NOTIFICATIONS`, сохранён `foregroundServiceType="mediaPlayback"`.
+- **Проверки.** `flutter analyze` — только предупреждения уровня info (устаревший API
+  `window_manager`), `flutter test` — 44 теста зелёные, `flutter build apk --release`
+  собран (64.6 МБ).
