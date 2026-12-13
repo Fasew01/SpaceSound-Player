@@ -110,7 +110,7 @@ abstract class AppLocalizations {
   /// No description provided for @navMySpace.
   ///
   /// In ru, this message translates to:
-  /// **'Мой космос'**
+  /// **'My Space'**
   String get navMySpace;
 
   /// No description provided for @navSearch.
@@ -140,8 +140,62 @@ abstract class AppLocalizations {
   /// No description provided for @mySpaceEmptyBody.
   ///
   /// In ru, this message translates to:
-  /// **'Здесь появятся рекомендации и очередь воспроизведения.'**
+  /// **'Лайкните трек или включите музыку — подборка соберётся сама.'**
   String get mySpaceEmptyBody;
+
+  /// No description provided for @mySpaceLoadMore.
+  ///
+  /// In ru, this message translates to:
+  /// **'Загрузить ещё'**
+  String get mySpaceLoadMore;
+
+  /// No description provided for @mySpaceEnd.
+  ///
+  /// In ru, this message translates to:
+  /// **'Больше новых треков нет'**
+  String get mySpaceEnd;
+
+  /// No description provided for @moodCalm.
+  ///
+  /// In ru, this message translates to:
+  /// **'Спокойно'**
+  String get moodCalm;
+
+  /// No description provided for @moodEnergy.
+  ///
+  /// In ru, this message translates to:
+  /// **'Энергия'**
+  String get moodEnergy;
+
+  /// No description provided for @moodFocus.
+  ///
+  /// In ru, this message translates to:
+  /// **'Фокус'**
+  String get moodFocus;
+
+  /// No description provided for @moodNight.
+  ///
+  /// In ru, this message translates to:
+  /// **'Ночь'**
+  String get moodNight;
+
+  /// No description provided for @playerError.
+  ///
+  /// In ru, this message translates to:
+  /// **'Не удалось включить этот трек'**
+  String get playerError;
+
+  /// No description provided for @lyricsTitle.
+  ///
+  /// In ru, this message translates to:
+  /// **'Текст'**
+  String get lyricsTitle;
+
+  /// No description provided for @lyricsNotFound.
+  ///
+  /// In ru, this message translates to:
+  /// **'Текста нет'**
+  String get lyricsNotFound;
 
   /// No description provided for @searchHint.
   ///
@@ -314,7 +368,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsSourceSoon.
   ///
   /// In ru, this message translates to:
-  /// **'Переключатель появится на шаге 4'**
+  /// **'SoundCloud + резервные маршруты'**
   String get settingsSourceSoon;
 
   /// No description provided for @settingsDiagnostics.

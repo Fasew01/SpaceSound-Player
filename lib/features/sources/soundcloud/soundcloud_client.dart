@@ -52,11 +52,12 @@ final class SoundCloudClient {
   Future<List<SourceTrack>> searchTracks(
     String query, {
     int limit = 25,
+    int offset = 0,
     CancelToken? cancelToken,
   }) async {
     final json = await _apiGet(
       '/search/tracks',
-      query: {'q': query, 'limit': '$limit'},
+      query: {'q': query, 'limit': '$limit', 'offset': '$offset'},
       cancelToken: cancelToken,
     );
     final collection = json['collection'];

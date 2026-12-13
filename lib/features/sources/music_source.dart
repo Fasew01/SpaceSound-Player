@@ -8,6 +8,7 @@ abstract interface class MusicSource {
   Future<List<SourceTrack>> searchTracks(
     String query, {
     int limit,
+    int offset,
     CancelToken? cancelToken,
   });
 

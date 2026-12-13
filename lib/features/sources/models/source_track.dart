@@ -34,6 +34,15 @@ final class SourceTrack {
   /// `true` for 30-second previews (SoundCloud `SNIP`); not played in Auto.
   final bool isPreview;
 
+  /// `true` for compilations, mixes and long uploads (spec 8.3, search).
+  bool get isCompilation {
+    final title = this.title.toLowerCase();
+    const markers = ['★', '•', 'mashup', 'megamix', 'mix', 'compilation'];
+    if (markers.any(title.contains)) return true;
+    final duration = this.duration;
+    return duration != null && duration > const Duration(minutes: 8);
+  }
+
   /// Reference stored in the queue and the database.
   TrackRef get ref => TrackRef(source: source, sourceId: id);
 

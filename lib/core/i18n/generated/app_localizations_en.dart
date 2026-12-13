@@ -32,7 +32,34 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get mySpaceEmptyBody =>
-      'Recommendations and the play queue will appear here.';
+      'Like a track or play something — the selection builds itself.';
+
+  @override
+  String get mySpaceLoadMore => 'Load more';
+
+  @override
+  String get mySpaceEnd => 'No more new tracks';
+
+  @override
+  String get moodCalm => 'Calm';
+
+  @override
+  String get moodEnergy => 'Energy';
+
+  @override
+  String get moodFocus => 'Focus';
+
+  @override
+  String get moodNight => 'Night';
+
+  @override
+  String get playerError => 'This track failed to play';
+
+  @override
+  String get lyricsTitle => 'Lyrics';
+
+  @override
+  String get lyricsNotFound => 'No lyrics';
 
   @override
   String get searchHint => 'Track, artist or album';
@@ -121,7 +148,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsSourceAuto => 'Auto';
 
   @override
-  String get settingsSourceSoon => 'The switch arrives in step 4';
+  String get settingsSourceSoon => 'SoundCloud + backup routes';
 
   @override
   String get settingsDiagnostics => 'Diagnostics';

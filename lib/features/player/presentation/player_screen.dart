@@ -1,6 +1,9 @@
+import 'dart:math' as math;
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:spacesound/core/i18n/generated/app_localizations.dart';
+import 'package:spacesound/features/lyrics/lyrics_panel.dart';
 import 'package:spacesound/features/player/playback_controller.dart';
 import 'package:spacesound/shared/widgets/empty_state.dart';
 
@@ -59,36 +62,42 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         ],
       ),
       body: SafeArea(
-        child: SingleChildScrollView(
+        child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
           child: Column(
             children: [
-              Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(
-                    maxWidth: 280,
-                    maxHeight: 280,
-                  ),
-                  child: AspectRatio(
-                    aspectRatio: 1,
-                    child: Container(
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(24),
-                        gradient: LinearGradient(
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                          colors: [
-                            colors.primaryContainer,
-                            colors.surfaceContainer,
-                          ],
+              Expanded(
+                flex: 3,
+                child: LayoutBuilder(
+                  builder: (context, box) {
+                    final side = math.min(box.maxWidth, box.maxHeight) * 0.95;
+                    return Center(
+                      child: SizedBox.square(
+                        dimension: side,
+                        child: Container(
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(24),
+                            gradient: LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: [
+                                colors.primaryContainer,
+                                colors.surfaceContainer,
+                              ],
+                            ),
+                          ),
+                          child: Icon(
+                            Icons.album,
+                            size: 96,
+                            color: colors.primary,
+                          ),
                         ),
                       ),
-                      child: Icon(Icons.album, size: 96, color: colors.primary),
-                    ),
-                  ),
+                    );
+                  },
                 ),
               ),
-              const SizedBox(height: 24),
+              const SizedBox(height: 16),
               Text(
                 track.title,
                 style: Theme.of(context).textTheme.headlineSmall,
@@ -120,6 +129,15 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [Text(_format(state.position)), Text(_format(total))],
               ),
+              if (state.error != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(
+                    l10n.playerError,
+                    style: TextStyle(color: colors.error),
+                    textAlign: TextAlign.center,
+                  ),
+                ),
               const SizedBox(height: 8),
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,
@@ -146,6 +164,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                   ),
                 ],
               ),
+              const SizedBox(height: 12),
+              Expanded(flex: 4, child: LyricsPanel(track: track)),
             ],
           ),
         ),

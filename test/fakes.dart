@@ -74,6 +74,9 @@ final class FakeMusicSource implements MusicSource {
   /// Tracks returned by [searchTracks].
   final List<SourceTrack> answer;
 
+  /// Every query the app asked for.
+  final List<String> queries = <String>[];
+
   /// Last query.
   String? lastQuery;
 
@@ -81,10 +84,14 @@ final class FakeMusicSource implements MusicSource {
   Future<List<SourceTrack>> searchTracks(
     String query, {
     int limit = 25,
+    int offset = 0,
     CancelToken? cancelToken,
   }) async {
-    lastQuery = query;
-    return answer;
+    if (offset == 0) {
+      lastQuery = query;
+      queries.add(query);
+    }
+    return answer.skip(offset).take(limit).toList();
   }
 
   @override

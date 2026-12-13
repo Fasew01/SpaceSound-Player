@@ -16,7 +16,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get appTagline => 'Музыкальный плеер-агрегатор';
 
   @override
-  String get navMySpace => 'Мой космос';
+  String get navMySpace => 'My Space';
 
   @override
   String get navSearch => 'Поиск';
@@ -32,7 +32,34 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get mySpaceEmptyBody =>
-      'Здесь появятся рекомендации и очередь воспроизведения.';
+      'Лайкните трек или включите музыку — подборка соберётся сама.';
+
+  @override
+  String get mySpaceLoadMore => 'Загрузить ещё';
+
+  @override
+  String get mySpaceEnd => 'Больше новых треков нет';
+
+  @override
+  String get moodCalm => 'Спокойно';
+
+  @override
+  String get moodEnergy => 'Энергия';
+
+  @override
+  String get moodFocus => 'Фокус';
+
+  @override
+  String get moodNight => 'Ночь';
+
+  @override
+  String get playerError => 'Не удалось включить этот трек';
+
+  @override
+  String get lyricsTitle => 'Текст';
+
+  @override
+  String get lyricsNotFound => 'Текста нет';
 
   @override
   String get searchHint => 'Трек, артист или альбом';
@@ -119,7 +146,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get settingsSourceAuto => 'Авто';
 
   @override
-  String get settingsSourceSoon => 'Переключатель появится на шаге 4';
+  String get settingsSourceSoon => 'SoundCloud + резервные маршруты';
 
   @override
   String get settingsDiagnostics => 'Диагностика';

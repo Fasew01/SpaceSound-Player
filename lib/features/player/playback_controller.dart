@@ -17,6 +17,7 @@ final class PlaybackSnapshot {
     this.duration,
     this.processing = ProcessingState.idle,
     this.liked = false,
+    this.error,
   });
 
   /// Tracks in play order.
@@ -40,6 +41,9 @@ final class PlaybackSnapshot {
   /// `true` when the current track is liked.
   final bool liked;
 
+  /// Text of the last playback error, if any.
+  final String? error;
+
   /// Current track, if any.
   SourceTrack? get current =>
       queue.isEmpty || index >= queue.length ? null : queue[index];
@@ -60,6 +64,8 @@ final class PlaybackSnapshot {
     Duration? duration,
     ProcessingState? processing,
     bool? liked,
+    String? error,
+    bool clearError = false,
   }) => PlaybackSnapshot(
     queue: queue ?? this.queue,
     index: index ?? this.index,
@@ -68,6 +74,7 @@ final class PlaybackSnapshot {
     duration: duration ?? this.duration,
     processing: processing ?? this.processing,
     liked: liked ?? this.liked,
+    error: clearError ? null : (error ?? this.error),
   );
 }
 
@@ -96,6 +103,7 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
       position: Duration.zero,
       duration: tracks[index].duration,
       playing: false,
+      clearError: true,
     );
     await _loadCurrent();
   }
@@ -202,7 +210,16 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
           (processing) => state = state.copyWith(processing: processing),
         ),
       )
-      ..add(engine.completedStream.listen((_) => unawaited(_onCompleted())));
+      ..add(engine.completedStream.listen((_) => unawaited(_onCompleted())))
+      ..add(
+        engine.errorStream.listen(
+          (error) => state = state.copyWith(
+            playing: false,
+            processing: ProcessingState.idle,
+            error: '$error',
+          ),
+        ),
+      );
     return engine;
   }
 

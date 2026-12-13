@@ -49,6 +49,27 @@ class Likes extends Table {
   Set<Column<Object>> get primaryKey => {source, sourceId};
 }
 
+/// Cached lyrics for a track.
+class LyricsCache extends Table {
+  /// Source name.
+  TextColumn get source => text()();
+
+  /// Track id inside the source.
+  TextColumn get sourceId => text()();
+
+  /// Synced lyrics text, if any.
+  TextColumn get synced => text().nullable()();
+
+  /// Plain lyrics text, if any.
+  TextColumn get plain => text().nullable()();
+
+  /// When the cache row was written.
+  DateTimeColumn get cachedAt => dateTime()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {source, sourceId};
+}
+
 /// Saved play queue. Position 0 is the current track.
 class QueueItems extends Table {
   /// Position in the queue.
@@ -74,7 +95,7 @@ class QueueItems extends Table {
 }
 
 /// Local database: history, likes and the play queue (spec 17, step 5).
-@DriftDatabase(tables: [HistoryEntries, Likes, QueueItems])
+@DriftDatabase(tables: [HistoryEntries, Likes, QueueItems, LyricsCache])
 class AppDatabase extends _$AppDatabase {
   /// Creates the database on top of an existing executor.
   AppDatabase(super.executor);
@@ -84,15 +105,17 @@ class AppDatabase extends _$AppDatabase {
     : super(NativeDatabase.createInBackground(file));
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
     onCreate: (migrator) => migrator.createAll(),
     onUpgrade: (migrator, from, to) async {
       if (from < 1) {
-        // Version 0 means a database without our tables.
         await migrator.createAll();
+      }
+      if (from < 2) {
+        await migrator.createTable(lyricsCache);
       }
     },
     beforeOpen: (details) async {

@@ -11,6 +11,7 @@ import 'package:spacesound/core/providers/audio_providers.dart';
 import 'package:spacesound/core/providers/network_providers.dart';
 import 'package:spacesound/core/storage/settings_repository.dart';
 import 'package:spacesound/features/sources/models/source_track.dart';
+import 'package:spacesound/features/sources/music_source.dart';
 
 import 'fakes.dart';
 
@@ -18,6 +19,7 @@ Future<void> _pumpApp(
   WidgetTester tester, {
   Locale? locale = const Locale('ru'),
   List<Object> overrides = const [],
+  MusicSource? source,
 }) async {
   SharedPreferences.setMockInitialValues({});
   final prefs = await SharedPreferences.getInstance();
@@ -31,6 +33,9 @@ Future<void> _pumpApp(
           SettingsRepository(prefs: prefs),
         ),
         databaseProvider.overrideWithValue(database),
+        soundCloudSourceProvider.overrideWith(
+          (ref) async => source ?? FakeMusicSource(const []),
+        ),
         ...overrides.cast(),
       ],
       child: SpaceSoundApp(locale: locale),
@@ -44,7 +49,7 @@ void main() {
     await _pumpApp(tester);
 
     expect(find.byType(NavigationBar), findsOneWidget);
-    expect(find.text('Мой космос'), findsNWidgets(2));
+    expect(find.text('My Space'), findsNWidgets(2));
     expect(find.text('Поиск'), findsOneWidget);
     expect(find.text('Медиатека'), findsOneWidget);
     expect(find.text('Настройки'), findsOneWidget);
@@ -101,10 +106,8 @@ void main() {
     ]);
     await _pumpApp(
       tester,
-      overrides: [
-        audioEngineProvider.overrideWithValue(engine),
-        soundCloudSourceProvider.overrideWith((ref) async => source),
-      ],
+      source: source,
+      overrides: [audioEngineProvider.overrideWithValue(engine)],
     );
 
     await tester.tap(find.text('Поиск'));

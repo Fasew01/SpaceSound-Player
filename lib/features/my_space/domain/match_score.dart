@@ -1,0 +1,153 @@
+import 'package:spacesound/features/sources/models/source_track.dart';
+
+/// Mood of the My Space selection (spec 8.3).
+enum Mood {
+  /// Quiet, slow music.
+  calm(
+    genre: 'ambient chill piano',
+    boost: [
+      'ambient',
+      'calm',
+      'chill',
+      'piano',
+      'acoustic',
+      'soft',
+      'lofi',
+      'sleep',
+    ],
+    avoid: ['hardcore', 'metal', 'dubstep', 'trap'],
+  ),
+
+  /// Fast, loud music.
+  energy(
+    genre: 'dance electronic up beat',
+    boost: [
+      'dance',
+      'energ',
+      'upbeat',
+      'party',
+      'club',
+      'bass',
+      'rock',
+      'drive',
+    ],
+    avoid: ['sleep', 'ambient', 'meditation', 'lullaby'],
+  ),
+
+  /// Music that does not distract.
+  focus(
+    genre: 'lo-fi instrumental focus',
+    boost: [
+      'lofi',
+      'lo-fi',
+      'instrumental',
+      'focus',
+      'study',
+      'piano',
+      'beats',
+    ],
+    avoid: ['hardcore', 'party', 'scream'],
+  ),
+
+  /// Late night listening.
+  night(
+    genre: 'night chill synthwave',
+    boost: ['night', 'midnight', 'dream', 'wave', 'slow', 'dark', 'rain'],
+    avoid: ['morning', 'sunny', 'kids'],
+  );
+
+  const Mood({required this.genre, required this.boost, required this.avoid});
+
+  /// Query added to a seed artist to steer the mood.
+  final String genre;
+
+  /// Words that raise the score.
+  final List<String> boost;
+
+  /// Words that drop the score.
+  final List<String> avoid;
+
+  /// Shortest track that fits the mood.
+  Duration get shortest => const Duration(seconds: 60);
+
+  /// Longest track that fits the mood.
+  Duration get longest => const Duration(minutes: 20);
+}
+
+/// Normalised text used to drop duplicates and compare titles.
+String normalizeText(String value) {
+  final lowered = value.toLowerCase();
+  final withoutBrackets = lowered.replaceAll(RegExp(r'[\(\[].*?[\)\]]'), ' ');
+  final withoutSuffix = withoutBrackets
+      .replaceAll(RegExp(r'\s*-\s*topic\s*$'), ' ')
+      .replaceAll(RegExp(r'\b(feat|ft|featuring)\.?\s'), ' ');
+  final words = withoutSuffix.replaceAll(RegExp(r'[^a-zа-я0-9]+'), ' ').trim();
+  return words.replaceAll(RegExp(r'\s+'), ' ');
+}
+
+/// Key that must be unique in the recommendation queue.
+String trackKey(SourceTrack track) =>
+    '${track.source}|${normalizeText(track.title)}|'
+    '${normalizeText(track.artist)}';
+
+/// `true` when a track may enter the recommendation queue (spec 4.7).
+bool isRecommendable(SourceTrack track, Mood mood) {
+  final duration = track.duration;
+  if (track.isPreview) return false;
+  if (track.isCompilation) return false;
+  if (duration == null) return true;
+  if (duration < const Duration(seconds: 60)) return false;
+  return duration <= const Duration(minutes: 20) || duration <= mood.longest;
+}
+
+/// Score of one track for the My Space selection (spec 8.3, `matchScore`).
+///
+/// The score is additive and roughly in the 0..12 range. Higher is better.
+int matchScore({
+  required SourceTrack track,
+  required Set<String> likedArtists,
+  required Set<String> historyArtists,
+  required Set<String> likedTitles,
+  required Mood mood,
+}) {
+  var score = 0;
+  final artist = normalizeText(track.artist);
+  final title = normalizeText(track.title);
+  final haystack = '$title $artist';
+
+  if (likedArtists.contains(artist)) score += 4;
+  if (historyArtists.contains(artist)) score += 2;
+  if (likedArtists.contains(artist) && historyArtists.contains(artist)) {
+    score += 1;
+  }
+
+  for (final likedTitle in likedTitles) {
+    final words = likedTitle.split(' ').where((word) => word.length > 3);
+    for (final word in words) {
+      if (title.contains(word)) {
+        score += 1;
+        break;
+      }
+    }
+  }
+
+  var boostHits = 0;
+  for (final word in mood.boost) {
+    if (haystack.contains(word)) boostHits++;
+  }
+  score += boostHits.clamp(0, 3);
+
+  for (final word in mood.avoid) {
+    if (haystack.contains(word)) score -= 3;
+  }
+
+  final duration = track.duration;
+  if (duration != null && duration >= mood.shortest) {
+    score += 1;
+    if (duration >= const Duration(minutes: 2) &&
+        duration <= const Duration(minutes: 7)) {
+      score += 1;
+    }
+  }
+  return score;
+}

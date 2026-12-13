@@ -1,0 +1,225 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:spacesound/core/db/app_database.dart';
+import 'package:spacesound/core/providers/db_providers.dart';
+import 'package:spacesound/core/providers/network_providers.dart';
+import 'package:spacesound/features/my_space/domain/match_score.dart';
+import 'package:spacesound/features/sources/models/source_track.dart';
+import 'package:spacesound/features/sources/music_source.dart';
+
+/// State of the My Space tab.
+final class MySpaceState {
+  /// Creates a state.
+  const MySpaceState({
+    this.mood = Mood.calm,
+    this.tracks = const <SourceTrack>[],
+    this.loading = false,
+    this.loadingMore = false,
+    this.exhausted = false,
+    this.error,
+  });
+
+  /// Selected mood.
+  final Mood mood;
+
+  /// Recommended tracks, best first.
+  final List<SourceTrack> tracks;
+
+  /// First load in progress.
+  final bool loading;
+
+  /// Next page in progress.
+  final bool loadingMore;
+
+  /// No more new tracks for this mood.
+  final bool exhausted;
+
+  /// Last error text.
+  final String? error;
+
+  /// Copy with changed fields.
+  MySpaceState copyWith({
+    Mood? mood,
+    List<SourceTrack>? tracks,
+    bool? loading,
+    bool? loadingMore,
+    bool? exhausted,
+    String? error,
+    bool clearError = false,
+  }) => MySpaceState(
+    mood: mood ?? this.mood,
+    tracks: tracks ?? this.tracks,
+    loading: loading ?? this.loading,
+    loadingMore: loadingMore ?? this.loadingMore,
+    exhausted: exhausted ?? this.exhausted,
+    error: clearError ? null : (error ?? this.error),
+  );
+}
+
+/// Builds the endless recommendation queue for My Space (spec 8.3).
+final class MySpaceController extends Notifier<MySpaceState> {
+  static const int _pageSize = 20;
+  static const int _seedLimit = 6;
+  static const int _cycles = 5;
+
+  final Set<String> _seen = <String>{};
+  List<String> _queries = const <String>[];
+  int _cursor = 0;
+  Set<String> _likedArtists = <String>{};
+  Set<String> _historyArtists = <String>{};
+  Set<String> _likedTitles = <String>{};
+
+  @override
+  MySpaceState build() => const MySpaceState();
+
+  /// Switches the mood and starts a new selection.
+  Future<void> setMood(Mood mood) async {
+    if (mood == state.mood) return;
+    state = MySpaceState(mood: mood, loading: true);
+    _reset();
+    await loadMore();
+  }
+
+  /// Loads the next page. Does nothing while a page is in flight.
+  Future<void> loadMore() async {
+    if (state.loadingMore || state.exhausted) return;
+    final firstPage = state.loading;
+    state = firstPage
+        ? state.copyWith(loading: true, clearError: true)
+        : state.copyWith(loadingMore: true, clearError: true);
+
+    try {
+      final source = await ref.read(soundCloudSourceProvider.future);
+      if (_queries.isEmpty) await _buildPlan();
+      var added = 0;
+      var attempts = 0;
+      while (added == 0 && attempts < 3 && !_isDone) {
+        attempts++;
+        added = await _fetchPage(source);
+        _cursor++;
+      }
+      final tracks = [if (!firstPage) ...state.tracks, ..._buffer];
+      _buffer.clear();
+      state = state.copyWith(
+        tracks: List<SourceTrack>.unmodifiable(tracks),
+        loading: false,
+        loadingMore: false,
+        exhausted: _isDone && added == 0,
+        clearError: true,
+      );
+    } catch (error) {
+      state = state.copyWith(
+        loading: false,
+        loadingMore: false,
+        error: '$error',
+      );
+    }
+  }
+
+  final List<SourceTrack> _buffer = <SourceTrack>[];
+
+  bool get _isDone => _cursor >= _queries.length * _cycles;
+
+  Future<int> _fetchPage(MusicSource source) async {
+    final query = _queries[_cursor % _queries.length];
+    final offset = (_cursor ~/ _queries.length) * _pageSize;
+    final found = await source.searchTracks(
+      query,
+      limit: _pageSize,
+      offset: offset,
+    );
+    final scored = <({SourceTrack track, int score})>[];
+    for (final track in found) {
+      if (!isRecommendable(track, state.mood)) continue;
+      final key = trackKey(track);
+      if (_seen.contains(key)) continue;
+      _seen.add(key);
+      scored.add((
+        track: track,
+        score: matchScore(
+          track: track,
+          likedArtists: _likedArtists,
+          historyArtists: _historyArtists,
+          likedTitles: _likedTitles,
+          mood: state.mood,
+        ),
+      ));
+    }
+    scored.sort((a, b) => b.score.compareTo(a.score));
+    _buffer.addAll(scored.map((entry) => entry.track));
+    return scored.length;
+  }
+
+  Future<void> _buildPlan() async {
+    final List<Like> likes = await ref.read(likesProvider.future);
+    final List<HistoryEntry> history = await ref.read(
+      recentHistoryProvider.future,
+    );
+
+    _likedArtists = {for (final like in likes) normalizeText(like.artist)};
+    _likedTitles = {
+      for (final like in likes.take(10)) normalizeText(like.title),
+    };
+    _historyArtists = {
+      for (final entry in history) normalizeText(entry.artist),
+    };
+    for (final entry in history) {
+      final key =
+          '${entry.source}|'
+          '${normalizeText(entry.title)}|${normalizeText(entry.artist)}';
+      _seen.add(key);
+    }
+
+    final seedArtists = <String>[
+      for (final like in likes) like.artist,
+      for (final entry in history.take(20)) entry.artist,
+    ];
+    final unique = <String>{};
+    for (final artist in seedArtists) {
+      final key = normalizeText(artist);
+      if (key.isEmpty || !unique.add(key)) continue;
+      if (unique.length > _seedLimit) break;
+    }
+
+    final artists = [
+      for (final entry in unique) _originalName(entry, likes, history),
+    ];
+    _queries = [
+      if (artists.isEmpty) ...[
+        state.mood.genre,
+        '${state.mood.genre} mix',
+      ] else ...[
+        for (final artist in artists) '$artist ${state.mood.genre}',
+        ...artists,
+        state.mood.genre,
+      ],
+    ];
+    _cursor = 0;
+  }
+
+  /// Finds the artist spelling that the user's library has.
+  String _originalName(
+    String normalized,
+    List<Like> likes,
+    List<HistoryEntry> history,
+  ) {
+    for (final like in likes) {
+      if (normalizeText(like.artist) == normalized) return like.artist;
+    }
+    for (final entry in history) {
+      if (normalizeText(entry.artist) == normalized) return entry.artist;
+    }
+    return normalized;
+  }
+
+  void _reset() {
+    _seen.clear();
+    _buffer.clear();
+    _queries = const <String>[];
+    _cursor = 0;
+  }
+}
+
+/// My Space recommendations.
+final mySpaceProvider = NotifierProvider<MySpaceController, MySpaceState>(
+  MySpaceController.new,
+);

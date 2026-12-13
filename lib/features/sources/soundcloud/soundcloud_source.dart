@@ -20,8 +20,14 @@ final class SoundCloudSource implements MusicSource {
   Future<List<SourceTrack>> searchTracks(
     String query, {
     int limit = 25,
+    int offset = 0,
     CancelToken? cancelToken,
-  }) => client.searchTracks(query, limit: limit, cancelToken: cancelToken);
+  }) => client.searchTracks(
+    query,
+    limit: limit,
+    offset: offset,
+    cancelToken: cancelToken,
+  );
 
   /// Resolves a playable address. HLS goes through the local bridge, so the
   /// player never talks to SoundCloud and the route stays the same.
