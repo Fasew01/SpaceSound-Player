@@ -5,6 +5,7 @@ import 'package:spacesound/core/i18n/generated/app_localizations.dart';
 import 'package:spacesound/features/player/playback_controller.dart';
 import 'package:spacesound/features/search/presentation/search_providers.dart';
 import 'package:spacesound/features/sources/models/source_track.dart';
+import 'package:spacesound/shared/widgets/cover_art.dart';
 import 'package:spacesound/shared/widgets/empty_state.dart';
 import 'package:spacesound/shared/widgets/screen_body.dart';
 
@@ -78,6 +79,7 @@ class _Results extends ConsumerWidget {
         final track = tracks[index];
         return ListTile(
           contentPadding: EdgeInsets.zero,
+          leading: CoverArt(url: track.artworkUrl, size: 44),
           title: Text(
             track.title,
             maxLines: 1,

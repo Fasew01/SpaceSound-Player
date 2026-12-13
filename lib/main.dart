@@ -10,6 +10,7 @@ import 'package:spacesound/core/providers/audio_providers.dart';
 import 'package:spacesound/core/providers/db_providers.dart';
 import 'package:spacesound/core/providers/network_providers.dart';
 import 'package:spacesound/core/providers/settings_providers.dart';
+import 'package:spacesound/core/cache/cover_cache.dart';
 import 'package:spacesound/core/storage/settings_repository.dart';
 import 'package:spacesound/core/utils/app_logger.dart';
 
@@ -21,6 +22,7 @@ Future<void> main() async {
 
   final database = AppDatabase.openFile(await defaultDatabaseFile());
   final settings = await SettingsRepository.create();
+  unawaited(CoverCache.cleanup(settings.load().coverCacheLimitMb));
 
   runApp(
     ProviderScope(
@@ -28,6 +30,9 @@ Future<void> main() async {
         loggerProvider.overrideWithValue(appLogger),
         databaseProvider.overrideWithValue(database),
         settingsRepositoryProvider.overrideWithValue(settings),
+        // Keep the cover cache under the configured size.
+        // (cleanup runs below)
+
         // Stream URLs come from the SoundCloud source; step 6.
         streamResolverProvider.overrideWith(
           (ref) => (track) async {

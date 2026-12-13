@@ -12,6 +12,7 @@ final class AppSettings {
     this.oled = false,
     this.language = AppLanguage.system,
     this.proxy = ProxyConfig.none,
+    this.coverCacheLimitMb = 200,
   });
 
   /// OLED black background.
@@ -23,15 +24,20 @@ final class AppSettings {
   /// Proxy settings without the password.
   final ProxyConfig proxy;
 
+  /// Disk cache limit for album covers, in megabytes.
+  final int coverCacheLimitMb;
+
   /// Copy with changed fields.
   AppSettings copyWith({
     bool? oled,
     AppLanguage? language,
     ProxyConfig? proxy,
+    int? coverCacheLimitMb,
   }) => AppSettings(
     oled: oled ?? this.oled,
     language: language ?? this.language,
     proxy: proxy ?? this.proxy,
+    coverCacheLimitMb: coverCacheLimitMb ?? this.coverCacheLimitMb,
   );
 }
 
@@ -52,6 +58,7 @@ final class SettingsRepository {
   static const String _proxyPortKey = 'proxy.port';
   static const String _proxyUserKey = 'proxy.username';
   static const String _proxyPasswordKey = 'proxy.password';
+  static const String _coverCacheLimitKey = 'settings.coverCacheLimitMb';
 
   /// Plain preferences.
   final SharedPreferences prefs;
@@ -81,6 +88,7 @@ final class SettingsRepository {
     );
     return AppSettings(
       oled: prefs.getBool(_oledKey) ?? false,
+      coverCacheLimitMb: prefs.getInt(_coverCacheLimitKey) ?? 200,
       language: AppLanguage.values.firstWhere(
         (value) => value.name == prefs.getString(_languageKey),
         orElse: () => AppLanguage.system,
@@ -97,6 +105,7 @@ final class SettingsRepository {
   /// Saves [settings]. The password is written only when it is not empty.
   Future<void> save(AppSettings settings, {String? proxyPassword}) async {
     await prefs.setBool(_oledKey, settings.oled);
+    await prefs.setInt(_coverCacheLimitKey, settings.coverCacheLimitMb);
     await prefs.setString(_languageKey, settings.language.name);
     await prefs.setString(_proxyKindKey, settings.proxy.kind.name);
     await prefs.setString(_proxyHostKey, settings.proxy.host);

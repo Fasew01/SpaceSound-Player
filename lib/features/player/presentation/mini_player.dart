@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:spacesound/core/i18n/generated/app_localizations.dart';
+import 'package:spacesound/shared/widgets/cover_art.dart';
 import 'package:spacesound/features/player/playback_controller.dart';
 
 /// Compact player above the navigation bar (spec 8.2). Hidden without a track.
@@ -27,10 +28,7 @@ class MiniPlayer extends ConsumerWidget {
             LinearProgressIndicator(value: state.progress, minHeight: 2),
             ListTile(
               dense: true,
-              leading: CircleAvatar(
-                backgroundColor: colors.primaryContainer,
-                child: Icon(Icons.music_note, color: colors.onPrimaryContainer),
-              ),
+              leading: CoverArt(url: track.artworkUrl, size: 40, radius: 8),
               title: Text(
                 track.title,
                 maxLines: 1,

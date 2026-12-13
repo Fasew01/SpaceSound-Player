@@ -109,9 +109,9 @@ final class LrcLibClient {
       final foundTitle = item['trackName'];
       if (foundTitle is! String) continue;
       final foundKey = _titleKey(foundTitle);
-      final matches = foundKey == wanted ||
-          (relaxed &&
-              (foundKey.contains(wanted) || wanted.contains(foundKey)));
+      final matches =
+          foundKey == wanted ||
+          (relaxed && (foundKey.contains(wanted) || wanted.contains(foundKey)));
       if (!matches) continue;
       final parsed = _parse(item);
       if (parsed == null) continue;
@@ -131,7 +131,10 @@ final class LrcLibClient {
     return strict ?? loose;
   }
 
-  List<({String title, String artist})> _candidates(String title, String artist) {
+  List<({String title, String artist})> _candidates(
+    String title,
+    String artist,
+  ) {
     final cleaned = _clean(title);
     final result = <({String title, String artist})>{};
     result.add((title: cleaned, artist: artist));

@@ -349,6 +349,18 @@ Workflow `.github/workflows/ios-smoke.yml`: `workflow_dispatch` и push в ве�
 - Артефакты сборки: `build/windows/x64/runner/Release/` и
   `build/app/outputs/flutter-apk/app-release.apk`.
 
+## Фаза 2 — обложки и очередь — закрыта 13.12.2026
+
+- **Обложки.** `cached_network_image` с дисковым кэшем во всех карточках:
+  поиск, лента My Space, мини-плеер, полноэкранный плеер. URL берётся из
+  `artwork_url` SoundCloud и увеличивается до `t500x500`.
+- **Лимит кэша.** Настройка в МБ (50/100/200/500) и кнопка очистки;
+  `CoverCache.cleanup` удаляет старые файлы при превышении лимита.
+- **Очередь.** Экран `/queue` со списком, текущим треком, удалением и
+  переходом к плееру.
+- **Проверки.** `flutter analyze` — без замечаний. `flutter test` — 44 теста
+  зелёные.
+
 ## Следующее
 
 - Шаг 7 — My Space и тесты парсеров/`matchScore`.

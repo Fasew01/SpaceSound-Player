@@ -102,6 +102,18 @@ class AppLocalizationsEn extends AppLocalizations {
   String get playerUnlike => 'Remove like';
 
   @override
+  String get queueTitle => 'Queue';
+
+  @override
+  String get queueEmptyTitle => 'Queue is empty';
+
+  @override
+  String get queueEmptyBody => 'Add tracks with “Add to queue”.';
+
+  @override
+  String get queueRemove => 'Remove';
+
+  @override
   String get searchEmptyTitle => 'Type a query';
 
   @override
@@ -149,6 +161,18 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsSourceSoon => 'SoundCloud + backup routes';
+
+  @override
+  String get settingsCovers => 'Covers';
+
+  @override
+  String get settingsCoverCache => 'Cover cache, MB';
+
+  @override
+  String get settingsClearCoverCache => 'Clear cover cache';
+
+  @override
+  String get settingsCoverCacheCleared => 'Cache cleared';
 
   @override
   String get settingsDiagnostics => 'Diagnostics';

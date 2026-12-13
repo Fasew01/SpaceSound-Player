@@ -43,6 +43,7 @@ final class SoundCloudTrack {
     required this.policy,
     required this.streamable,
     required this.transcodings,
+    this.artworkUrl,
   });
 
   /// Numeric track id.
@@ -65,6 +66,9 @@ final class SoundCloudTrack {
 
   /// Available transcodings, in the order the API returned them.
   final List<SoundCloudTranscoding> transcodings;
+
+  /// Square cover URL, or `null` when the track has none.
+  final String? artworkUrl;
 
   /// `true` for a 30-second preview (spec 4.7: filter them in Auto mode).
   bool get isPreview =>
@@ -96,6 +100,8 @@ final class SoundCloudTrack {
         ? media['transcodings'] as List? ?? const []
         : const [];
     final user = json['user'];
+    final rawArtwork =
+        json['artwork_url'] ?? (user is Map ? user['avatar_url'] : null);
     return SoundCloudTrack(
       id: id.toInt(),
       title: '${json['title'] ?? ''}',
@@ -105,6 +111,7 @@ final class SoundCloudTrack {
       duration: Duration(
         milliseconds: (json['duration'] as num?)?.toInt() ?? 0,
       ),
+      artworkUrl: rawArtwork is String ? _largeArtwork(rawArtwork) : null,
       policy: '${json['policy'] ?? ''}',
       streamable: json['streamable'] == true,
       transcodings: [
@@ -128,5 +135,9 @@ final class SoundCloudTrack {
     artist: artist,
     duration: duration,
     isPreview: isPreview,
+    artworkUrl: artworkUrl,
   );
+
+  static String _largeArtwork(String url) =>
+      url.replaceAll(RegExp(r'-large\.jpg$'), '-t500x500.jpg');
 }

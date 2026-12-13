@@ -101,6 +101,18 @@ class AppLocalizationsRu extends AppLocalizations {
   String get playerUnlike => 'Убрать из избранного';
 
   @override
+  String get queueTitle => 'Очередь';
+
+  @override
+  String get queueEmptyTitle => 'Очередь пуста';
+
+  @override
+  String get queueEmptyBody => 'Добавьте треки кнопкой «В очередь».';
+
+  @override
+  String get queueRemove => 'Убрать';
+
+  @override
   String get searchEmptyTitle => 'Введите запрос';
 
   @override
@@ -147,6 +159,18 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get settingsSourceSoon => 'SoundCloud + резервные маршруты';
+
+  @override
+  String get settingsCovers => 'Обложки';
+
+  @override
+  String get settingsCoverCache => 'Кэш обложек, МБ';
+
+  @override
+  String get settingsClearCoverCache => 'Очистить кэш обложек';
+
+  @override
+  String get settingsCoverCacheCleared => 'Кэш очищен';
 
   @override
   String get settingsDiagnostics => 'Диагностика';

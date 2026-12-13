@@ -11,13 +11,15 @@ final class LyricsCacheRepository {
 
   /// Returns cached lyrics, or `null` when nothing is cached.
   Future<Lyrics?> read(String source, String sourceId) async {
-    final row = await (_db.select(_db.lyricsCache)
-          ..where(
-            (table) =>
-                table.source.equals(source) & table.sourceId.equals(sourceId),
-          )
-          ..limit(1))
-        .getSingleOrNull();
+    final row =
+        await (_db.select(_db.lyricsCache)
+              ..where(
+                (table) =>
+                    table.source.equals(source) &
+                    table.sourceId.equals(sourceId),
+              )
+              ..limit(1))
+            .getSingleOrNull();
     if (row == null) return null;
     final lines = row.synced == null || row.synced!.isEmpty
         ? const <LyricsLine>[]
@@ -29,8 +31,9 @@ final class LyricsCacheRepository {
   }
 
   /// Stores [lyrics] for the track.
-  Future<void> write(String source, String sourceId, Lyrics lyrics) =>
-      _db.into(_db.lyricsCache).insertOnConflictUpdate(
+  Future<void> write(String source, String sourceId, Lyrics lyrics) => _db
+      .into(_db.lyricsCache)
+      .insertOnConflictUpdate(
         LyricsCacheCompanion.insert(
           source: source,
           sourceId: sourceId,
@@ -41,10 +44,12 @@ final class LyricsCacheRepository {
       );
 
   static String _encode(List<LyricsLine> lines) => lines
-      .map((line) =>
-          '[${line.time.inMinutes.toString().padLeft(2, '0')}:'
-          '${line.time.inSeconds.remainder(60).toString().padLeft(2, '0')}.'
-          '${line.time.inMilliseconds.remainder(1000).toString().padLeft(3, '0')}] '
-          '${line.text}')
+      .map(
+        (line) =>
+            '[${line.time.inMinutes.toString().padLeft(2, '0')}:'
+            '${line.time.inSeconds.remainder(60).toString().padLeft(2, '0')}.'
+            '${line.time.inMilliseconds.remainder(1000).toString().padLeft(3, '0')}] '
+            '${line.text}',
+      )
       .join('\n');
 }

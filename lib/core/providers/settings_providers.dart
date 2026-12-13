@@ -24,6 +24,10 @@ final class SettingsNotifier extends Notifier<AppSettings> {
   /// Replaces the proxy settings.
   void setProxy(ProxyConfig proxy) => _update(state.copyWith(proxy: proxy));
 
+  /// Changes the cover cache limit, in megabytes.
+  void setCoverCacheLimit(int megabytes) =>
+      _update(state.copyWith(coverCacheLimitMb: megabytes));
+
   void _update(AppSettings next) {
     state = next;
     unawaited(ref.read(settingsRepositoryProvider).save(next));

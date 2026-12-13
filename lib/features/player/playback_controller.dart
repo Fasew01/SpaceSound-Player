@@ -166,6 +166,38 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
     ref.invalidate(likesProvider);
   }
 
+  /// Plays the track at [index] in the current queue.
+  Future<void> playAt(int index) async {
+    if (index < 0 || index >= state.queue.length) return;
+    state = state.copyWith(index: index, position: Duration.zero);
+    await _loadCurrent();
+  }
+
+  /// Removes the track at [index] from the queue.
+  Future<void> removeFromQueue(int index) async {
+    if (index < 0 || index >= state.queue.length) return;
+    final queue = [...state.queue]..removeAt(index);
+    if (queue.isEmpty) {
+      await _engine?.stop();
+      state = const PlaybackSnapshot();
+      await ref.read(queueRepositoryProvider).save(const <SourceTrack>[]);
+      return;
+    }
+    var newIndex = state.index;
+    if (index < state.index) newIndex -= 1;
+    if (index == state.index) {
+      newIndex = newIndex.clamp(0, queue.length - 1);
+      state = state.copyWith(queue: queue, index: newIndex, position: Duration.zero);
+      await _loadCurrent();
+    } else {
+      state = state.copyWith(
+        queue: queue,
+        index: newIndex.clamp(0, queue.length - 1),
+      );
+    }
+    await ref.read(queueRepositoryProvider).save(state.queue);
+  }
+
   Future<void> _loadCurrent() async {
     final track = state.current;
     if (track == null) return;

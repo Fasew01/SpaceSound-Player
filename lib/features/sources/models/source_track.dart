@@ -11,6 +11,7 @@ final class SourceTrack {
     this.album,
     this.duration,
     this.isPreview = false,
+    this.artworkUrl,
   });
 
   /// Source name, for example `soundcloud`.
@@ -33,6 +34,9 @@ final class SourceTrack {
 
   /// `true` for 30-second previews (SoundCloud `SNIP`); not played in Auto.
   final bool isPreview;
+
+  /// Square cover image URL, when the source provides one.
+  final String? artworkUrl;
 
   /// `true` for compilations, mixes and long uploads (spec 8.3, search).
   bool get isCompilation {

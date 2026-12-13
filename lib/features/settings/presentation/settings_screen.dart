@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:spacesound/core/i18n/generated/app_localizations.dart';
+import 'package:spacesound/core/cache/cover_cache.dart';
 import 'package:spacesound/core/providers/settings_providers.dart';
 import 'package:spacesound/core/storage/settings_repository.dart';
 import 'package:spacesound/shared/widgets/screen_body.dart';
@@ -66,6 +67,43 @@ class SettingsScreen extends ConsumerWidget {
             title: Text(l10n.settingsSource),
             subtitle: Text(l10n.settingsSourceSoon),
             trailing: Text(l10n.settingsSourceAuto),
+          ),
+          const Divider(),
+          Text(
+            l10n.settingsCovers,
+            style: Theme.of(context).textTheme.titleSmall,
+          ),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.photo_library_outlined),
+            title: Text(l10n.settingsCoverCache),
+            subtitle: Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: SegmentedButton<int>(
+                segments: const [
+                  ButtonSegment(value: 50, label: Text('50')),
+                  ButtonSegment(value: 100, label: Text('100')),
+                  ButtonSegment(value: 200, label: Text('200')),
+                  ButtonSegment(value: 500, label: Text('500')),
+                ],
+                selected: {settings.coverCacheLimitMb},
+                onSelectionChanged: (value) =>
+                    notifier.setCoverCacheLimit(value.first),
+              ),
+            ),
+          ),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.delete_sweep_outlined),
+            title: Text(l10n.settingsClearCoverCache),
+            onTap: () async {
+              await CoverCache.cleanup(0);
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text(l10n.settingsCoverCacheCleared)),
+                );
+              }
+            },
           ),
           ListTile(
             contentPadding: EdgeInsets.zero,

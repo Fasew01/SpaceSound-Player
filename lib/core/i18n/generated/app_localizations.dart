@@ -275,6 +275,30 @@ abstract class AppLocalizations {
   /// **'Убрать из избранного'**
   String get playerUnlike;
 
+  /// No description provided for @queueTitle.
+  ///
+  /// In ru, this message translates to:
+  /// **'Очередь'**
+  String get queueTitle;
+
+  /// No description provided for @queueEmptyTitle.
+  ///
+  /// In ru, this message translates to:
+  /// **'Очередь пуста'**
+  String get queueEmptyTitle;
+
+  /// No description provided for @queueEmptyBody.
+  ///
+  /// In ru, this message translates to:
+  /// **'Добавьте треки кнопкой «В очередь».'**
+  String get queueEmptyBody;
+
+  /// No description provided for @queueRemove.
+  ///
+  /// In ru, this message translates to:
+  /// **'Убрать'**
+  String get queueRemove;
+
   /// No description provided for @searchEmptyTitle.
   ///
   /// In ru, this message translates to:
@@ -370,6 +394,30 @@ abstract class AppLocalizations {
   /// In ru, this message translates to:
   /// **'SoundCloud + резервные маршруты'**
   String get settingsSourceSoon;
+
+  /// No description provided for @settingsCovers.
+  ///
+  /// In ru, this message translates to:
+  /// **'Обложки'**
+  String get settingsCovers;
+
+  /// No description provided for @settingsCoverCache.
+  ///
+  /// In ru, this message translates to:
+  /// **'Кэш обложек, МБ'**
+  String get settingsCoverCache;
+
+  /// No description provided for @settingsClearCoverCache.
+  ///
+  /// In ru, this message translates to:
+  /// **'Очистить кэш обложек'**
+  String get settingsClearCoverCache;
+
+  /// No description provided for @settingsCoverCacheCleared.
+  ///
+  /// In ru, this message translates to:
+  /// **'Кэш очищен'**
+  String get settingsCoverCacheCleared;
 
   /// No description provided for @settingsDiagnostics.
   ///

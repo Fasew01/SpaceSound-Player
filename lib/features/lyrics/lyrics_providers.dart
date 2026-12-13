@@ -17,20 +17,22 @@ final lyricsCacheRepositoryProvider = Provider<LyricsCacheRepository>(
 );
 
 /// Lyrics for one track. `null` means LrcLib has none.
-final lyricsProvider = FutureProvider.autoDispose
-    .family<Lyrics?, SourceTrack>((ref, track) async {
-      final cache = ref.watch(lyricsCacheRepositoryProvider);
-      final cached = await cache.read(track.source, track.id);
-      if (cached != null) return cached;
+final lyricsProvider = FutureProvider.autoDispose.family<Lyrics?, SourceTrack>((
+  ref,
+  track,
+) async {
+  final cache = ref.watch(lyricsCacheRepositoryProvider);
+  final cached = await cache.read(track.source, track.id);
+  if (cached != null) return cached;
 
-      final client = ref.watch(lrcLibClientProvider);
-      final lyrics = await client.fetchSmart(
-        title: track.title,
-        artist: track.artist,
-        duration: track.duration,
-      );
-      if (lyrics != null) {
-        await cache.write(track.source, track.id, lyrics);
-      }
-      return lyrics;
-    });
+  final client = ref.watch(lrcLibClientProvider);
+  final lyrics = await client.fetchSmart(
+    title: track.title,
+    artist: track.artist,
+    duration: track.duration,
+  );
+  if (lyrics != null) {
+    await cache.write(track.source, track.id, lyrics);
+  }
+  return lyrics;
+});

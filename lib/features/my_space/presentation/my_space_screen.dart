@@ -5,6 +5,7 @@ import 'package:spacesound/core/i18n/generated/app_localizations.dart';
 import 'package:spacesound/features/my_space/domain/match_score.dart';
 import 'package:spacesound/features/my_space/presentation/my_space_controller.dart';
 import 'package:spacesound/features/player/playback_controller.dart';
+import 'package:spacesound/shared/widgets/cover_art.dart';
 import 'package:spacesound/shared/widgets/empty_state.dart';
 import 'package:spacesound/shared/widgets/screen_body.dart';
 
@@ -110,7 +111,7 @@ class _Feed extends ConsumerWidget {
         final track = state.tracks[index];
         return ListTile(
           contentPadding: EdgeInsets.zero,
-          leading: const Icon(Icons.music_note),
+          leading: CoverArt(url: track.artworkUrl, size: 44),
           title: Text(
             track.title,
             maxLines: 1,

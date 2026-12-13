@@ -1,9 +1,11 @@
 import 'dart:math' as math;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:spacesound/core/i18n/generated/app_localizations.dart';
 import 'package:spacesound/features/lyrics/lyrics_panel.dart';
+import 'package:spacesound/shared/widgets/cover_art.dart';
 import 'package:spacesound/features/player/playback_controller.dart';
 import 'package:spacesound/shared/widgets/empty_state.dart';
 
@@ -52,6 +54,11 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
             onPressed: () => notifier.enqueue(track),
           ),
           IconButton(
+            tooltip: l10n.queueTitle,
+            icon: const Icon(Icons.queue_music),
+            onPressed: () => context.push('/queue'),
+          ),
+          IconButton(
             tooltip: state.liked ? l10n.playerUnlike : l10n.playerLike,
             icon: Icon(
               state.liked ? Icons.favorite : Icons.favorite_border,
@@ -72,26 +79,10 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                   builder: (context, box) {
                     final side = math.min(box.maxWidth, box.maxHeight) * 0.95;
                     return Center(
-                      child: SizedBox.square(
-                        dimension: side,
-                        child: Container(
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(24),
-                            gradient: LinearGradient(
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                              colors: [
-                                colors.primaryContainer,
-                                colors.surfaceContainer,
-                              ],
-                            ),
-                          ),
-                          child: Icon(
-                            Icons.album,
-                            size: 96,
-                            color: colors.primary,
-                          ),
-                        ),
+                      child: CoverArt(
+                        url: track.artworkUrl,
+                        size: side,
+                        radius: 24,
                       ),
                     );
                   },

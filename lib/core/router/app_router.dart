@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:spacesound/features/library/presentation/library_screen.dart';
 import 'package:spacesound/features/my_space/presentation/my_space_screen.dart';
 import 'package:spacesound/features/player/presentation/player_screen.dart';
+import 'package:spacesound/features/player/presentation/queue_screen.dart';
 import 'package:spacesound/features/search/presentation/search_screen.dart';
 import 'package:spacesound/features/settings/presentation/diagnostics_screen.dart';
 import 'package:spacesound/features/settings/presentation/settings_screen.dart';
@@ -66,6 +67,11 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/player',
         name: 'player',
         builder: (context, state) => const PlayerScreen(),
+      ),
+      GoRoute(
+        path: '/queue',
+        name: 'queue',
+        builder: (context, state) => const QueueScreen(),
       ),
     ],
   );
