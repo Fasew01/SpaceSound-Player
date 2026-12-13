@@ -109,7 +109,7 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
                   builder: (context) => const Dialog.fullscreen(
                     child: SafeArea(
                       child: Padding(
-                        padding: const EdgeInsets.all(16),
+                        padding: EdgeInsets.all(16),
                         child: LyricsPanel(fullscreen: true),
                       ),
                     ),

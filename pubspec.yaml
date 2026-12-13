@@ -4,7 +4,7 @@ publish_to: 'none'
 
 # App version. Development builds stay at 0.0.1+1 until the first public
 # release (see docs/DECISIONS.md and the project spec, section 15.4).
-version: 1.3.0+1
+version: 1.3.1+1
 
 environment:
   sdk: ^3.14.3
@@ -38,8 +38,6 @@ dependencies:
 
   just_audio: 0.10.6
   audio_service: 0.18.19
-  # Windows backend. media_kit cannot open HLS (gate Г2), WinRT can.
-  just_audio_windows: 0.2.4
   socks5_proxy: 2.1.2
   drift: 2.36.0
   sqlite3: 3.9.3
@@ -48,6 +46,9 @@ dependencies:
   system_tray: 0.1.1
   hotkey_manager: 0.4.1
   window_manager: 0.7.2
+  # Windows audio backend (libmpv). Android and iOS use just_audio.
+  media_kit: 1.2.6
+  media_kit_libs_windows_audio: 1.0.9
 
 dev_dependencies:
   flutter_test:

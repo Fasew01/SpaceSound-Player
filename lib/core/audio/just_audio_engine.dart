@@ -6,12 +6,8 @@ typedef StreamUriResolver = Future<Uri> Function(TrackRef ref);
 
 /// [AudioEngine] on top of `just_audio`.
 ///
-/// Android and iOS use the native player; Windows uses the WinRT backend from
-/// `just_audio_windows` (gate Г2: `media_kit` cannot open HLS).
-/// Thrown when a newer load supersedes the current one.
-class LoadCancelledException implements Exception {
-  const LoadCancelledException();
-}
+/// Android and iOS use the native player. Windows uses
+/// [MediaKitAudioEngine] instead, so this engine never runs on Windows.
 
 final class JustAudioEngine implements AudioEngine {
   /// Creates the engine. [resolveStream] must return a fresh stream URL.

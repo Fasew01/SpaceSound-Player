@@ -71,6 +71,13 @@
 - MySpaceController.loadMore накапливает >=12 новых уникальных треков.
 - Интеграционный тест 15 next() без остановки.
 
+## v1.3.1 — Windows на media_kit
+
+- Windows использует MediaKitAudioEngine; just_audio_windows больше не ставится и не вызывается.
+- Причина: WinRT MediaPlayer блокировал главный UI-поток при смене URL.
+- Android/iOS остаются на JustAudioEngine; выбор движка — в audioEngineProvider по Platform.isWindows.
+- Закрытие окна: dispose движка, затем exit(0).
+
 ## v1.3.0 — стабильность и UI
 
 - JustAudioEngine: _operationId, таймаут 8с, LoadCancelledException.

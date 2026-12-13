@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hotkey_manager/hotkey_manager.dart';
+import 'package:media_kit/media_kit.dart';
 import 'package:spacesound/app.dart';
 import 'package:spacesound/core/audio/media_handler.dart';
 import 'package:spacesound/core/cache/cover_cache.dart';
@@ -27,6 +28,10 @@ import 'package:window_manager/src/legacy/window_listener.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  if (Platform.isWindows) {
+    // Native libmpv backend; `just_audio_windows` never runs on Windows.
+    MediaKit.ensureInitialized();
+  }
 
   final appLogger = await AppLogger.create();
   _installErrorHandlers(appLogger);
@@ -195,8 +200,24 @@ class _WindowListener extends WindowListener {
 
   @override
   void onWindowClose() {
-    windowManager.hide();
+    unawaited(_shutdownAndExit(container));
   }
+}
+
+/// Releases the audio engine, then exits. Always exits, even on failure.
+Future<void> _shutdownAndExit(ProviderContainer container) async {
+  const timeout = Duration(seconds: 3);
+  try {
+    await container.read(playbackProvider.notifier).shutdown().timeout(timeout);
+  } catch (_) {
+    // Continue: the process must exit anyway.
+  }
+  try {
+    await container.read(audioEngineProvider).dispose().timeout(timeout);
+  } catch (_) {
+    // Continue: the process must exit anyway.
+  }
+  exit(0);
 }
 
 void _installErrorHandlers(AppLogger appLogger) {

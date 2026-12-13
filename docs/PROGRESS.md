@@ -438,6 +438,18 @@ Workflow `.github/workflows/ios-smoke.yml`: `workflow_dispatch` и push в ве�
   позиции > 300 мс — 360 мс. Задержка сегмента HLS через локальный прокси —
   0,2–1,0 с. Бюджет ≤ 2 с.
 
+## Релиз v1.3.1 — 14.12.2026
+
+- Windows: аудиодвижок переведён на MediaKitAudioEngine (`package:media_kit`).
+  Android и iOS остаются на JustAudioEngine. `just_audio_windows` удалён.
+- `MediaKit.ensureInitialized()` вызывается в `main()` на Windows.
+- MediaKitAudioEngine защищён `_operationId`, таймаутом 8 с и try/catch для
+  open/play/pause/stop/seek/dispose; при закрытии окна движок освобождается
+  и вызывается `exit(0)`.
+- Исправлен упавший CI-анализ на `fc5b0a2` (лишний `const` в lyrics_panel).
+- Локальная сборка Windows release и запуск `.exe` на 10 с: процесс жив.
+- Версия 1.3.1+1.
+
 ## Релиз v1.3.0 — 14.12.2026
 
 - Усилен JustAudioEngine: _operationId, таймауты 8с, защита от гонок.

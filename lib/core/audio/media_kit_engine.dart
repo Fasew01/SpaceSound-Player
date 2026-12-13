@@ -1,0 +1,224 @@
+import 'dart:async';
+
+import 'package:media_kit/media_kit.dart';
+import 'package:spacesound/core/audio/audio_engine.dart';
+import 'package:spacesound/core/audio/just_audio_engine.dart'
+    show StreamUriResolver;
+
+/// [AudioEngine] on top of `media_kit` (libmpv).
+///
+/// Windows uses this engine so the WinRT `just_audio_windows` plugin never
+/// runs there. Every native call is guarded by an operation id and a timeout,
+/// so a slow or broken stream cannot hang the UI thread.
+final class MediaKitAudioEngine implements AudioEngine {
+  /// Creates the engine. [resolveStream] must return a fresh stream URL.
+  MediaKitAudioEngine({required this.resolveStream});
+
+  /// Turns a track reference into a fresh stream URL.
+  final StreamUriResolver resolveStream;
+
+  Player? _player;
+  bool _initialized = false;
+  int _operationId = 0;
+  bool _loading = false;
+  bool _hasMedia = false;
+  bool _buffering = false;
+  bool _completed = false;
+  ProcessingState _lastState = ProcessingState.idle;
+
+  static const Duration _timeout = Duration(seconds: 8);
+
+  final StreamController<ProcessingState> _stateController =
+      StreamController<ProcessingState>.broadcast();
+  final StreamController<void> _completedController =
+      StreamController<void>.broadcast();
+  final StreamController<Object> _errorController =
+      StreamController<Object>.broadcast();
+  final List<StreamSubscription<Object?>> _subscriptions =
+      <StreamSubscription<Object?>>[];
+
+  @override
+  Future<void> init() async {
+    if (_initialized) return;
+    final player = Player();
+    _player = player;
+    _subscriptions.addAll(<StreamSubscription<Object?>>[
+      player.stream.buffering.listen((buffering) {
+        _buffering = buffering;
+        _emitState();
+      }),
+      player.stream.playing.listen((_) => _emitState()),
+      player.stream.completed.listen((completed) {
+        _completed = completed;
+        _emitState();
+        if (completed) _completedController.add(null);
+      }),
+      player.stream.error.listen(_errorController.add),
+    ]);
+    _initialized = true;
+    _emitState();
+  }
+
+  @override
+  Future<void> dispose() async {
+    ++_operationId;
+    final player = _player;
+    _player = null;
+    _initialized = false;
+    _hasMedia = false;
+    _loading = false;
+    for (final subscription in _subscriptions) {
+      await subscription.cancel();
+    }
+    _subscriptions.clear();
+    if (player != null) {
+      try {
+        await player.dispose().timeout(_timeout);
+      } catch (_) {
+        // A native shutdown failure must never crash the app.
+      }
+    }
+    await _stateController.close();
+    await _completedController.close();
+    await _errorController.close();
+  }
+
+  @override
+  Future<void> load(TrackRef ref, {Duration? startAt}) async {
+    await init();
+    final op = ++_operationId;
+    _loading = true;
+    _hasMedia = false;
+    _completed = false;
+    _emitState();
+
+    final uri = await resolveStream(ref);
+    if (op != _operationId) throw const LoadCancelledException();
+
+    final player = _player;
+    if (player == null) throw const LoadCancelledException();
+    try {
+      await player.open(Media(uri.toString()), play: false).timeout(_timeout);
+      if (op != _operationId) throw const LoadCancelledException();
+      if (startAt != null && startAt > Duration.zero) {
+        await player.seek(startAt).timeout(_timeout);
+      }
+    } catch (_) {
+      if (op != _operationId) throw const LoadCancelledException();
+      _loading = false;
+      _emitState();
+      rethrow;
+    }
+    if (op != _operationId) throw const LoadCancelledException();
+    _loading = false;
+    _hasMedia = true;
+    _emitState();
+  }
+
+  @override
+  Future<void> play() async {
+    try {
+      await _player?.play().timeout(_timeout);
+    } catch (_) {
+      // Ignore native failures so the UI stays responsive.
+    }
+  }
+
+  @override
+  Future<void> pause() async {
+    try {
+      await _player?.pause().timeout(_timeout);
+    } catch (_) {
+      // Ignore native failures so the UI stays responsive.
+    }
+  }
+
+  @override
+  Future<void> stop() async {
+    ++_operationId;
+    _loading = false;
+    _hasMedia = false;
+    _completed = false;
+    _emitState();
+    try {
+      await _player?.stop().timeout(_timeout);
+    } catch (_) {
+      // Ignore native failures so the UI stays responsive.
+    }
+  }
+
+  @override
+  Future<void> seek(Duration position) async {
+    try {
+      await _player?.seek(position).timeout(_timeout);
+    } catch (_) {
+      // Ignore native failures so the UI stays responsive.
+    }
+  }
+
+  @override
+  Future<void> setVolume(double volume) async {
+    try {
+      await _player
+          ?.setVolume(volume.clamp(0, 1).toDouble() * 100)
+          .timeout(_timeout);
+    } catch (_) {
+      // Ignore native failures so the UI stays responsive.
+    }
+  }
+
+  @override
+  Future<void> setSpeed(double speed) async {
+    try {
+      await _player?.setRate(speed).timeout(_timeout);
+    } catch (_) {
+      // Ignore native failures so the UI stays responsive.
+    }
+  }
+
+  @override
+  Stream<Duration> get positionStream =>
+      _player?.stream.position ?? const Stream<Duration>.empty();
+
+  @override
+  Stream<Duration?> get durationStream =>
+      _player?.stream.duration.map(
+        (duration) => duration > Duration.zero ? duration : null,
+      ) ??
+      const Stream<Duration?>.empty();
+
+  @override
+  Stream<Duration> get bufferedPositionStream =>
+      _player?.stream.buffer ?? const Stream<Duration>.empty();
+
+  @override
+  Stream<bool> get playingStream =>
+      _player?.stream.playing ?? const Stream<bool>.empty();
+
+  @override
+  Stream<ProcessingState> get processingStateStream => _stateController.stream;
+
+  @override
+  Stream<Object> get errorStream => _errorController.stream;
+
+  @override
+  Stream<void> get completedStream => _completedController.stream;
+
+  void _emitState() {
+    final ProcessingState next;
+    if (_completed) {
+      next = ProcessingState.completed;
+    } else if (_loading) {
+      next = ProcessingState.loading;
+    } else if (!_hasMedia) {
+      next = ProcessingState.idle;
+    } else if (_buffering) {
+      next = ProcessingState.buffering;
+    } else {
+      next = ProcessingState.ready;
+    }
+    if (next == _lastState || _stateController.isClosed) return;
+    _lastState = next;
+    _stateController.add(next);
+  }
+}

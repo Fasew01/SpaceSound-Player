@@ -14,6 +14,12 @@ final class TrackRef {
   String toString() => '$source:$sourceId';
 }
 
+/// Thrown when a newer load supersedes the current one.
+class LoadCancelledException implements Exception {
+  /// Creates the exception.
+  const LoadCancelledException();
+}
+
 /// Player state, independent of the audio package.
 enum ProcessingState { idle, loading, buffering, ready, completed }
 
