@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:spacesound/features/library/presentation/library_screen.dart';
 import 'package:spacesound/features/my_space/presentation/my_space_screen.dart';
 import 'package:spacesound/features/search/presentation/search_screen.dart';
+import 'package:spacesound/features/settings/presentation/diagnostics_screen.dart';
 import 'package:spacesound/features/settings/presentation/settings_screen.dart';
 import 'package:spacesound/shared/widgets/app_shell.dart';
 
@@ -48,6 +49,13 @@ final routerProvider = Provider<GoRouter>((ref) {
                 path: '/settings',
                 name: 'settings',
                 builder: (context, state) => const SettingsScreen(),
+                routes: [
+                  GoRoute(
+                    path: 'diagnostics',
+                    name: 'diagnostics',
+                    builder: (context, state) => const DiagnosticsScreen(),
+                  ),
+                ],
               ),
             ],
           ),

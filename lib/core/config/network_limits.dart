@@ -1,0 +1,47 @@
+/// Timeouts and budgets for the network layer (spec 4.1, 4.2).
+abstract final class NetworkLimits {
+  /// One route attempt, after which the route counts as failed.
+  static const Duration routeTimeout = Duration(seconds: 4);
+
+  /// Worst case from request to sound or error.
+  static const Duration totalBudget = Duration(seconds: 8);
+
+  /// Retries per request after the first attempt.
+  static const int retries = 2;
+
+  /// Delay before the first retry; doubles up to [maxRetryDelay].
+  static const Duration firstRetryDelay = Duration(milliseconds: 500);
+
+  /// Upper bound of the retry delay.
+  static const Duration maxRetryDelay = Duration(seconds: 2);
+
+  /// Failures in a row that put a route to sleep.
+  static const int breakerFailures = 3;
+
+  /// How long a broken route is skipped.
+  static const Duration breakerCooldown = Duration(minutes: 5);
+
+  /// Mirrors in one race (spec 4.3: 3–5 best).
+  static const int raceMirrors = 4;
+
+  /// User-Agent for every outgoing request (spec 4.2).
+  static const String userAgent =
+      'SpaceSound/0.0.1 (+https://github.com/Fasew01/SpaceSound-Player)';
+
+  /// Browser User-Agent for pages that need a real one (SoundCloud, YouTube).
+  static const String browserUserAgent =
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
+      '(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+
+  /// How long a SoundCloud `client_id` stays valid in the cache.
+  static const Duration clientIdTtl = Duration(hours: 6);
+
+  /// How long a loaded `mirrors.json` is reused.
+  static const Duration mirrorCacheTtl = Duration(hours: 12);
+
+  /// Where `mirrors.json` is loaded from, in order (spec 4.4).
+  static const List<String> mirrorsSources = [
+    'https://raw.githubusercontent.com/Fasew01/SpaceSound-Player/data/mirrors.json',
+    'https://cdn.jsdelivr.net/gh/Fasew01/SpaceSound-Player@data/mirrors.json',
+  ];
+}

@@ -1,0 +1,132 @@
+import 'package:spacesound/features/sources/models/source_track.dart';
+
+/// One SoundCloud media transcoding.
+final class SoundCloudTranscoding {
+  /// Creates a transcoding.
+  const SoundCloudTranscoding({
+    required this.protocol,
+    required this.preset,
+    required this.mimeType,
+    required this.url,
+  });
+
+  /// `progressive`, `hls` or one of the encrypted HLS variants.
+  final String protocol;
+
+  /// Preset name, for example `aac_160k`.
+  final String preset;
+
+  /// MIME type of the stream.
+  final String mimeType;
+
+  /// Resolve endpoint; the stream URL comes from it plus `client_id`.
+  final String url;
+
+  /// `true` for plain (non-encrypted) HLS.
+  bool get isHls => protocol == 'hls';
+
+  /// `true` for a plain progressive file.
+  bool get isProgressive => protocol == 'progressive';
+
+  /// `true` when the stream is encrypted and needs extra work.
+  bool get isEncrypted => protocol.contains('encrypted');
+}
+
+/// A track as SoundCloud returns it.
+final class SoundCloudTrack {
+  /// Creates a track.
+  const SoundCloudTrack({
+    required this.id,
+    required this.title,
+    required this.artist,
+    required this.duration,
+    required this.policy,
+    required this.streamable,
+    required this.transcodings,
+  });
+
+  /// Numeric track id.
+  final int id;
+
+  /// Track title.
+  final String title;
+
+  /// Uploader name.
+  final String artist;
+
+  /// Track length.
+  final Duration duration;
+
+  /// `ALLOW`, `SNIP` or another policy string.
+  final String policy;
+
+  /// Whether the uploader allowed streaming.
+  final bool streamable;
+
+  /// Available transcodings, in the order the API returned them.
+  final List<SoundCloudTranscoding> transcodings;
+
+  /// `true` for a 30-second preview (spec 4.7: filter them in Auto mode).
+  bool get isPreview =>
+      policy == 'SNIP' || duration <= const Duration(seconds: 30);
+
+  /// Best stream for us: progressive first (Range is easier), then HLS.
+  SoundCloudTranscoding? get playable {
+    final groups = <List<SoundCloudTranscoding>>[
+      transcodings.where((t) => t.isProgressive && !t.isEncrypted).toList(),
+      transcodings
+          .where(
+            (t) => t.isHls && (t.preset == 'aac_160k' || t.preset == 'aac_96k'),
+          )
+          .toList(),
+      transcodings.where((t) => t.isHls).toList(),
+    ];
+    for (final group in groups) {
+      if (group.isNotEmpty) return group.first;
+    }
+    return null;
+  }
+
+  /// Reads a track object. Returns `null` when required fields are missing.
+  static SoundCloudTrack? tryParse(Map<String, dynamic> json) {
+    final id = json['id'];
+    if (id is! num) return null;
+    final media = json['media'];
+    final rawTranscodings = media is Map
+        ? media['transcodings'] as List? ?? const []
+        : const [];
+    final user = json['user'];
+    return SoundCloudTrack(
+      id: id.toInt(),
+      title: '${json['title'] ?? ''}',
+      artist: user is Map
+          ? '${user['username'] ?? 'SoundCloud'}'
+          : 'SoundCloud',
+      duration: Duration(
+        milliseconds: (json['duration'] as num?)?.toInt() ?? 0,
+      ),
+      policy: '${json['policy'] ?? ''}',
+      streamable: json['streamable'] == true,
+      transcodings: [
+        for (final raw in rawTranscodings)
+          if (raw is Map && raw['url'] is String)
+            SoundCloudTranscoding(
+              protocol: '${raw['format']?['protocol'] ?? ''}',
+              preset: '${raw['preset'] ?? ''}',
+              mimeType: '${raw['format']?['mime_type'] ?? ''}',
+              url: raw['url'] as String,
+            ),
+      ],
+    );
+  }
+
+  /// Converts the hit into the app model.
+  SourceTrack toSourceTrack() => SourceTrack(
+    source: 'soundcloud',
+    id: '$id',
+    title: title,
+    artist: artist,
+    duration: duration,
+    isPreview: isPreview,
+  );
+}

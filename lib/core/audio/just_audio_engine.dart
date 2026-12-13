@@ -10,7 +10,7 @@ typedef StreamUriResolver = Future<Uri> Function(TrackRef ref);
 /// `just_audio_windows` (gate Г2: `media_kit` cannot open HLS).
 final class JustAudioEngine implements AudioEngine {
   /// Creates the engine. [resolveStream] must return a fresh stream URL.
-    JustAudioEngine({required this.resolveStream});
+  JustAudioEngine({required this.resolveStream});
 
   /// Turns a track reference into a fresh stream URL.
   final StreamUriResolver resolveStream;

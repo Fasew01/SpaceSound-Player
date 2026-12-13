@@ -71,5 +71,58 @@ class AppLocalizationsRu extends AppLocalizations {
   String get settingsDiagnostics => 'Диагностика';
 
   @override
-  String get settingsDiagnosticsSoon => 'Экран появится в Фазе 1';
+  String get settingsDiagnosticsSoon => 'Доступность источников, прокси и логи';
+
+  @override
+  String get diagRunAll => 'Проверить всё';
+
+  @override
+  String get diagCopyReport => 'Скопировать отчёт';
+
+  @override
+  String get diagReportCopied => 'Отчёт скопирован';
+
+  @override
+  String get diagAppInfo => 'Приложение';
+
+  @override
+  String get diagLogs => 'Логи';
+
+  @override
+  String get diagSoundCloud => 'SoundCloud: поиск';
+
+  @override
+  String get diagSoundCloudAudio => 'SoundCloud: поток';
+
+  @override
+  String get diagYoutube => 'YouTube и зеркала';
+
+  @override
+  String get diagLrcLib => 'LrcLib: тексты';
+
+  @override
+  String get diagProxy => 'Прокси';
+
+  @override
+  String diagProxyCurrent(String label) {
+    return 'Сейчас: $label';
+  }
+
+  @override
+  String get diagProxyHttp => 'HTTP';
+
+  @override
+  String get diagProxySocks5 => 'SOCKS5';
+
+  @override
+  String get diagProxyHost => 'Хост';
+
+  @override
+  String get diagProxyPort => 'Порт';
+
+  @override
+  String get diagProxyApply => 'Применить';
+
+  @override
+  String get diagProxyOff => 'Без прокси';
 }

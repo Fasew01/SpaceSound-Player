@@ -1,0 +1,168 @@
+import 'dart:async';
+
+import 'package:dio/dio.dart';
+import 'package:spacesound/core/audio/audio_engine.dart';
+import 'package:spacesound/core/config/network_limits.dart';
+import 'package:spacesound/features/sources/models/source_track.dart';
+import 'package:spacesound/features/sources/soundcloud/client_id_store.dart';
+import 'package:spacesound/features/sources/soundcloud/soundcloud_models.dart';
+
+/// Thin SoundCloud API client: `client_id` discovery, search, stream resolve.
+final class SoundCloudClient {
+  /// Creates the client. [dio] carries proxy and timeout settings.
+  SoundCloudClient({required this.dio, this.store, this.log});
+
+  static final Uri _api = Uri.parse('https://api-v2.soundcloud.com');
+  static final RegExp _scriptPattern = RegExp(
+    r'src="(https://a-v2\.sndcdn\.com/assets/[^"]+\.js)"',
+  );
+  static final RegExp _clientIdPattern = RegExp(
+    r'client_id:"([A-Za-z0-9]{32})"',
+  );
+
+  /// HTTP client with proxy settings.
+  final Dio dio;
+
+  /// Cache for the web `client_id`.
+  final ClientIdStore? store;
+
+  /// Optional log sink.
+  final void Function(String message)? log;
+
+  String? _memoryId;
+
+  /// Public web `client_id`. Cached in memory and on disk.
+  Future<String> clientId({bool refresh = false}) async {
+    if (!refresh && _memoryId != null) return _memoryId!;
+    if (!refresh && store != null) {
+      final cached = await store!.read();
+      if (cached != null) {
+        _memoryId = cached;
+        return cached;
+      }
+    }
+    final id = await _scrapeClientId();
+    _memoryId = id;
+    await store?.write(id);
+    log?.call('soundcloud: client_id from web');
+    return id;
+  }
+
+  /// Searches tracks. Previews are returned but marked with `isPreview`.
+  Future<List<SourceTrack>> searchTracks(
+    String query, {
+    int limit = 25,
+    CancelToken? cancelToken,
+  }) async {
+    final json = await _apiGet(
+      '/search/tracks',
+      query: {'q': query, 'limit': '$limit'},
+      cancelToken: cancelToken,
+    );
+    final collection = json['collection'];
+    if (collection is! List) return const <SourceTrack>[];
+    return [
+      for (final raw in collection)
+        if (raw is Map<String, dynamic>)
+          if (SoundCloudTrack.tryParse(raw) case final track?)
+            track.toSourceTrack(),
+    ];
+  }
+
+  /// Reads one track by id.
+  Future<SoundCloudTrack> fetchTrack(String id) async {
+    final json = await _apiGet('/tracks/$id');
+    final track = SoundCloudTrack.tryParse(json);
+    if (track == null) {
+      throw StateError('SoundCloud returned an unknown track $id');
+    }
+    return track;
+  }
+
+  /// Resolves a playable URL: progressive file or plain HLS playlist.
+  Future<Uri> resolvePlayable(TrackRef ref) async {
+    final track = await fetchTrack(ref.sourceId);
+    final transcoding = track.playable;
+    if (transcoding == null) {
+      throw StateError('No playable stream for ${ref.sourceId}');
+    }
+    final json = await _apiGet(transcoding.url, absolute: true);
+    final url = json['url'];
+    if (url is! String) {
+      throw StateError('SoundCloud returned no stream URL');
+    }
+    return Uri.parse(url);
+  }
+
+  /// Cheap availability check for the diagnostics screen.
+  Future<void> probe() async {
+    await searchTracks('soundcloud', limit: 1);
+  }
+
+  Future<String> _scrapeClientId() async {
+    final page = await dio.get<String>(
+      'https://soundcloud.com/',
+      options: Options(
+        responseType: ResponseType.plain,
+        headers: {'User-Agent': NetworkLimits.browserUserAgent},
+      ),
+    );
+    final html = page.data ?? '';
+    final scripts = _scriptPattern
+        .allMatches(html)
+        .map((match) => match.group(1)!)
+        .toList();
+    for (final script in scripts.reversed) {
+      final js = await dio.get<String>(
+        script,
+        options: Options(responseType: ResponseType.plain),
+      );
+      final match = _clientIdPattern.firstMatch(js.data ?? '');
+      final id = match?.group(1);
+      if (id != null) return id;
+    }
+    throw StateError('SoundCloud client_id not found');
+  }
+
+  Future<Map<String, dynamic>> _apiGet(
+    String path, {
+    Map<String, String> query = const <String, String>{},
+    CancelToken? cancelToken,
+    bool absolute = false,
+  }) async {
+    final uri = absolute ? Uri.parse(path) : _api.resolve(path);
+    var id = await clientId();
+    var response = await _get(
+      uri,
+      query: {...query, 'client_id': id},
+      cancelToken: cancelToken,
+    );
+
+    if (response.statusCode == 401 || response.statusCode == 403) {
+      id = await clientId(refresh: true);
+      response = await _get(
+        uri,
+        query: {...query, 'client_id': id},
+        cancelToken: cancelToken,
+      );
+    }
+
+    if (response.statusCode != 200) {
+      throw StateError('SoundCloud HTTP ${response.statusCode} for $uri');
+    }
+    final data = response.data;
+    if (data is Map<String, dynamic>) return data;
+    throw const FormatException('SoundCloud returned a non-object body');
+  }
+
+  Future<Response<dynamic>> _get(
+    Uri uri, {
+    required Map<String, String> query,
+    CancelToken? cancelToken,
+  }) => dio.get<dynamic>(
+    uri.toString(),
+    queryParameters: query,
+    cancelToken: cancelToken,
+    options: Options(headers: {'User-Agent': NetworkLimits.browserUserAgent}),
+  );
+}

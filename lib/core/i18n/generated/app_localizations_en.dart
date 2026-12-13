@@ -72,5 +72,58 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsDiagnostics => 'Diagnostics';
 
   @override
-  String get settingsDiagnosticsSoon => 'The screen arrives in phase 1';
+  String get settingsDiagnosticsSoon => 'Source availability, proxy and logs';
+
+  @override
+  String get diagRunAll => 'Run all checks';
+
+  @override
+  String get diagCopyReport => 'Copy report';
+
+  @override
+  String get diagReportCopied => 'Report copied';
+
+  @override
+  String get diagAppInfo => 'App';
+
+  @override
+  String get diagLogs => 'Logs';
+
+  @override
+  String get diagSoundCloud => 'SoundCloud: search';
+
+  @override
+  String get diagSoundCloudAudio => 'SoundCloud: stream';
+
+  @override
+  String get diagYoutube => 'YouTube and mirrors';
+
+  @override
+  String get diagLrcLib => 'LrcLib: lyrics';
+
+  @override
+  String get diagProxy => 'Proxy';
+
+  @override
+  String diagProxyCurrent(String label) {
+    return 'Now: $label';
+  }
+
+  @override
+  String get diagProxyHttp => 'HTTP';
+
+  @override
+  String get diagProxySocks5 => 'SOCKS5';
+
+  @override
+  String get diagProxyHost => 'Host';
+
+  @override
+  String get diagProxyPort => 'Port';
+
+  @override
+  String get diagProxyApply => 'Apply';
+
+  @override
+  String get diagProxyOff => 'No proxy';
 }

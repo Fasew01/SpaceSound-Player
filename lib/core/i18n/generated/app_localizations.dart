@@ -218,8 +218,110 @@ abstract class AppLocalizations {
   /// No description provided for @settingsDiagnosticsSoon.
   ///
   /// In ru, this message translates to:
-  /// **'Экран появится в Фазе 1'**
+  /// **'Доступность источников, прокси и логи'**
   String get settingsDiagnosticsSoon;
+
+  /// No description provided for @diagRunAll.
+  ///
+  /// In ru, this message translates to:
+  /// **'Проверить всё'**
+  String get diagRunAll;
+
+  /// No description provided for @diagCopyReport.
+  ///
+  /// In ru, this message translates to:
+  /// **'Скопировать отчёт'**
+  String get diagCopyReport;
+
+  /// No description provided for @diagReportCopied.
+  ///
+  /// In ru, this message translates to:
+  /// **'Отчёт скопирован'**
+  String get diagReportCopied;
+
+  /// No description provided for @diagAppInfo.
+  ///
+  /// In ru, this message translates to:
+  /// **'Приложение'**
+  String get diagAppInfo;
+
+  /// No description provided for @diagLogs.
+  ///
+  /// In ru, this message translates to:
+  /// **'Логи'**
+  String get diagLogs;
+
+  /// No description provided for @diagSoundCloud.
+  ///
+  /// In ru, this message translates to:
+  /// **'SoundCloud: поиск'**
+  String get diagSoundCloud;
+
+  /// No description provided for @diagSoundCloudAudio.
+  ///
+  /// In ru, this message translates to:
+  /// **'SoundCloud: поток'**
+  String get diagSoundCloudAudio;
+
+  /// No description provided for @diagYoutube.
+  ///
+  /// In ru, this message translates to:
+  /// **'YouTube и зеркала'**
+  String get diagYoutube;
+
+  /// No description provided for @diagLrcLib.
+  ///
+  /// In ru, this message translates to:
+  /// **'LrcLib: тексты'**
+  String get diagLrcLib;
+
+  /// No description provided for @diagProxy.
+  ///
+  /// In ru, this message translates to:
+  /// **'Прокси'**
+  String get diagProxy;
+
+  /// No description provided for @diagProxyCurrent.
+  ///
+  /// In ru, this message translates to:
+  /// **'Сейчас: {label}'**
+  String diagProxyCurrent(String label);
+
+  /// No description provided for @diagProxyHttp.
+  ///
+  /// In ru, this message translates to:
+  /// **'HTTP'**
+  String get diagProxyHttp;
+
+  /// No description provided for @diagProxySocks5.
+  ///
+  /// In ru, this message translates to:
+  /// **'SOCKS5'**
+  String get diagProxySocks5;
+
+  /// No description provided for @diagProxyHost.
+  ///
+  /// In ru, this message translates to:
+  /// **'Хост'**
+  String get diagProxyHost;
+
+  /// No description provided for @diagProxyPort.
+  ///
+  /// In ru, this message translates to:
+  /// **'Порт'**
+  String get diagProxyPort;
+
+  /// No description provided for @diagProxyApply.
+  ///
+  /// In ru, this message translates to:
+  /// **'Применить'**
+  String get diagProxyApply;
+
+  /// No description provided for @diagProxyOff.
+  ///
+  /// In ru, this message translates to:
+  /// **'Без прокси'**
+  String get diagProxyOff;
 }
 
 class _AppLocalizationsDelegate

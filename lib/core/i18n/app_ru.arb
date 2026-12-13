@@ -26,5 +26,27 @@
   "settingsSourceAuto": "Авто",
   "settingsSourceSoon": "Переключатель появится на шаге 4",
   "settingsDiagnostics": "Диагностика",
-  "settingsDiagnosticsSoon": "Экран появится в Фазе 1"
+  "settingsDiagnosticsSoon": "Доступность источников, прокси и логи",
+  "diagRunAll": "Проверить всё",
+  "diagCopyReport": "Скопировать отчёт",
+  "diagReportCopied": "Отчёт скопирован",
+  "diagAppInfo": "Приложение",
+  "diagLogs": "Логи",
+  "diagSoundCloud": "SoundCloud: поиск",
+  "diagSoundCloudAudio": "SoundCloud: поток",
+  "diagYoutube": "YouTube и зеркала",
+  "diagLrcLib": "LrcLib: тексты",
+  "diagProxy": "Прокси",
+  "diagProxyCurrent": "Сейчас: {label}",
+  "@diagProxyCurrent": {
+    "placeholders": {
+      "label": {"type": "String"}
+    }
+  },
+  "diagProxyHttp": "HTTP",
+  "diagProxySocks5": "SOCKS5",
+  "diagProxyHost": "Хост",
+  "diagProxyPort": "Порт",
+  "diagProxyApply": "Применить",
+  "diagProxyOff": "Без прокси"
 }

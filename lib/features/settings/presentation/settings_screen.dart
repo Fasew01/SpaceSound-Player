@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:spacesound/core/i18n/generated/app_localizations.dart';
 import 'package:spacesound/core/providers/theme_providers.dart';
@@ -42,7 +43,8 @@ class SettingsScreen extends ConsumerWidget {
             leading: const Icon(Icons.monitor_heart_outlined),
             title: Text(l10n.settingsDiagnostics),
             subtitle: Text(l10n.settingsDiagnosticsSoon),
-            enabled: false,
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => context.push('/settings/diagnostics'),
           ),
         ],
       ),

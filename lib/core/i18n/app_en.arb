@@ -20,5 +20,27 @@
   "settingsSourceAuto": "Auto",
   "settingsSourceSoon": "The switch arrives in step 4",
   "settingsDiagnostics": "Diagnostics",
-  "settingsDiagnosticsSoon": "The screen arrives in phase 1"
+  "settingsDiagnosticsSoon": "Source availability, proxy and logs",
+  "diagRunAll": "Run all checks",
+  "diagCopyReport": "Copy report",
+  "diagReportCopied": "Report copied",
+  "diagAppInfo": "App",
+  "diagLogs": "Logs",
+  "diagSoundCloud": "SoundCloud: search",
+  "diagSoundCloudAudio": "SoundCloud: stream",
+  "diagYoutube": "YouTube and mirrors",
+  "diagLrcLib": "LrcLib: lyrics",
+  "diagProxy": "Proxy",
+  "diagProxyCurrent": "Now: {label}",
+  "@diagProxyCurrent": {
+    "placeholders": {
+      "label": {"type": "String"}
+    }
+  },
+  "diagProxyHttp": "HTTP",
+  "diagProxySocks5": "SOCKS5",
+  "diagProxyHost": "Host",
+  "diagProxyPort": "Port",
+  "diagProxyApply": "Apply",
+  "diagProxyOff": "No proxy"
 }
