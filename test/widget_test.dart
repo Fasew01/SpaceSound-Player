@@ -1,11 +1,33 @@
+import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:spacesound/app.dart';
+import 'package:spacesound/core/db/app_database.dart';
+import 'package:spacesound/core/providers/db_providers.dart';
+import 'package:spacesound/core/providers/settings_providers.dart';
+import 'package:spacesound/core/storage/settings_repository.dart';
 
-Future<void> _pumpApp(WidgetTester tester) async {
+Future<void> _pumpApp(
+  WidgetTester tester, {
+  Locale? locale = const Locale('ru'),
+}) async {
+  SharedPreferences.setMockInitialValues({});
+  final prefs = await SharedPreferences.getInstance();
+  final database = AppDatabase(NativeDatabase.memory());
+  addTearDown(database.close);
+
   await tester.pumpWidget(
-    const ProviderScope(child: SpaceSoundApp(locale: Locale('ru'))),
+    ProviderScope(
+      overrides: [
+        settingsRepositoryProvider.overrideWithValue(
+          SettingsRepository(prefs: prefs),
+        ),
+        databaseProvider.overrideWithValue(database),
+      ],
+      child: SpaceSoundApp(locale: locale),
+    ),
   );
   await tester.pumpAndSettle();
 }
@@ -45,6 +67,19 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(_theme(tester).scaffoldBackgroundColor, Colors.black);
+  });
+
+  testWidgets('language switch changes the UI language', (tester) async {
+    // The test host reports en-US, so the app starts in English.
+    await _pumpApp(tester, locale: null);
+    await tester.tap(find.text('Settings'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Русский'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Настройки'), findsWidgets);
+    expect(find.text('Поиск'), findsOneWidget);
   });
 }
 

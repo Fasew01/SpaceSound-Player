@@ -1,0 +1,109 @@
+import 'dart:io';
+
+import 'package:drift/drift.dart';
+import 'package:drift/native.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+
+part 'app_database.g.dart';
+
+/// One playback event. Only ids are stored, never stream URLs (spec 4.6).
+class HistoryEntries extends Table {
+  /// Row id.
+  IntColumn get id => integer().autoIncrement()();
+
+  /// Source name, for example `soundcloud`.
+  TextColumn get source => text()();
+
+  /// Track id inside the source.
+  TextColumn get sourceId => text()();
+
+  /// Track title at the time of playback.
+  TextColumn get title => text()();
+
+  /// Artist at the time of playback.
+  TextColumn get artist => text()();
+
+  /// When the track was played.
+  DateTimeColumn get playedAt => dateTime()();
+}
+
+/// Liked tracks.
+class Likes extends Table {
+  /// Source name.
+  TextColumn get source => text()();
+
+  /// Track id inside the source.
+  TextColumn get sourceId => text()();
+
+  /// Track title.
+  TextColumn get title => text()();
+
+  /// Artist.
+  TextColumn get artist => text()();
+
+  /// When the track was liked.
+  DateTimeColumn get likedAt => dateTime()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {source, sourceId};
+}
+
+/// Saved play queue. Position 0 is the current track.
+class QueueItems extends Table {
+  /// Position in the queue.
+  IntColumn get position => integer()();
+
+  /// Source name.
+  TextColumn get source => text()();
+
+  /// Track id inside the source.
+  TextColumn get sourceId => text()();
+
+  /// Track title.
+  TextColumn get title => text()();
+
+  /// Artist.
+  TextColumn get artist => text()();
+
+  /// When the item was added.
+  DateTimeColumn get addedAt => dateTime()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {position};
+}
+
+/// Local database: history, likes and the play queue (spec 17, step 5).
+@DriftDatabase(tables: [HistoryEntries, Likes, QueueItems])
+class AppDatabase extends _$AppDatabase {
+  /// Creates the database on top of an existing executor.
+  AppDatabase(super.executor);
+
+  /// Opens the database file in the app support folder.
+  AppDatabase.openFile(File file)
+    : super(NativeDatabase.createInBackground(file));
+
+  @override
+  int get schemaVersion => 1;
+
+  @override
+  MigrationStrategy get migration => MigrationStrategy(
+    onCreate: (migrator) => migrator.createAll(),
+    onUpgrade: (migrator, from, to) async {
+      if (from < 1) {
+        // Version 0 means a database without our tables.
+        await migrator.createAll();
+      }
+    },
+    beforeOpen: (details) async {
+      await customStatement('PRAGMA foreign_keys = ON');
+    },
+  );
+}
+
+/// Path of the database file inside the app support folder.
+Future<File> defaultDatabaseFile() async {
+  final dir = await getApplicationSupportDirectory();
+  await dir.create(recursive: true);
+  return File(p.join(dir.path, 'spacesound.sqlite'));
+}

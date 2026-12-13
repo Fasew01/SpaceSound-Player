@@ -41,6 +41,9 @@ dependencies:
   # Windows backend. media_kit cannot open HLS (gate Г2), WinRT can.
   just_audio_windows: 0.2.4
   socks5_proxy: 2.1.2
+  drift: 2.36.0
+  sqlite3: 3.9.3
+  path: 1.9.1
 
 dev_dependencies:
   flutter_test:
@@ -49,6 +52,7 @@ dev_dependencies:
   flutter_lints: 6.0.0
   mocktail: 1.0.5
   build_runner: 2.17.1
+  drift_dev: 2.36.0
 
 flutter:
   generate: true

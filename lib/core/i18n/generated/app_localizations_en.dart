@@ -60,6 +60,24 @@ class AppLocalizationsEn extends AppLocalizations {
       'Pure black background instead of deep space blue';
 
   @override
+  String get settingsLanguage => 'Language';
+
+  @override
+  String get languageSystem => 'System';
+
+  @override
+  String get languageRu => 'Русский';
+
+  @override
+  String get languageEn => 'English';
+
+  @override
+  String get libraryLikes => 'Likes';
+
+  @override
+  String get libraryHistory => 'History';
+
+  @override
   String get settingsSource => 'Music source';
 
   @override

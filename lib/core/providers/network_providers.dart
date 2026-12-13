@@ -7,26 +7,12 @@ import 'package:path_provider/path_provider.dart';
 import 'package:spacesound/core/audio/hls_proxy.dart';
 import 'package:spacesound/core/network/circuit_breaker.dart';
 import 'package:spacesound/core/network/network_client.dart';
-import 'package:spacesound/core/network/proxy_config.dart';
 import 'package:spacesound/core/network/route_racer.dart';
+import 'package:spacesound/core/providers/settings_providers.dart';
 import 'package:spacesound/features/sources/soundcloud/client_id_store.dart';
 import 'package:spacesound/features/sources/soundcloud/soundcloud_client.dart';
 import 'package:spacesound/features/sources/soundcloud/soundcloud_source.dart';
 import 'package:spacesound/features/sources/youtube/mirror_repository.dart';
-
-/// Proxy chosen by the user. Persisted in step 5.
-final class ProxyNotifier extends Notifier<ProxyConfig> {
-  @override
-  ProxyConfig build() => ProxyConfig.none;
-
-  /// Replaces the proxy settings.
-  void set(ProxyConfig config) => state = config;
-}
-
-/// Current proxy settings.
-final proxyProvider = NotifierProvider<ProxyNotifier, ProxyConfig>(
-  ProxyNotifier.new,
-);
 
 /// Shared HTTP client for the whole network layer.
 final dioProvider = Provider<Dio>((ref) {

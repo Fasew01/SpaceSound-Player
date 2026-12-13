@@ -5,7 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:spacesound/core/i18n/generated/app_localizations.dart';
 import 'package:spacesound/core/network/proxy_config.dart';
-import 'package:spacesound/core/providers/network_providers.dart';
+import 'package:spacesound/core/providers/settings_providers.dart';
 import 'package:spacesound/features/settings/diagnostics/diagnostics_controller.dart';
 
 /// Live diagnostics screen (spec 8.9): sources, mirrors and proxy.
@@ -173,8 +173,8 @@ class _ProxyCardState extends ConsumerState<_ProxyCard> {
 
   void _apply() {
     ref
-        .read(proxyProvider.notifier)
-        .set(
+        .read(settingsProvider.notifier)
+        .setProxy(
           ProxyConfig(
             kind: _kind,
             host: _host.text.trim(),
@@ -245,7 +245,7 @@ class _ProxyCardState extends ConsumerState<_ProxyCard> {
               onPressed: () {
                 _host.clear();
                 _port.clear();
-                ref.read(proxyProvider.notifier).set(ProxyConfig.none);
+                ref.read(settingsProvider.notifier).setProxy(ProxyConfig.none);
               },
               icon: const Icon(Icons.link_off),
               label: Text(l10n.diagProxyOff),

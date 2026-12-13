@@ -32,4 +32,7 @@
 | 2026-12-13 | Шаг 4: `mirrors.json` — снапшот в `assets/` плюс GitHub и jsDelivr, кэш 12 часов | ТЗ 4.4: мгновенный старт без сети, обновление из ветки `data`; битый файл не роняет приложение | Только сетевой список |
 | 2026-12-13 | Шаг 4: SOCKS5 — `socks5_proxy 2.1.2`, HTTP — `findProxy` | Пакет подменяет `connectionFactory` у `HttpClient`, поэтому `dio` работает через SOCKS5 без моста | Свой адаптер; локальный HTTP-мост |
 | 2026-12-13 | Шаг 4: проверка YouTube в диагностике — гонка зеркал, а не запрос к YouTube | Прямой YouTube на Г2 отдавал 403 всем клиентам; зеркала иногда отвечают, и это видно в живом экране | Прямой запрос к `youtube.com` |
+| 2026-12-13 | Шаг 5: SQLite — `sqlite3 3.9.3`, без `sqlite3_flutter_libs` | `sqlite3_flutter_libs` помечен EOL: «используйте `sqlite3` 3.x»; пакет `sqlite3` сам вкладывает библиотеку в сборку, лишний слой не нужен | `sqlite3_flutter_libs 0.6.0+eol` |
+| 2026-12-13 | Шаг 5: настройки — `shared_preferences`, пароль прокси — `flutter_secure_storage` | ТЗ 4.5: пароль не хранится в открытом виде; остальные значения простые и читаются до `runApp` | Всё в базе; всё в secure storage |
+| 2026-12-13 | Шаг 5: в базе только `source` + `source_id` трека | ТЗ 4.6: ссылки на поток живут минуты и не сохраняются | Хранить URL вместе с треком |
 | 2026-12-13 | `compileSdk = 37` для Android | `permission_handler_android 14.2.1` требует API 37 при сборке; targetSdk остаётся `flutter.targetSdkVersion` | Убрать `permission_handler` |

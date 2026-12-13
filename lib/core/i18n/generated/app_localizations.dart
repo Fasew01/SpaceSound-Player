@@ -191,6 +191,42 @@ abstract class AppLocalizations {
   /// **'Чистый чёрный фон вместо тёмно-синего'**
   String get settingsOledSubtitle;
 
+  /// No description provided for @settingsLanguage.
+  ///
+  /// In ru, this message translates to:
+  /// **'Язык'**
+  String get settingsLanguage;
+
+  /// No description provided for @languageSystem.
+  ///
+  /// In ru, this message translates to:
+  /// **'Система'**
+  String get languageSystem;
+
+  /// No description provided for @languageRu.
+  ///
+  /// In ru, this message translates to:
+  /// **'Русский'**
+  String get languageRu;
+
+  /// No description provided for @languageEn.
+  ///
+  /// In ru, this message translates to:
+  /// **'English'**
+  String get languageEn;
+
+  /// No description provided for @libraryLikes.
+  ///
+  /// In ru, this message translates to:
+  /// **'Лайки'**
+  String get libraryLikes;
+
+  /// No description provided for @libraryHistory.
+  ///
+  /// In ru, this message translates to:
+  /// **'История'**
+  String get libraryHistory;
+
   /// No description provided for @settingsSource.
   ///
   /// In ru, this message translates to:

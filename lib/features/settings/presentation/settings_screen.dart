@@ -2,7 +2,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:spacesound/core/i18n/generated/app_localizations.dart';
-import 'package:spacesound/core/providers/theme_providers.dart';
+import 'package:spacesound/core/providers/settings_providers.dart';
+import 'package:spacesound/core/storage/settings_repository.dart';
 import 'package:spacesound/shared/widgets/screen_body.dart';
 
 /// Settings tab. Only the real controls are shown; the rest arrives later.
@@ -13,7 +14,8 @@ class SettingsScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
-    final oled = ref.watch(oledModeProvider);
+    final settings = ref.watch(settingsProvider);
+    final notifier = ref.read(settingsProvider.notifier);
     return ScreenBody(
       title: l10n.navSettings,
       child: ListView(
@@ -27,8 +29,35 @@ class SettingsScreen extends ConsumerWidget {
             secondary: const Icon(Icons.contrast),
             title: Text(l10n.settingsOled),
             subtitle: Text(l10n.settingsOledSubtitle),
-            value: oled,
-            onChanged: ref.read(oledModeProvider.notifier).set,
+            value: settings.oled,
+            onChanged: notifier.setOled,
+          ),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.translate),
+            title: Text(l10n.settingsLanguage),
+            subtitle: Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: SegmentedButton<AppLanguage>(
+                segments: [
+                  ButtonSegment(
+                    value: AppLanguage.system,
+                    label: Text(l10n.languageSystem),
+                  ),
+                  ButtonSegment(
+                    value: AppLanguage.ru,
+                    label: Text(l10n.languageRu),
+                  ),
+                  ButtonSegment(
+                    value: AppLanguage.en,
+                    label: Text(l10n.languageEn),
+                  ),
+                ],
+                selected: {settings.language},
+                onSelectionChanged: (value) =>
+                    notifier.setLanguage(value.first),
+              ),
+            ),
           ),
           const Divider(),
           ListTile(

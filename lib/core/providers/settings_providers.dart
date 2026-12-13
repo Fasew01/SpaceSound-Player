@@ -1,0 +1,46 @@
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:spacesound/core/network/proxy_config.dart';
+import 'package:spacesound/core/storage/settings_repository.dart';
+
+/// Settings storage. Must be overridden in `main()`.
+final settingsRepositoryProvider = Provider<SettingsRepository>(
+  (ref) => throw StateError('settingsRepositoryProvider is not overridden'),
+);
+
+/// Settings that survive a restart.
+final class SettingsNotifier extends Notifier<AppSettings> {
+  @override
+  AppSettings build() => ref.watch(settingsRepositoryProvider).load();
+
+  /// Switches the OLED theme on or off.
+  void setOled(bool enabled) => _update(state.copyWith(oled: enabled));
+
+  /// Changes the UI language.
+  void setLanguage(AppLanguage language) =>
+      _update(state.copyWith(language: language));
+
+  /// Replaces the proxy settings.
+  void setProxy(ProxyConfig proxy) => _update(state.copyWith(proxy: proxy));
+
+  void _update(AppSettings next) {
+    state = next;
+    unawaited(ref.read(settingsRepositoryProvider).save(next));
+  }
+}
+
+/// Current settings.
+final settingsProvider = NotifierProvider<SettingsNotifier, AppSettings>(
+  SettingsNotifier.new,
+);
+
+/// `true` when the OLED theme is on.
+final oledModeProvider = Provider<bool>(
+  (ref) => ref.watch(settingsProvider).oled,
+);
+
+/// Current proxy settings.
+final proxyProvider = Provider<ProxyConfig>(
+  (ref) => ref.watch(settingsProvider).proxy,
+);

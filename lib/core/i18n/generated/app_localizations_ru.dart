@@ -59,6 +59,24 @@ class AppLocalizationsRu extends AppLocalizations {
   String get settingsOledSubtitle => 'Чистый чёрный фон вместо тёмно-синего';
 
   @override
+  String get settingsLanguage => 'Язык';
+
+  @override
+  String get languageSystem => 'Система';
+
+  @override
+  String get languageRu => 'Русский';
+
+  @override
+  String get languageEn => 'English';
+
+  @override
+  String get libraryLikes => 'Лайки';
+
+  @override
+  String get libraryHistory => 'История';
+
+  @override
   String get settingsSource => 'Источник музыки';
 
   @override

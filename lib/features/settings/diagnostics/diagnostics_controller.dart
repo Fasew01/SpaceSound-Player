@@ -9,6 +9,7 @@ import 'package:spacesound/core/network/network_route.dart';
 import 'package:spacesound/core/network/route_racer.dart';
 import 'package:spacesound/core/providers/app_providers.dart';
 import 'package:spacesound/core/providers/network_providers.dart';
+import 'package:spacesound/core/providers/settings_providers.dart';
 
 /// What the diagnostics screen checks.
 enum DiagCheck { soundCloud, soundCloudAudio, youtube, lrcLib, proxy }
