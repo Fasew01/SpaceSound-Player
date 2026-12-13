@@ -162,9 +162,9 @@ final class MySpaceController extends Notifier<MySpaceState> {
       if (_queries.isEmpty) await _buildPlan();
       var added = 0;
       var attempts = 0;
-      while (added == 0 && attempts < 3 && !_isDone) {
+      while (added < 12 && attempts < 20 && !_isDone) {
         attempts++;
-        added = await _fetchPage(source);
+        added += await _fetchPage(source);
         _cursor++;
       }
       final tracks = [if (!firstPage) ...state.tracks, ..._buffer];

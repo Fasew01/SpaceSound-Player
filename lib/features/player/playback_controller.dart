@@ -170,6 +170,9 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
   /// Goes to the next track.
   Future<void> next() async {
     if (state.queue.isEmpty) return;
+    if (state.wave) {
+      await _ensureWaveQueue();
+    }
     if (state.shuffle && state.queue.length > 1) {
       var nextIndex = state.index;
       while (nextIndex == state.index) {
@@ -185,24 +188,10 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
         await _loadCurrent();
         return;
       }
-      if (state.wave) {
-        try {
-          await ref.read(mySpaceProvider.notifier).loadMore();
-        } catch (_) {}
-        final more = ref.read(mySpaceProvider).tracks;
-        final keys = state.queue.map(trackKey).toSet();
-        final toAdd = <SourceTrack>[];
-        for (final t in more) {
-          if (keys.add(trackKey(t))) toAdd.add(t);
-        }
-        if (toAdd.isNotEmpty) {
-          state = state.copyWith(
-            queue: [...state.queue, ...toAdd],
-          );
-          state = state.copyWith(index: state.index + 1, position: Duration.zero);
-          await _loadCurrent();
-          return;
-        }
+      if (state.wave && state.index + 1 < state.queue.length) {
+        state = state.copyWith(index: state.index + 1, position: Duration.zero);
+        await _loadCurrent();
+        return;
       }
       await _engine?.stop();
       state = state.copyWith(playing: false, position: Duration.zero);
@@ -210,6 +199,29 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
     }
     state = state.copyWith(index: state.index + 1, position: Duration.zero);
     await _loadCurrent();
+  }
+
+  /// Appends unique tracks to the current queue without interrupting playback.
+  void appendToQueue(List<SourceTrack> tracks) {
+    final keys = state.queue.map(trackKey).toSet();
+    final toAdd = <SourceTrack>[];
+    for (final track in tracks) {
+      if (keys.add(trackKey(track))) toAdd.add(track);
+    }
+    if (toAdd.isNotEmpty) {
+      state = state.copyWith(queue: [...state.queue, ...toAdd]);
+    }
+  }
+
+  /// Ensures the wave queue has more than 3 tracks ahead.
+  Future<void> _ensureWaveQueue() async {
+    if (!state.wave) return;
+    final remaining = state.queue.length - state.index - 1;
+    if (remaining > 3) return;
+    try {
+      await ref.read(mySpaceProvider.notifier).loadMore();
+    } catch (_) {}
+    appendToQueue(ref.read(mySpaceProvider).tracks);
   }
 
   /// Goes to the previous track.
@@ -502,7 +514,8 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
       return;
     }
     if (state.index + 1 < state.queue.length ||
-        state.repeat == RepeatMode.all) {
+        state.repeat == RepeatMode.all ||
+        state.wave) {
       await next();
     } else {
       state = state.copyWith(playing: false, position: Duration.zero);

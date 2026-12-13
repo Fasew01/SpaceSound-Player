@@ -63,3 +63,10 @@
 - Автодозагрузка: при <=3 треков до конца подгружаются ещё 10 уникальных треков.
 - SoundCloudSource.resolveStream повторяет запрос при 401/403/404/пустом URL с обновлением client_id; недоступные треки пропускаются с уведомлением.
 - Мини-плеер анимируется AnimatedSlide + AnimatedOpacity, 350 мс, Curves.easeOutCubic.
+
+## v1.2.1 — бесконечная волна без обрывов
+
+- PlaybackController._ensureWaveQueue вызывает MySpaceController.loadMore при <=3 треках впереди и appendToQueue.
+- На последнем треке await loadMore перед переходом.
+- MySpaceController.loadMore накапливает >=12 новых уникальных треков.
+- Интеграционный тест 15 next() без остановки.
