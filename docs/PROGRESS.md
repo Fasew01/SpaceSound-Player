@@ -464,3 +464,19 @@ Workflow `.github/workflows/ios-smoke.yml`: `workflow_dispatch` и push в ве�
   локальная сборка Android обновлена.
 - **Проверки.** `dart format .`, `flutter analyze`, `flutter test` (44 зелёных),
   `flutter build windows --release`, `flutter build apk --release`.
+
+## Хотфикс v1.0.1 — 13.12.2026
+
+- **Плеер.** Исправлен `togglePlay` (гарантированный `_ensureEngine`), кнопка
+  Пауза/Воспроизведение и запуск трека из Истории/Лайков работают.
+- **Фильтры волны.** Шторка перерисовывается через `StatefulBuilder`, чипы
+  подсвечиваются сразу; при изменении фильтров очередь сбрасывается и
+  пересчитывается, при активной волне стартует новый трек. Добавлена
+  русскоязычная фильтрация и отсев инструментальных треков для режима
+  «С вокалом».
+- **Анимация.** Переписанный `CustomPainter` чёрной дыры (ядро, ореол,
+  аккреционный диск, частицы, пульсация).
+- **Подпись APK.** Сгенерирован постоянный keystore, подключён в Gradle,
+  секреты загружены в GitHub; release-сборка подписывается.
+- **Проверки.** `dart format .`, `flutter analyze`, `flutter test` (44 зелёных),
+  `flutter build windows --release`, `flutter build apk --release`.

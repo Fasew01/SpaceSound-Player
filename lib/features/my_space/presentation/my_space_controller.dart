@@ -3,6 +3,7 @@ import 'package:spacesound/core/db/app_database.dart';
 import 'package:spacesound/core/providers/db_providers.dart';
 import 'package:spacesound/core/providers/network_providers.dart';
 import 'package:spacesound/features/my_space/domain/match_score.dart';
+import 'package:spacesound/features/player/playback_controller.dart';
 import 'package:spacesound/features/sources/models/source_track.dart';
 import 'package:spacesound/features/sources/music_source.dart';
 
@@ -105,12 +106,14 @@ final class MySpaceController extends Notifier<MySpaceState> {
 
   /// Updates one filter group and restarts the selection.
   Future<void> setFilters({
+    Mood? mood,
     VocalFilter? vocal,
     LanguageFilter? language,
     Familiarity? familiarity,
   }) async {
+    final wasPlaying = ref.read(playbackProvider).playing;
     state = MySpaceState(
-      mood: state.mood,
+      mood: mood ?? state.mood,
       vocal: vocal ?? state.vocal,
       language: language ?? state.language,
       familiarity: familiarity ?? state.familiarity,
@@ -118,6 +121,9 @@ final class MySpaceController extends Notifier<MySpaceState> {
     );
     _reset();
     await loadMore();
+    if (wasPlaying && state.tracks.isNotEmpty) {
+      ref.read(playbackProvider.notifier).playAll(state.tracks, index: 0);
+    }
   }
 
   /// Loads the next page. Does nothing while a page is in flight.
@@ -171,6 +177,16 @@ final class MySpaceController extends Notifier<MySpaceState> {
     final scored = <({SourceTrack track, int score})>[];
     for (final track in found) {
       if (!isRecommendable(track, state.mood)) continue;
+      if (state.vocal == VocalFilter.vocal) {
+        final haystack = '${track.title} ${track.artist}'.toLowerCase();
+        if (haystack.contains('instrumental') ||
+            haystack.contains(' beat') ||
+            haystack.contains('type beat') ||
+            haystack.contains('karaoke') ||
+            haystack.contains('minus')) {
+          continue;
+        }
+      }
       final key = trackKey(track);
       if (_seen.contains(key)) continue;
       _seen.add(key);
@@ -227,7 +243,7 @@ final class MySpaceController extends Notifier<MySpaceState> {
     final artists = [
       for (final entry in unique) _originalName(entry, likes, history),
     ];
-    _queries = [
+    final base = <String>[
       if (artists.isEmpty) ...[
         state.mood.genre,
         '${state.mood.genre} mix',
@@ -237,6 +253,17 @@ final class MySpaceController extends Notifier<MySpaceState> {
         state.mood.genre,
       ],
     ];
+    if (state.language == LanguageFilter.ru) {
+      _queries = [
+        'русская музыка',
+        'русский поп',
+        'русский рок',
+        'русский рэп',
+        ...base.map((q) => '$q русский'),
+      ];
+    } else {
+      _queries = base;
+    }
     _cursor = 0;
   }
 

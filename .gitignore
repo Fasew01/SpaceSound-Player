@@ -58,3 +58,7 @@ logs/
 sqlite3.dll
 spacesound_backup*.json
 
+
+# Android release signing (never commit)
+android/key.properties
+android/keystore/

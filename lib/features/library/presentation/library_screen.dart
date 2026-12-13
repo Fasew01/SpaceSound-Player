@@ -1,7 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:spacesound/core/i18n/generated/app_localizations.dart';
 import 'package:spacesound/core/providers/db_providers.dart';
+import 'package:spacesound/features/player/playback_controller.dart';
+import 'package:spacesound/features/sources/models/source_track.dart';
 import 'package:spacesound/shared/widgets/empty_state.dart';
 import 'package:spacesound/shared/widgets/screen_body.dart';
 
@@ -36,7 +39,13 @@ class LibraryScreen extends ConsumerWidget {
           _SectionTitle(text: l10n.libraryLikes),
           ...likes.when(
             data: (rows) => [
-              for (final row in rows) _TrackTile(row.title, row.artist),
+              for (final row in rows)
+                _TrackTile(
+                  source: row.source,
+                  sourceId: row.sourceId,
+                  title: row.title,
+                  artist: row.artist,
+                ),
             ],
             loading: () => [const LinearProgressIndicator()],
             error: (error, _) => [Text('$error')],
@@ -46,7 +55,12 @@ class LibraryScreen extends ConsumerWidget {
           ...history.when(
             data: (rows) => [
               for (final row in rows.take(50))
-                _TrackTile(row.title, row.artist),
+                _TrackTile(
+                  source: row.source,
+                  sourceId: row.sourceId,
+                  title: row.title,
+                  artist: row.artist,
+                ),
             ],
             loading: () => [const LinearProgressIndicator()],
             error: (error, _) => [Text('$error')],
@@ -69,17 +83,36 @@ class _SectionTitle extends StatelessWidget {
   );
 }
 
-class _TrackTile extends StatelessWidget {
-  const _TrackTile(this.title, this.artist);
+class _TrackTile extends ConsumerWidget {
+  const _TrackTile({
+    required this.source,
+    required this.sourceId,
+    required this.title,
+    required this.artist,
+  });
 
+  final String source;
+  final String sourceId;
   final String title;
   final String artist;
 
   @override
-  Widget build(BuildContext context) => ListTile(
-    contentPadding: EdgeInsets.zero,
-    leading: const Icon(Icons.music_note),
-    title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
-    subtitle: Text(artist, maxLines: 1, overflow: TextOverflow.ellipsis),
-  );
+  Widget build(BuildContext context, WidgetRef ref) {
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      leading: const Icon(Icons.music_note),
+      title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
+      subtitle: Text(artist, maxLines: 1, overflow: TextOverflow.ellipsis),
+      onTap: () {
+        final track = SourceTrack(
+          source: source,
+          id: sourceId,
+          title: title,
+          artist: artist,
+        );
+        ref.read(playbackProvider.notifier).playAll([track]);
+        context.push('/player');
+      },
+    );
+  }
 }

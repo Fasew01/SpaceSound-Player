@@ -138,8 +138,8 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
 
   /// Starts or resumes the current track.
   Future<void> togglePlay() async {
-    final engine = _engine;
-    if (engine == null || state.current == null) return;
+    if (state.current == null) return;
+    final engine = _engine ?? await _ensureEngine();
     if (state.playing) {
       await engine.pause();
     } else {
