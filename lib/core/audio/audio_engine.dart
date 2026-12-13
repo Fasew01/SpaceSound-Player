@@ -1,0 +1,70 @@
+/// Reference to a track in a source. Only identifiers are stored: stream URLs
+/// live for minutes and are resolved right before playback (section 4.6).
+final class TrackRef {
+  /// Creates a track reference from a source name and its own track id.
+  const TrackRef({required this.source, required this.sourceId});
+
+  /// Source name, for example `youtube` or `soundcloud`.
+  final String source;
+
+  /// Track id inside that source.
+  final String sourceId;
+
+  @override
+  String toString() => '$source:$sourceId';
+}
+
+/// Player state, independent of the audio package.
+enum ProcessingState { idle, loading, buffering, ready, completed }
+
+/// The audio "socket": the rest of the app knows nothing about the player
+/// package behind it (section 3.2).
+abstract interface class AudioEngine {
+  /// Prepares the player. Call once before the first [load].
+  Future<void> init();
+
+  /// Releases native resources.
+  Future<void> dispose();
+
+  /// Loads a track and optionally starts at [startAt].
+  Future<void> load(TrackRef ref, {Duration? startAt});
+
+  /// Starts or resumes playback.
+  Future<void> play();
+
+  /// Pauses playback.
+  Future<void> pause();
+
+  /// Stops playback and clears the current source.
+  Future<void> stop();
+
+  /// Jumps to [position].
+  Future<void> seek(Duration position);
+
+  /// Sets the player volume, from 0.0 to 1.0.
+  Future<void> setVolume(double volume);
+
+  /// Sets the playback speed, 1.0 is normal.
+  Future<void> setSpeed(double speed);
+
+  /// Current playback position.
+  Stream<Duration> get positionStream;
+
+  /// Track duration, `null` until the player knows it.
+  Stream<Duration?> get durationStream;
+
+  /// How far the player has buffered.
+  Stream<Duration> get bufferedPositionStream;
+
+  /// `true` while sound is playing.
+  Stream<bool> get playingStream;
+
+  /// Current player state.
+  Stream<ProcessingState> get processingStateStream;
+
+  /// Playback errors, already usable for the UI.
+  Stream<Object> get errorStream;
+
+  /// Emits once each time a track reaches its end.
+  Stream<void> get completedStream;
+}

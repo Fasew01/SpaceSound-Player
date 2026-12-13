@@ -1,16 +1,57 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:spacesound/features/home/presentation/home_screen.dart';
+import 'package:spacesound/features/library/presentation/library_screen.dart';
+import 'package:spacesound/features/my_space/presentation/my_space_screen.dart';
+import 'package:spacesound/features/search/presentation/search_screen.dart';
+import 'package:spacesound/features/settings/presentation/settings_screen.dart';
+import 'package:spacesound/shared/widgets/app_shell.dart';
 
-/// Global router. Screens are added as they are implemented.
+/// Global router with the four main tabs (section 8.2).
 final routerProvider = Provider<GoRouter>((ref) {
   return GoRouter(
     initialLocation: '/',
     routes: [
-      GoRoute(
-        path: '/',
-        name: 'home',
-        builder: (context, state) => const HomeScreen(),
+      StatefulShellRoute.indexedStack(
+        builder: (context, state, navigationShell) =>
+            AppShell(navigationShell: navigationShell),
+        branches: [
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/',
+                name: 'my-space',
+                builder: (context, state) => const MySpaceScreen(),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/search',
+                name: 'search',
+                builder: (context, state) => const SearchScreen(),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/library',
+                name: 'library',
+                builder: (context, state) => const LibraryScreen(),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/settings',
+                name: 'settings',
+                builder: (context, state) => const SettingsScreen(),
+              ),
+            ],
+          ),
+        ],
       ),
     ],
   );

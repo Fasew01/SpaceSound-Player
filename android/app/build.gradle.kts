@@ -6,7 +6,8 @@ plugins {
 
 android {
     namespace = "com.fasew01.spacesound"
-    compileSdk = flutter.compileSdkVersion
+    // Pinned to 37 (docs/DECISIONS.md): the Android plugin set needs API 37.
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {

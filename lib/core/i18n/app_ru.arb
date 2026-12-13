@@ -4,8 +4,27 @@
   "@appTitle": {
     "description": "Название приложения"
   },
-  "homeTagline": "Музыкальный плеер-агрегатор",
-  "@homeTagline": {
-    "description": "Короткий подзаголовок на стартовом экране"
-  }
+  "appTagline": "Музыкальный плеер-агрегатор",
+  "@appTagline": {
+    "description": "Короткое описание приложения"
+  },
+  "navMySpace": "Мой космос",
+  "navSearch": "Поиск",
+  "navLibrary": "Медиатека",
+  "navSettings": "Настройки",
+  "mySpaceEmptyTitle": "Пока пусто",
+  "mySpaceEmptyBody": "Здесь появятся рекомендации и очередь воспроизведения.",
+  "searchHint": "Трек, артист или альбом",
+  "searchEmptyTitle": "Введите запрос",
+  "searchEmptyBody": "Поиск по источникам подключим на шаге 6.",
+  "libraryEmptyTitle": "Нет сохранённой музыки",
+  "libraryEmptyBody": "Лайки и история появятся позже.",
+  "settingsAppearance": "Оформление",
+  "settingsOled": "OLED-чёрный",
+  "settingsOledSubtitle": "Чистый чёрный фон вместо тёмно-синего",
+  "settingsSource": "Источник музыки",
+  "settingsSourceAuto": "Авто",
+  "settingsSourceSoon": "Переключатель появится на шаге 4",
+  "settingsDiagnostics": "Диагностика",
+  "settingsDiagnosticsSoon": "Экран появится в Фазе 1"
 }

@@ -1,5 +1,24 @@
 {
   "@@locale": "en",
   "appTitle": "SpaceSound",
-  "homeTagline": "Music player aggregator"
+  "appTagline": "Music player aggregator",
+  "navMySpace": "My Space",
+  "navSearch": "Search",
+  "navLibrary": "Library",
+  "navSettings": "Settings",
+  "mySpaceEmptyTitle": "Nothing here yet",
+  "mySpaceEmptyBody": "Recommendations and the play queue will appear here.",
+  "searchHint": "Track, artist or album",
+  "searchEmptyTitle": "Type a query",
+  "searchEmptyBody": "Source search arrives in step 6.",
+  "libraryEmptyTitle": "No saved music",
+  "libraryEmptyBody": "Likes and history arrive later.",
+  "settingsAppearance": "Appearance",
+  "settingsOled": "OLED black",
+  "settingsOledSubtitle": "Pure black background instead of deep space blue",
+  "settingsSource": "Music source",
+  "settingsSourceAuto": "Auto",
+  "settingsSourceSoon": "The switch arrives in step 4",
+  "settingsDiagnostics": "Diagnostics",
+  "settingsDiagnosticsSoon": "The screen arrives in phase 1"
 }
