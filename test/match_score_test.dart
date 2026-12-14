@@ -8,6 +8,8 @@ SourceTrack _track({
   String artist = 'Some Artist',
   int seconds = 200,
   bool preview = false,
+  String? genre,
+  List<String> tags = const <String>[],
 }) => SourceTrack(
   source: 'soundcloud',
   id: id,
@@ -15,6 +17,8 @@ SourceTrack _track({
   artist: artist,
   duration: Duration(seconds: seconds),
   isPreview: preview,
+  genre: genre,
+  tags: tags,
 );
 
 void main() {
@@ -40,6 +44,162 @@ void main() {
 
     test('keeps full tracks', () {
       expect(isRecommendable(_track(), Mood.calm), isTrue);
+    });
+  });
+
+  group('hard wave filters', () {
+    test('Russian drops CJK and tracks without Cyrillic', () {
+      expect(
+        languageAllowed(
+          _track(title: '夜のピアノ', artist: '誰か'),
+          LanguageFilter.ru,
+          VocalFilter.any,
+        ),
+        isFalse,
+      );
+      expect(
+        languageAllowed(
+          _track(title: 'Night Piano', artist: 'Someone'),
+          LanguageFilter.ru,
+          VocalFilter.any,
+        ),
+        isFalse,
+      );
+      expect(
+        languageAllowed(
+          _track(title: 'Ночное пиано', artist: 'Кто-то'),
+          LanguageFilter.ru,
+          VocalFilter.any,
+        ),
+        isTrue,
+      );
+      // A Latin-only title is not a Russian track, even without vocals.
+      expect(
+        languageAllowed(
+          _track(title: 'Night Piano'),
+          LanguageFilter.ru,
+          VocalFilter.any,
+        ),
+        isFalse,
+      );
+    });
+
+    test('foreign drops Russian pop', () {
+      expect(
+        languageAllowed(
+          _track(title: 'Моя любовь', artist: 'Исполнитель'),
+          LanguageFilter.foreign,
+          VocalFilter.any,
+        ),
+        isFalse,
+      );
+      expect(
+        languageAllowed(
+          _track(title: 'My Love', artist: 'Singer'),
+          LanguageFilter.foreign,
+          VocalFilter.any,
+        ),
+        isTrue,
+      );
+    });
+
+    test('remix takes only remixes and edits', () {
+      expect(
+        vocalAllowed(_track(title: 'Song (Remix)'), VocalFilter.remix),
+        isTrue,
+      );
+      expect(
+        vocalAllowed(_track(title: 'Song (Sped Up)'), VocalFilter.remix),
+        isTrue,
+      );
+      expect(vocalAllowed(_track(title: 'Song'), VocalFilter.remix), isFalse);
+    });
+
+    test('vocal drops clear backing tracks', () {
+      expect(
+        vocalAllowed(_track(title: 'Song (Instrumental)'), VocalFilter.vocal),
+        isFalse,
+      );
+      expect(
+        vocalAllowed(_track(title: 'Song feat. X'), VocalFilter.vocal),
+        isTrue,
+      );
+    });
+
+    test('long sets pass only in Focus', () {
+      final long = _track(seconds: 13 * 60);
+      expect(
+        passesWaveFilters(
+          long,
+          mood: Mood.calm,
+          vocal: VocalFilter.any,
+          language: LanguageFilter.any,
+        ),
+        isFalse,
+      );
+      expect(
+        passesWaveFilters(
+          long,
+          mood: Mood.focus,
+          vocal: VocalFilter.any,
+          language: LanguageFilter.any,
+        ),
+        isTrue,
+      );
+    });
+
+    test('mood avoid words drop an obvious mismatch', () {
+      expect(
+        passesWaveFilters(
+          _track(title: 'Hardcore Trap Metal'),
+          mood: Mood.calm,
+          vocal: VocalFilter.any,
+          language: LanguageFilter.any,
+        ),
+        isFalse,
+      );
+    });
+
+    test('quiet moods drop phonk and hardstyle by genre', () {
+      expect(
+        passesWaveFilters(
+          _track(title: 'Night Drive', genre: 'Phonk'),
+          mood: Mood.focus,
+          vocal: VocalFilter.any,
+          language: LanguageFilter.any,
+        ),
+        isFalse,
+      );
+    });
+
+    test('genre and tags help the mood score', () {
+      final tagged = matchScore(
+        track: _track(title: 'Untitled', tags: const ['calm', 'piano']),
+        likedArtists: const {},
+        historyArtists: const {},
+        likedTitles: const {},
+        mood: Mood.calm,
+      );
+      final blank = matchScore(
+        track: _track(title: 'Untitled'),
+        likedArtists: const {},
+        historyArtists: const {},
+        likedTitles: const {},
+        mood: Mood.calm,
+      );
+      expect(tagged, greaterThan(blank));
+    });
+
+    test('a re-upload of the same title loses points', () {
+      int score(int duplicateCount) => matchScore(
+        track: _track(title: 'Same Song'),
+        likedArtists: const {},
+        historyArtists: const {},
+        likedTitles: const {},
+        mood: Mood.calm,
+        duplicateCount: duplicateCount,
+      );
+      expect(score(0), greaterThan(score(1)));
     });
   });
 

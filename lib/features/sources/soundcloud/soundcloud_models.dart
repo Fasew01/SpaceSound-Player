@@ -44,6 +44,10 @@ final class SoundCloudTrack {
     required this.streamable,
     required this.transcodings,
     this.artworkUrl,
+    this.genre,
+    this.tags = const <String>[],
+    this.description,
+    this.playCount,
   });
 
   /// Numeric track id.
@@ -69,6 +73,18 @@ final class SoundCloudTrack {
 
   /// Square cover URL, or `null` when the track has none.
   final String? artworkUrl;
+
+  /// Genre as SoundCloud reports it.
+  final String? genre;
+
+  /// Tags from `tag_list`, split and lower-cased.
+  final List<String> tags;
+
+  /// Upload description.
+  final String? description;
+
+  /// Play count.
+  final int? playCount;
 
   /// `true` for a 30-second preview (spec 4.7: filter them in Auto mode).
   bool get isPreview =>
@@ -121,6 +137,10 @@ final class SoundCloudTrack {
       artworkUrl: rawArtwork is String ? _largeArtwork(rawArtwork) : null,
       policy: '${json['policy'] ?? ''}',
       streamable: json['streamable'] == true,
+      genre: _text(json['genre']),
+      tags: _tags(json['tag_list']),
+      description: _text(json['description']),
+      playCount: (json['playback_count'] as num?)?.toInt(),
       transcodings: [
         for (final raw in rawTranscodings)
           if (raw is Map && raw['url'] is String)
@@ -143,7 +163,27 @@ final class SoundCloudTrack {
     duration: duration,
     isPreview: isPreview,
     artworkUrl: artworkUrl,
+    genre: genre,
+    tags: tags,
+    description: description,
+    playCount: playCount,
   );
+
+  static String? _text(Object? value) {
+    if (value is! String || value.trim().isEmpty) return null;
+    return value.trim();
+  }
+
+  /// SoundCloud sends `tag_list` as a space-separated, quoted string.
+  static List<String> _tags(Object? value) {
+    if (value is! String) return const <String>[];
+    return value
+        .toLowerCase()
+        .split(RegExp(r'[\s"]+'))
+        .where((tag) => tag.trim().length > 1)
+        .toSet()
+        .toList(growable: false);
+  }
 
   static String _largeArtwork(String url) =>
       url.replaceAll(RegExp(r'-large\.jpg$'), '-t500x500.jpg');

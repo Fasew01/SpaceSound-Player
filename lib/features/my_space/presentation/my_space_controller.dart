@@ -89,10 +89,13 @@ final class MySpaceController extends Notifier<MySpaceState> {
   /// uses for the sliding window.
   static const int _queueAhead = 5;
   bool _refillInFlight = false;
-  (int, int)? _lastQueueSignature;
 
   final Set<String> _seen = <String>{};
   final Set<String> _sessionPlayed = <String>{};
+
+  /// How many times a normalized title already entered this wave. Re-uploads
+  /// of the same song lose points and stop after two copies.
+  final Map<String, int> _titleCounts = <String, int>{};
 
   /// Current search queries (for tests and debugging).
   List<String> get currentQueries => List<String>.unmodifiable(_queries);
@@ -116,23 +119,6 @@ final class MySpaceController extends Notifier<MySpaceState> {
 
   @override
   MySpaceState build() {
-    // Keep the wave ready on its own: when the queue is cleared or fewer than
-    // five tracks stay ahead, fetch new ones at once instead of waiting for
-    // the user to press Next.
-    ref.listen<PlaybackSnapshot>(playbackProvider, (previous, next) {
-      if (!next.wave || next.current == null) return;
-      final remaining = next.queue.length - next.index - 1;
-      final signature = (next.queue.length, next.index);
-      if (remaining >= _queueAhead) {
-        _lastQueueSignature = signature;
-        return;
-      }
-      // The listener also fires on every position tick. Only a real queue
-      // change should start a fetch.
-      if (signature == _lastQueueSignature) return;
-      _lastQueueSignature = signature;
-      unawaited(_refillQueue(_queueAhead - remaining));
-    });
     ref.onDispose(() {
       _restartTimer?.cancel();
       final done = _restartDone;
@@ -142,7 +128,7 @@ final class MySpaceController extends Notifier<MySpaceState> {
   }
 
   /// Appends [missing] fresh wave tracks to the live queue.
-  Future<void> _refillQueue(int missing) async {
+  Future<void> refillQueue(int missing) async {
     if (_refillInFlight) return;
     _refillInFlight = true;
     try {
@@ -295,9 +281,13 @@ final class MySpaceController extends Notifier<MySpaceState> {
   Future<void> refreshUpcoming({int count = 5}) async {
     final playback = ref.read(playbackProvider);
     if (!playback.wave || playback.current == null) return;
-    await _buildPlan();
-    final next = await upcoming(count: count);
-    ref.read(playbackProvider.notifier).replaceUpcoming(next);
+    try {
+      await _buildPlan();
+      final next = await upcoming(count: count);
+      ref.read(playbackProvider.notifier).replaceUpcoming(next);
+    } catch (_) {
+      // A network error must not replace the queue or surface as a crash.
+    }
   }
 
   final List<SourceTrack> _buffer = <SourceTrack>[];
@@ -316,23 +306,34 @@ final class MySpaceController extends Notifier<MySpaceState> {
     );
     final scored = <({SourceTrack track, int score})>[];
     for (final track in found) {
-      if (!isRecommendable(track, state.mood)) continue;
-      if (!languageAllowed(track, state.language, state.vocal)) continue;
-      if (state.vocal == VocalFilter.vocal) {
-        final haystack = '${track.title} ${track.artist}'.toLowerCase();
-        if (haystack.contains('instrumental') ||
-            haystack.contains(' beat') ||
-            haystack.contains('type beat') ||
-            haystack.contains('karaoke') ||
-            haystack.contains('minus')) {
-          continue;
-        }
+      if (!passesWaveFilters(
+        track,
+        mood: state.mood,
+        vocal: state.vocal,
+        language: state.language,
+      )) {
+        continue;
       }
+      final artistKey = normalizeText(track.artist);
+      final known =
+          _likedArtists.contains(artistKey) ||
+          _historyArtists.contains(artistKey);
+      // Favorites: only liked and recent artists. Discover: no familiar names.
+      if (state.familiarity == Familiarity.favorites &&
+          (_likedArtists.isNotEmpty || _historyArtists.isNotEmpty) &&
+          !known) {
+        continue;
+      }
+      if (state.familiarity == Familiarity.discover && known) continue;
       final key = trackKey(track);
       if (_seen.contains(key)) continue;
       if (_sessionPlayed.contains(key)) continue;
+      final titleKey = normalizeText(track.title);
+      final duplicateCount = _titleCounts[titleKey] ?? 0;
+      if (duplicateCount >= 2) continue;
       _seen.add(key);
       _sessionPlayed.add(key);
+      _titleCounts.update(titleKey, (value) => value + 1, ifAbsent: () => 1);
       scored.add((
         track: track,
         score: matchScore(
@@ -347,6 +348,7 @@ final class MySpaceController extends Notifier<MySpaceState> {
           favoriteGenres: _favoriteGenres,
           likesCount: _likesCount,
           likedDates: _likedDates,
+          duplicateCount: duplicateCount,
         ),
       ));
     }
@@ -415,8 +417,25 @@ final class MySpaceController extends Notifier<MySpaceState> {
     ];
 
     final List<String> queries;
-    if (artists.isEmpty) {
+    if (state.familiarity == Familiarity.discover) {
+      // Fresh artists only, so the seeds are broad mood genres, not names from
+      // the library.
+      queries = [
+        state.mood.genre,
+        '${state.mood.genre} mix',
+        '${state.mood.genre} new',
+        '${state.mood.genre} indie',
+        '${state.mood.genre} 2026',
+      ];
+    } else if (artists.isEmpty) {
       queries = [state.mood.genre, '${state.mood.genre} mix'];
+    } else if (state.familiarity == Familiarity.favorites) {
+      queries = [
+        for (final artist in artists) ...[
+          artist,
+          '$artist ${state.mood.genre}',
+        ],
+      ];
     } else {
       // 75-80% of the queries circle the liked artists: the artist, features,
       // remixes and the same mood. Only 20-25% are broad genre searches.
@@ -476,12 +495,16 @@ final class MySpaceController extends Notifier<MySpaceState> {
       }
     }
 
-    if (likes.isEmpty && state.language == LanguageFilter.ru) {
+    if (state.language == LanguageFilter.ru) {
+      // Russian results must come from Russian queries: an English mood query
+      // returns no Cyrillic tracks, and the hard language gate would then drop
+      // the whole page.
       _queries = [
         'русская музыка',
         'русский поп',
         'русский рок',
         'русский рэп',
+        'русский инди',
         ...queries.map((q) => '$q русский'),
         ...skewQueries,
       ];
@@ -510,6 +533,7 @@ final class MySpaceController extends Notifier<MySpaceState> {
   void _reset() {
     _seen.clear();
     _buffer.clear();
+    _titleCounts.clear();
     _queries = const <String>[];
     _cursor = 0;
   }
@@ -519,3 +543,31 @@ final class MySpaceController extends Notifier<MySpaceState> {
 final mySpaceProvider = NotifierProvider<MySpaceController, MySpaceState>(
   MySpaceController.new,
 );
+
+/// Keeps the live wave queue full.
+///
+/// This provider listens to the player and calls [MySpaceController.refillQueue]
+/// when fewer than five tracks stay ahead. It sits outside `MySpaceController`
+/// on purpose: the controller reading the player would form a provider cycle
+/// with `PlaybackController.toggleLike`, which reads the controller back.
+final waveAutoRefillProvider = Provider<void>((ref) {
+  const ahead = 5;
+  (int, int)? lastSignature;
+  ref.listen<PlaybackSnapshot>(playbackProvider, (previous, next) {
+    if (!next.wave || next.current == null) return;
+    final remaining = next.queue.length - next.index - 1;
+    final signature = (next.queue.length, next.index);
+    if (remaining >= ahead) {
+      lastSignature = signature;
+      return;
+    }
+    // Position ticks also reach this listener: act on queue changes only.
+    if (signature == lastSignature) return;
+    lastSignature = signature;
+    unawaited(
+      ref
+          .read(mySpaceProvider.notifier)
+          .refillQueue((ahead - remaining).clamp(1, ahead)),
+    );
+  });
+});

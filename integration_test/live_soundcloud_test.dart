@@ -171,6 +171,167 @@ void main() {
 
     await container.read(playbackProvider.notifier).shutdown();
   }, timeout: const Timeout(Duration(minutes: 10)));
+
+  testWidgets('live SoundCloud: every wave filter holds on 5 real tracks', (
+    tester,
+  ) async {
+    MediaKit.ensureInitialized();
+    final dio = createNetworkClient();
+    final proxy = await HlsProxy.start(dio: dio);
+    final client = SoundCloudClient(dio: dio);
+    final source = SoundCloudSource(client: client, proxy: proxy);
+    addTearDown(() async {
+      await proxy.close();
+      dio.close(force: true);
+    });
+
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    final prefs = await SharedPreferences.getInstance();
+    final settings = SettingsRepository(prefs: prefs);
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final engine = MediaKitAudioEngine(resolveStream: source.resolveStream);
+    addTearDown(engine.dispose);
+    await engine.init();
+
+    final container = ProviderContainer.test(
+      overrides: [
+        databaseProvider.overrideWithValue(db),
+        settingsRepositoryProvider.overrideWithValue(settings),
+        streamResolverProvider.overrideWith((ref) => source.resolveStream),
+        soundCloudSourceProvider.overrideWith((ref) async => source),
+        audioEngineProvider.overrideWithValue(engine),
+      ],
+    );
+    addTearDown(() async {
+      await container.read(playbackProvider.notifier).shutdown();
+    });
+
+    final configs =
+        <
+          ({
+            String name,
+            Mood mood,
+            VocalFilter vocal,
+            LanguageFilter language,
+            Familiarity familiarity,
+          })
+        >[
+          for (final mood in Mood.values)
+            (
+              name: 'mood ${mood.name}',
+              mood: mood,
+              vocal: VocalFilter.any,
+              language: LanguageFilter.any,
+              familiarity: Familiarity.balance,
+            ),
+          for (final vocal in VocalFilter.values)
+            (
+              name: 'vocal ${vocal.name}',
+              mood: Mood.energy,
+              vocal: vocal,
+              language: LanguageFilter.any,
+              familiarity: Familiarity.balance,
+            ),
+          for (final language in LanguageFilter.values)
+            (
+              name: 'language ${language.name}',
+              mood: Mood.energy,
+              vocal: VocalFilter.any,
+              language: language,
+              familiarity: Familiarity.balance,
+            ),
+          for (final familiarity in Familiarity.values)
+            (
+              name: 'familiarity ${familiarity.name}',
+              mood: Mood.energy,
+              vocal: VocalFilter.any,
+              language: LanguageFilter.any,
+              familiarity: familiarity,
+            ),
+        ];
+
+    final controller = container.read(mySpaceProvider.notifier);
+    final moodFirst = <String, String>{};
+    final cjk = RegExp(r'[\u3040-\u30FF\u4E00-\u9FFF\uAC00-\uD7AF]');
+    final cyrillic = RegExp(r'[а-яёА-ЯЁ]');
+
+    for (final config in configs) {
+      // A like makes Favorites and Discover meaningful.
+      if (config.familiarity != Familiarity.balance) {
+        final firstWave = container.read(mySpaceProvider).tracks;
+        if (firstWave.isNotEmpty) {
+          await container.read(likesRepositoryProvider).toggle(firstWave.first);
+          container.invalidate(likesProvider);
+        }
+      }
+      await controller
+          .setFilters(
+            mood: config.mood,
+            vocal: config.vocal,
+            language: config.language,
+            familiarity: config.familiarity,
+          )
+          .timeout(const Duration(seconds: 90));
+      final tracks = container
+          .read(mySpaceProvider)
+          .tracks
+          .take(5)
+          .toList(growable: false);
+      // ignore: avoid_print
+      print(
+        'live filter ${config.name}: ${tracks.length} tracks — '
+        '${tracks.map((t) => '${t.artist} / ${t.title}').join(' | ')}',
+      );
+      expect(
+        tracks.length,
+        greaterThanOrEqualTo(5),
+        reason: '${config.name} returned ${tracks.length} tracks',
+      );
+      for (final track in tracks) {
+        final text = '${track.title} ${track.artist}';
+        expect(
+          passesWaveFilters(
+            track,
+            mood: config.mood,
+            vocal: config.vocal,
+            language: config.language,
+          ),
+          isTrue,
+          reason: '${config.name} let through ${track.artist} — ${track.title}',
+        );
+        if (config.language == LanguageFilter.ru) {
+          expect(cjk.hasMatch(text), isFalse, reason: 'CJK in Russian wave');
+          expect(
+            cyrillic.hasMatch(text),
+            isTrue,
+            reason: 'no Cyrillic in a Russian wave',
+          );
+        }
+      }
+      if (config.familiarity == Familiarity.discover) {
+        final liked = await container.read(likesRepositoryProvider).all();
+        final likedArtists = liked.map((like) => like.artist.toLowerCase());
+        for (final track in tracks) {
+          expect(
+            likedArtists.contains(track.artist.toLowerCase()),
+            isFalse,
+            reason: 'Discover returned a liked artist',
+          );
+        }
+      }
+      if (config.name.startsWith('mood ')) {
+        moodFirst[config.name] = tracks.first.id;
+      }
+      await container.read(playbackProvider.notifier).pause();
+    }
+    // Different moods must not give the same first track.
+    expect(
+      moodFirst.values.toSet().length,
+      greaterThanOrEqualTo(3),
+      reason: 'Mood filter barely changes the wave: $moodFirst',
+    );
+  }, timeout: const Timeout(Duration(minutes: 15)));
 }
 
 Future<List<SourceTrack>> _searchRealTracks(SoundCloudSource source) async {

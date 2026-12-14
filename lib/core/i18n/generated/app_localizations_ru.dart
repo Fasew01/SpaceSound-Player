@@ -289,9 +289,6 @@ class AppLocalizationsRu extends AppLocalizations {
   String get mySpaceVocal => 'С вокалом';
 
   @override
-  String get mySpaceInstrumental => 'Инструментал';
-
-  @override
   String get mySpaceRemix => 'Ремиксы';
 
   @override

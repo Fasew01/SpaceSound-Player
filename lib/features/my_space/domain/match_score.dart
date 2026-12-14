@@ -107,13 +107,107 @@ String trackKey(SourceTrack track) =>
     '${normalizeText(track.artist)}';
 
 /// `true` when a track may enter the recommendation queue (spec 4.7).
+///
+/// Clips under 45 seconds are teasers, not music. Long sets are dropped above
+/// 12 minutes, except in Focus where a long ambient piece is normal.
 bool isRecommendable(SourceTrack track, Mood mood) {
+  if (track.isPreview || track.isCompilation) return false;
   final duration = track.duration;
-  if (track.isPreview) return false;
-  if (track.isCompilation) return false;
   if (duration == null) return true;
-  if (duration < const Duration(seconds: 60)) return false;
-  return duration <= const Duration(minutes: 20) || duration <= mood.longest;
+  if (duration < const Duration(seconds: 45)) return false;
+  final limit = mood == Mood.focus
+      ? const Duration(minutes: 20)
+      : const Duration(minutes: 12);
+  return duration <= limit;
+}
+
+const List<String> _remixHints = [
+  'remix',
+  'rework',
+  'bootleg',
+  'flip',
+  'mashup',
+  'medley',
+  'sped up',
+  'speed up',
+  'slowed',
+  'nightcore',
+  'vip mix',
+  'dub mix',
+  'extended mix',
+  'edit',
+];
+
+/// Words that mean "no vocals here".
+const List<String> _instrumentalHints = [
+  'instrumental',
+  'type beat',
+  'karaoke',
+  'minus',
+  'acapella',
+  'a cappella',
+];
+
+final RegExp _beatWord = RegExp(r'\bbeat\b');
+
+/// Hard character gate: a remix wave takes only remixes and edits, a vocal
+/// wave drops clear backing tracks, and an instrumental wave drops clear
+/// vocal credits.
+bool vocalAllowed(SourceTrack track, VocalFilter vocal) {
+  final text = track.searchableText;
+  switch (vocal) {
+    case VocalFilter.any:
+      return true;
+    case VocalFilter.remix:
+      return _remixHints.any(text.contains);
+    case VocalFilter.vocal:
+      return !_instrumentalHints.any(text.contains) &&
+          !_beatWord.hasMatch(text);
+  }
+}
+
+const Set<Mood> _softMoods = {Mood.calm, Mood.focus, Mood.night, Mood.sad};
+
+/// Loud genres that never fit a quiet wave, even when the title hides it.
+const List<String> _loudGenres = [
+  'hardstyle',
+  'hardcore',
+  'gabber',
+  'trap',
+  'phonk',
+  'dubstep',
+  'metal',
+  'scream',
+];
+
+/// Rejects a track whose text names a mood it should avoid, unless it also
+/// names a mood word it should boost. Quiet moods also drop loud genres by
+/// name, so a hardstyle remix cannot land in Calm or Focus.
+bool moodAllowed(SourceTrack track, Mood mood) {
+  final text = track.searchableText;
+  if (_softMoods.contains(mood) && _loudGenres.any(text.contains)) {
+    return false;
+  }
+  final avoidHit = mood.avoid.any(text.contains);
+  if (!avoidHit) return true;
+  return mood.boost.any(text.contains);
+}
+
+/// Every hard gate of the My Space wave in one place.
+///
+/// A track that fails here never enters the buffer, so no amount of score can
+/// bring it back into the queue.
+bool passesWaveFilters(
+  SourceTrack track, {
+  required Mood mood,
+  required VocalFilter vocal,
+  required LanguageFilter language,
+}) {
+  if (!isRecommendable(track, mood)) return false;
+  if (!languageAllowed(track, language, vocal)) return false;
+  if (!vocalAllowed(track, vocal)) return false;
+  if (!moodAllowed(track, mood)) return false;
+  return true;
 }
 
 /// CJK letters: kana, Chinese ideographs and Hangul.
@@ -140,7 +234,6 @@ bool languageAllowed(
   switch (language) {
     case LanguageFilter.ru:
       if (hasCjk) return false;
-      if (vocal == VocalFilter.instrumental) return true;
       return cyrillic > 0;
     case LanguageFilter.foreign:
       return cyrillic <= latin;
@@ -165,11 +258,17 @@ int matchScore({
   int likesCount = 0,
   Map<String, DateTime>? likedDates,
   DateTime? now,
+  int duplicateCount = 0,
 }) {
   var score = 0;
   final artist = normalizeText(track.artist);
   final title = normalizeText(track.title);
-  final haystack = '$title $artist';
+  // Genre, tags and description are weak hints, but they help when the title
+  // says nothing about the sound.
+  final haystack = track.searchableText;
+
+  // The same song re-uploaded by other people must not fill the wave.
+  score -= duplicateCount * 4;
 
   if (likedArtists.contains(artist)) {
     score += 4;
@@ -215,6 +314,8 @@ int matchScore({
     if (haystack.contains(word)) boostHits++;
   }
   score += boostHits.clamp(0, 3);
+  // A track that names no mood word at all is a weak fit.
+  if (boostHits == 0) score -= 2;
 
   for (final word in mood.avoid) {
     if (haystack.contains(word)) score -= 3;
@@ -231,14 +332,6 @@ int matchScore({
 
   // Vocal character filter.
   switch (vocal) {
-    case VocalFilter.instrumental:
-      if (haystack.contains('instrumental') ||
-          haystack.contains('lofi') ||
-          haystack.contains('beats')) {
-        score += 2;
-      } else if (haystack.contains('vocal') || haystack.contains('feat')) {
-        score -= 1;
-      }
     case VocalFilter.vocal:
       if (haystack.contains('vocal') || haystack.contains('feat')) {
         score += 2;
@@ -265,12 +358,13 @@ int matchScore({
   // Familiarity filter.
   switch (familiarity) {
     case Familiarity.favorites:
-      if (likedArtists.contains(artist)) score += 2;
+      if (likedArtists.contains(artist)) score += 4;
+      if (historyArtists.contains(artist)) score += 2;
     case Familiarity.discover:
       if (!historyArtists.contains(artist) && !likedArtists.contains(artist)) {
-        score += 2;
+        score += 3;
       } else {
-        score -= 1;
+        score -= 4;
       }
     case Familiarity.balance:
       break;
@@ -309,7 +403,11 @@ List<String> _keywordsForGenre(String genre) =>
     _genreKeywords[genre.toLowerCase()] ?? const <String>[];
 
 /// Vocal character filter for the My Space wave.
-enum VocalFilter { any, vocal, instrumental, remix }
+///
+/// There is no `instrumental` value: SoundCloud metadata cannot tell a real
+/// instrumental from a quiet vocal track, so the filter returned random music
+/// and was removed instead of pretending to work.
+enum VocalFilter { any, vocal, remix }
 
 /// Language filter for the My Space wave.
 enum LanguageFilter { any, ru, foreign }

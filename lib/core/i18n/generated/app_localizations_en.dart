@@ -291,9 +291,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get mySpaceVocal => 'With vocals';
 
   @override
-  String get mySpaceInstrumental => 'Instrumental';
-
-  @override
   String get mySpaceRemix => 'Remixes';
 
   @override

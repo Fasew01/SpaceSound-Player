@@ -12,6 +12,10 @@ final class SourceTrack {
     this.duration,
     this.isPreview = false,
     this.artworkUrl,
+    this.genre,
+    this.tags = const <String>[],
+    this.description,
+    this.playCount,
   });
 
   /// Source name, for example `soundcloud`.
@@ -38,13 +42,38 @@ final class SourceTrack {
   /// Square cover image URL, when the source provides one.
   final String? artworkUrl;
 
-  /// `true` for compilations, mixes and long uploads (spec 8.3, search).
+  /// Genre as the source reports it, when known.
+  final String? genre;
+
+  /// Tags reported by the source, lower case.
+  final List<String> tags;
+
+  /// Upload description. Used only for filter hints, never shown raw.
+  final String? description;
+
+  /// Play count as the source reports it, when known.
+  final int? playCount;
+
+  /// Everything that can describe the sound: title, artist, album, genre,
+  /// tags and description in one lower-case string.
+  String get searchableText => [
+    title,
+    artist,
+    album ?? '',
+    genre ?? '',
+    tags.join(' '),
+    description ?? '',
+  ].join(' ').toLowerCase();
+
+  /// `true` for compilations and DJ mixes (spec 8.3).
+  ///
+  /// A remix is not a compilation. The old `contains('mix')` check dropped
+  /// every remix, so word boundaries are used now.
   bool get isCompilation {
     final title = this.title.toLowerCase();
-    const markers = ['★', '•', 'mashup', 'megamix', 'mix', 'compilation'];
-    if (markers.any(title.contains)) return true;
-    final duration = this.duration;
-    return duration != null && duration > const Duration(minutes: 8);
+    if (title.contains('★') || title.contains('•')) return true;
+    return RegExp(r'\b(megamix|mashup|mixtape|compilation|dj mix)\b')
+        .hasMatch(title);
   }
 
   /// Reference stored in the queue and the database.

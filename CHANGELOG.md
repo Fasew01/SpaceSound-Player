@@ -3,6 +3,41 @@
 Все заметные изменения проекта. Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версии — [SemVer](https://semver.org/lang/ru/).
 
+## [1.5.2] - 2026-12-14
+
+### Added
+
+- SoundCloud metadata is now read in full: `genre`, `tag_list`, `description`
+  and `playback_count` go into `SourceTrack`. Genre and tags help the mood and
+  favorite-genre score, so a quiet tag can beat an empty title.
+- Hard wave gates in `passesWaveFilters`: duration 45 s–12 min (Focus up to
+  20 min), quiet moods reject hardstyle, hardcore, gabber, trap, phonk, dubstep
+  and metal by name, and remixes must name a remix, edit, sped up, slowed or
+  nightcore version.
+- A re-uploaded song is penalised by its normalized title and stops after two
+  copies. `isCompilation` no longer treats every remix as a DJ mix.
+- Favorites keeps only liked and recent artists. Discover drops them and uses
+  broad mood queries. Balance keeps the 75/25 artist-to-genre plan.
+
+### Changed
+
+- The «Инструментал» character filter is removed from the UI and localization.
+  SoundCloud metadata cannot tell an instrumental from a quiet vocal track, and
+  the live run returned hardstyle instead of instrumentals. The remaining
+  choices are «Любое», «С вокалом» and «Ремиксы».
+- Russian language queries are added even when the library has likes; otherwise
+  an English mood query returned a page with no Cyrillic and the hard gate left
+  the wave empty.
+
+### Fixed
+
+- Provider cycle `MySpaceController ↔ PlaybackController` on a like. The queue
+  watcher moved to `waveAutoRefillProvider`, so like and autoplay work again.
+- A failed wave refill after a like no longer escapes as an unhandled network
+  error; `refreshUpcoming` catches it.
+
+[1.5.2]: https://github.com/Fasew01/SpaceSound-Player/releases/tag/v1.5.2
+
 ## [1.5.1] - 2026-12-14
 
 ### Added

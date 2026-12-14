@@ -62,6 +62,8 @@ class _MySpaceScreenState extends ConsumerState<MySpaceScreen>
 
   @override
   Widget build(BuildContext context) {
+    // Activates the queue watcher that keeps 5 wave tracks ready.
+    ref.watch(waveAutoRefillProvider);
     final l10n = AppLocalizations.of(context);
     final settings = ref.watch(settingsProvider);
     final likes = ref.watch(likesProvider);
@@ -315,8 +317,6 @@ class _MySpaceScreenState extends ConsumerState<MySpaceScreen>
                               final label = switch (v) {
                                 VocalFilter.any => l10n.mySpaceAny,
                                 VocalFilter.vocal => l10n.mySpaceVocal,
-                                VocalFilter.instrumental =>
-                                  l10n.mySpaceInstrumental,
                                 VocalFilter.remix => l10n.mySpaceRemix,
                               };
                               return _NeonChip(

@@ -647,12 +647,6 @@ abstract class AppLocalizations {
   /// **'С вокалом'**
   String get mySpaceVocal;
 
-  /// No description provided for @mySpaceInstrumental.
-  ///
-  /// In ru, this message translates to:
-  /// **'Инструментал'**
-  String get mySpaceInstrumental;
-
   /// No description provided for @mySpaceRemix.
   ///
   /// In ru, this message translates to:
