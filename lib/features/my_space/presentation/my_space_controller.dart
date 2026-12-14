@@ -106,6 +106,7 @@ final class MySpaceController extends Notifier<MySpaceState> {
   Timer? _restartTimer;
   Completer<void>? _restartDone;
   int _generation = 0;
+  bool _pageInFlight = false;
 
   @override
   MySpaceState build() {
@@ -183,17 +184,20 @@ final class MySpaceController extends Notifier<MySpaceState> {
   }
 
   /// Waits for an in-flight page, up to a few seconds.
+  ///
+  /// The fresh `loading` flag is not a page in flight, so it must be ignored;
+  /// otherwise every filter tap would wait for its own timeout.
   Future<void> _waitForIdle() async {
     final deadline = DateTime.now().add(const Duration(seconds: 5));
-    while ((state.loading || state.loadingMore) &&
-        DateTime.now().isBefore(deadline)) {
+    while (_pageInFlight && DateTime.now().isBefore(deadline)) {
       await Future<void>.delayed(const Duration(milliseconds: 50));
     }
   }
 
   /// Loads the next page. Does nothing while a page is in flight.
   Future<void> loadMore() async {
-    if (state.loadingMore || state.exhausted) return;
+    if (_pageInFlight || state.exhausted) return;
+    _pageInFlight = true;
     final firstPage = state.loading;
     state = firstPage
         ? state.copyWith(loading: true, clearError: true)
@@ -224,6 +228,8 @@ final class MySpaceController extends Notifier<MySpaceState> {
         loadingMore: false,
         error: '$error',
       );
+    } finally {
+      _pageInFlight = false;
     }
   }
 
@@ -232,6 +238,8 @@ final class MySpaceController extends Notifier<MySpaceState> {
   bool get _isDone => _cursor >= _queries.length * _cycles;
 
   Future<int> _fetchPage(MusicSource source) async {
+    // A filter tap may reset the plan while a page is still loading.
+    if (_queries.isEmpty) return 0;
     final query = _queries[_cursor % _queries.length];
     final offset = (_cursor ~/ _queries.length) * _pageSize;
     final found = await source.searchTracks(
