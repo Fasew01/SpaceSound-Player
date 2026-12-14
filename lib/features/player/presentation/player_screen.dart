@@ -9,6 +9,7 @@ import 'package:spacesound/shared/widgets/cover_art.dart';
 import 'package:spacesound/shared/widgets/cover_backdrop.dart';
 import 'package:spacesound/features/player/playback_controller.dart';
 import 'package:spacesound/features/sources/models/source_track.dart';
+import 'package:spacesound/shared/motion/spring_motion.dart';
 import 'package:spacesound/shared/widgets/empty_state.dart';
 
 /// Full-screen player: cover, transport, progress, like and queue.
@@ -54,22 +55,26 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         actions: wide
             ? null
             : [
-                IconButton(
-                  tooltip: l10n.playerAddToQueue,
-                  icon: const Icon(Icons.playlist_add),
-                  onPressed: () => notifier.enqueue(track),
-                ),
-                IconButton(
-                  tooltip: l10n.queueTitle,
-                  icon: const Icon(Icons.queue_music),
-                  onPressed: () => context.push('/queue'),
-                ),
-                IconButton(
-                  tooltip: state.liked ? l10n.playerUnlike : l10n.playerLike,
-                  icon: Icon(
-                    state.liked ? Icons.favorite : Icons.favorite_border,
-                    color: state.liked ? colors.error : null,
+                SpringTap(
+                  scale: 0.86,
+                  child: IconButton(
+                    tooltip: l10n.playerAddToQueue,
+                    icon: const Icon(Icons.playlist_add),
+                    onPressed: () => notifier.enqueue(track),
                   ),
+                ),
+                SpringTap(
+                  scale: 0.86,
+                  child: IconButton(
+                    tooltip: l10n.queueTitle,
+                    icon: const Icon(Icons.queue_music),
+                    onPressed: () => context.push('/queue'),
+                  ),
+                ),
+                _LikeButton(
+                  liked: state.liked,
+                  tooltip: state.liked ? l10n.playerUnlike : l10n.playerLike,
+                  color: colors.error,
                   onPressed: notifier.toggleLike,
                 ),
               ],
@@ -77,9 +82,9 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       body: CoverBackdrop(
         url: track.artworkUrl,
         child: AnimatedSwitcher(
-          duration: const Duration(milliseconds: 350),
-          switchInCurve: Curves.easeOutCubic,
-          switchOutCurve: Curves.easeOutCubic,
+          duration: Motion.slow,
+          switchInCurve: Motion.spring,
+          switchOutCurve: Motion.settle,
           child: SafeArea(
             key: ValueKey(track.id),
             child: wide
@@ -139,7 +144,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                       CoverArt(url: track.artworkUrl, size: 320, radius: 24),
                       AnimatedOpacity(
                         opacity: _hovering ? 1.0 : 0.0,
-                        duration: const Duration(milliseconds: 200),
+                        duration: Motion.quick,
+                        curve: Motion.settle,
                         child: Container(
                           width: 320,
                           height: 320,
@@ -153,26 +159,34 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                               Row(
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
-                                  IconButton(
-                                    iconSize: 36,
-                                    icon: const Icon(Icons.skip_previous),
-                                    onPressed: notifier.previous,
-                                  ),
-                                  const SizedBox(width: 16),
-                                  IconButton.filled(
-                                    iconSize: 48,
-                                    icon: Icon(
-                                      state.playing
-                                          ? Icons.pause
-                                          : Icons.play_arrow,
+                                  SpringTap(
+                                    scale: 0.86,
+                                    child: IconButton(
+                                      iconSize: 36,
+                                      icon: const Icon(Icons.skip_previous),
+                                      onPressed: notifier.previous,
                                     ),
-                                    onPressed: notifier.togglePlay,
                                   ),
                                   const SizedBox(width: 16),
-                                  IconButton(
-                                    iconSize: 36,
-                                    icon: const Icon(Icons.skip_next),
-                                    onPressed: notifier.next,
+                                  SpringTap(
+                                    scale: 0.86,
+                                    child: IconButton.filled(
+                                      iconSize: 48,
+                                      icon: _PlayIcon(
+                                        playing: state.playing,
+                                        size: 48,
+                                      ),
+                                      onPressed: notifier.togglePlay,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 16),
+                                  SpringTap(
+                                    scale: 0.86,
+                                    child: IconButton(
+                                      iconSize: 36,
+                                      icon: const Icon(Icons.skip_next),
+                                      onPressed: notifier.next,
+                                    ),
                                   ),
                                 ],
                               ),
@@ -207,13 +221,12 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                                     ),
                                     onPressed: notifier.toggleShuffle,
                                   ),
-                                  IconButton(
-                                    icon: Icon(
-                                      state.liked
-                                          ? Icons.favorite
-                                          : Icons.favorite_border,
-                                      color: state.liked ? colors.error : null,
-                                    ),
+                                  _LikeButton(
+                                    liked: state.liked,
+                                    tooltip: state.liked
+                                        ? l10n.playerUnlike
+                                        : l10n.playerLike,
+                                    color: colors.error,
                                     onPressed: notifier.toggleLike,
                                   ),
                                   IconButton(
@@ -386,25 +399,34 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              IconButton(
-                tooltip: l10n.playerPrevious,
-                iconSize: 36,
-                icon: const Icon(Icons.skip_previous),
-                onPressed: notifier.previous,
+              SpringTap(
+                scale: 0.86,
+                child: IconButton(
+                  tooltip: l10n.playerPrevious,
+                  iconSize: 36,
+                  icon: const Icon(Icons.skip_previous),
+                  onPressed: notifier.previous,
+                ),
               ),
               const SizedBox(width: 16),
-              IconButton.filled(
-                tooltip: state.playing ? l10n.playerPause : l10n.playerPlay,
-                iconSize: 44,
-                icon: Icon(state.playing ? Icons.pause : Icons.play_arrow),
-                onPressed: notifier.togglePlay,
+              SpringTap(
+                scale: 0.86,
+                child: IconButton.filled(
+                  tooltip: state.playing ? l10n.playerPause : l10n.playerPlay,
+                  iconSize: 44,
+                  icon: _PlayIcon(playing: state.playing, size: 44),
+                  onPressed: notifier.togglePlay,
+                ),
               ),
               const SizedBox(width: 16),
-              IconButton(
-                tooltip: l10n.playerNext,
-                iconSize: 36,
-                icon: const Icon(Icons.skip_next),
-                onPressed: notifier.next,
+              SpringTap(
+                scale: 0.86,
+                child: IconButton(
+                  tooltip: l10n.playerNext,
+                  iconSize: 36,
+                  icon: const Icon(Icons.skip_next),
+                  onPressed: notifier.next,
+                ),
               ),
             ],
           ),
@@ -477,5 +499,67 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     return value.inHours > 0
         ? '${value.inHours}:$minutes:$seconds'
         : '$minutes:$seconds';
+  }
+}
+
+/// Play/pause glyph with a spring swap when the state changes.
+class _PlayIcon extends StatelessWidget {
+  const _PlayIcon({required this.playing, this.size});
+
+  final bool playing;
+  final double? size;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedSwitcher(
+      duration: Motion.quick,
+      switchInCurve: Motion.spring,
+      switchOutCurve: Motion.settle,
+      transitionBuilder: (child, animation) =>
+          ScaleTransition(scale: animation, child: child),
+      child: Icon(
+        playing ? Icons.pause : Icons.play_arrow,
+        key: ValueKey(playing),
+        size: size,
+      ),
+    );
+  }
+}
+
+/// Heart button: spring press plus a small pop on state change.
+class _LikeButton extends StatelessWidget {
+  const _LikeButton({
+    required this.liked,
+    required this.tooltip,
+    required this.color,
+    required this.onPressed,
+  });
+
+  final bool liked;
+  final String tooltip;
+  final Color color;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return SpringTap(
+      scale: 0.86,
+      child: IconButton(
+        tooltip: tooltip,
+        icon: AnimatedSwitcher(
+          duration: Motion.quick,
+          switchInCurve: Motion.spring,
+          switchOutCurve: Motion.settle,
+          transitionBuilder: (child, animation) =>
+              ScaleTransition(scale: animation, child: child),
+          child: Icon(
+            liked ? Icons.favorite : Icons.favorite_border,
+            key: ValueKey(liked),
+            color: liked ? color : null,
+          ),
+        ),
+        onPressed: onPressed,
+      ),
+    );
   }
 }

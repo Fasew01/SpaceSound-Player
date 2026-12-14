@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:dio/dio.dart';
 import 'package:spacesound/core/audio/audio_engine.dart';
 import 'package:spacesound/core/audio/hls_proxy.dart';
@@ -29,18 +31,35 @@ final class SoundCloudSource implements MusicSource {
     cancelToken: cancelToken,
   );
 
-  /// Resolves a playable address. HLS goes through the local bridge, so the
-  /// player never talks to SoundCloud and the route stays the same.
+  /// Resolves a playable address.
+  ///
+  /// Windows (libmpv) cannot open SoundCloud HLS playlists directly, so the
+  /// plain progressive MP3 stream comes first. When only HLS exists, the
+  /// playlist goes through the local bridge and the player talks to loopback.
   @override
-  Future<Uri> resolveStream(TrackRef ref) async {
+  Future<Uri> resolveStream(TrackRef ref) => resolveStreamUrl(ref);
+
+  /// Windows-aware stream resolution. Tries twice with a fresh `client_id`.
+  Future<Uri> resolveStreamUrl(TrackRef ref) async {
     Object? lastError;
     for (var attempt = 0; attempt < 2; attempt++) {
       try {
-        final playable = await client.resolvePlayable(ref);
-        if (playable.toString().isEmpty) {
+        final playable = await client.resolvePlayable(
+          ref,
+          preferProgressive: Platform.isWindows,
+        );
+        final value = playable.toString();
+        if (value.isEmpty) {
           throw StateError('SoundCloud returned an empty stream URL');
         }
-        if (playable.path.toLowerCase().endsWith('.m3u8')) {
+        if (_isHls(playable)) {
+          // Windows: libmpv cannot parse SoundCloud HLS playlists, so the
+          // bridge joins the segments into one local MP4 file.
+          if (Platform.isWindows) {
+            final local = await proxy.prepareProgressive(playable);
+            if (local != null) return local;
+            throw StateError('SoundCloud HLS track has no segments');
+          }
           return proxy.bridge(playable);
         }
         return playable;
@@ -52,5 +71,13 @@ final class SoundCloudSource implements MusicSource {
       }
     }
     throw lastError ?? StateError('SoundCloud stream unavailable');
+  }
+
+  /// `true` for a playlist address. The path is checked without the query,
+  /// because SoundCloud appends `client_id` and tokens to the URL.
+  static bool _isHls(Uri uri) {
+    final path = uri.path.toLowerCase();
+    if (path.endsWith('.m3u8')) return true;
+    return uri.toString().toLowerCase().contains('.m3u8');
   }
 }

@@ -76,19 +76,26 @@ final class SoundCloudTrack {
 
   /// Best stream for us: progressive first (Range is easier), then HLS.
   SoundCloudTranscoding? get playable {
-    final groups = <List<SoundCloudTranscoding>>[
-      transcodings.where((t) => t.isProgressive && !t.isEncrypted).toList(),
-      transcodings
-          .where(
-            (t) => t.isHls && (t.preset == 'aac_160k' || t.preset == 'aac_96k'),
-          )
-          .toList(),
-      transcodings.where((t) => t.isHls).toList(),
-    ];
-    for (final group in groups) {
-      if (group.isNotEmpty) return group.first;
-    }
-    return null;
+    final candidates = streams();
+    return candidates.isEmpty ? null : candidates.first;
+  }
+
+  /// Usable streams, best first: plain MP3, then plain HLS by quality.
+  ///
+  /// Windows prefers the plain MP3 file: libmpv plays it without an HLS
+  /// demuxer. When only HLS exists, the source layer bridges it through the
+  /// local proxy.
+  List<SoundCloudTranscoding> streams() {
+    final progressive = transcodings
+        .where((t) => t.isProgressive && !t.isEncrypted)
+        .toList();
+    final hls = transcodings
+        .where(
+          (t) => t.isHls && (t.preset == 'aac_160k' || t.preset == 'aac_96k'),
+        )
+        .toList();
+    final otherHls = transcodings.where((t) => t.isHls).toList();
+    return [...progressive, ...hls, ...otherHls];
   }
 
   /// Reads a track object. Returns `null` when required fields are missing.

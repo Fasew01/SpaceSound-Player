@@ -156,14 +156,14 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
     final track = state.current;
     if (track == null) return;
     final engine = _engine ?? await _ensureEngine();
-    if (state.playing) {
-      await engine.pause();
-      state = state.copyWith(playing: false);
-      _syncPlaybackState(playing: false);
-    } else {
+    // Flip the flag first: the button and the UI never lag behind the engine.
+    final resume = !state.playing;
+    state = state.copyWith(playing: resume);
+    _syncPlaybackState(playing: resume);
+    if (resume) {
       await engine.play();
-      state = state.copyWith(playing: true);
-      _syncPlaybackState(playing: true);
+    } else {
+      await engine.pause();
     }
   }
 
@@ -231,12 +231,35 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
     await _loadCurrent();
   }
 
+  /// Clears the My Space wave and stops the sound.
+  ///
+  /// Used when the user changes a filter: the old queue must not keep playing
+  /// while the new selection loads.
+  Future<void> clearWaveQueue() async {
+    if (!state.wave) return;
+    try {
+      await _engine?.stop();
+    } catch (_) {
+      // The engine may not be ready yet.
+    }
+    state = state.copyWith(
+      queue: const <SourceTrack>[],
+      index: 0,
+      playing: false,
+      position: Duration.zero,
+      processing: ProcessingState.idle,
+      wave: true,
+      clearError: true,
+    );
+  }
+
   /// Stops playback.
   Future<void> pause() async {
-    final engine = _engine;
-    if (engine != null) await engine.pause();
+    // Flip the flag first: the button and the UI never lag behind the engine.
     state = state.copyWith(playing: false);
     _syncPlaybackState(playing: false);
+    final engine = _engine;
+    if (engine != null) await engine.pause();
   }
 
   /// Seeks to [position].

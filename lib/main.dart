@@ -19,52 +19,177 @@ import 'package:spacesound/core/providers/audio_providers.dart';
 import 'package:spacesound/core/providers/db_providers.dart';
 import 'package:spacesound/core/providers/network_providers.dart';
 import 'package:spacesound/core/providers/settings_providers.dart';
-import 'package:spacesound/features/player/playback_controller.dart';
 import 'package:spacesound/core/storage/settings_repository.dart';
+import 'package:spacesound/core/theme/app_theme.dart';
 import 'package:spacesound/core/utils/app_logger.dart';
+import 'package:spacesound/features/player/playback_controller.dart';
 import 'package:system_tray/system_tray.dart';
 import 'package:window_manager/src/legacy/window_manager.dart';
 import 'package:window_manager/src/legacy/window_listener.dart';
 
-Future<void> main() async {
+void main() {
+  // Nothing heavy runs before runApp: the window paints on the first frame.
   WidgetsFlutterBinding.ensureInitialized();
   if (Platform.isWindows) {
     // Native libmpv backend; `just_audio_windows` never runs on Windows.
     MediaKit.ensureInitialized();
   }
+  runApp(const SpaceSoundBootstrap());
+}
 
-  final appLogger = await AppLogger.create();
-  _installErrorHandlers(appLogger);
+/// Paints immediately, then opens storage and starts the services.
+class SpaceSoundBootstrap extends StatefulWidget {
+  /// Creates the bootstrap wrapper.
+  const SpaceSoundBootstrap({super.key});
 
-  // Local, fast storage: open before runApp so providers never see a missing DB.
-  final database = AppDatabase.openFile(await defaultDatabaseFile());
-  final settings = await SettingsRepository.create();
-  unawaited(CoverCache.cleanup(settings.load().coverCacheLimitMb));
+  @override
+  State<SpaceSoundBootstrap> createState() => _SpaceSoundBootstrapState();
+}
 
-  final container = ProviderContainer(
-    overrides: [
-      loggerProvider.overrideWithValue(appLogger),
-      databaseProvider.overrideWithValue(database),
-      settingsRepositoryProvider.overrideWithValue(settings),
-      // Stream URLs come from the SoundCloud source; step 6.
-      streamResolverProvider.overrideWith(
-        (ref) => (track) async {
-          final source = await ref.read(soundCloudSourceProvider.future);
-          return source.resolveStream(track);
-        },
+class _SpaceSoundBootstrapState extends State<SpaceSoundBootstrap> {
+  ProviderContainer? _container;
+  Object? _failure;
+
+  @override
+  void initState() {
+    super.initState();
+    // One frame is already scheduled; storage opens after it.
+    unawaited(_boot());
+  }
+
+  @override
+  void dispose() {
+    _container?.dispose();
+    super.dispose();
+  }
+
+  Future<void> _boot() async {
+    try {
+      final appLogger = await AppLogger.create();
+      _installErrorHandlers(appLogger);
+
+      final database = AppDatabase.openFile(await defaultDatabaseFile());
+      final settings = await SettingsRepository.create();
+
+      final container = ProviderContainer(
+        overrides: [
+          loggerProvider.overrideWithValue(appLogger),
+          databaseProvider.overrideWithValue(database),
+          settingsRepositoryProvider.overrideWithValue(settings),
+          // Stream URLs come from the SoundCloud source; step 6.
+          streamResolverProvider.overrideWith(
+            (ref) => (track) async {
+              final source = await ref.read(soundCloudSourceProvider.future);
+              return source.resolveStream(track);
+            },
+          ),
+        ],
+      );
+      if (!mounted) {
+        container.dispose();
+        return;
+      }
+      setState(() => _container = container);
+
+      // Background work: never blocks the UI.
+      unawaited(_warmUp(container));
+      unawaited(_initBackgroundServices(container));
+    } catch (error, stackTrace) {
+      if (!mounted) return;
+      setState(() => _failure = error);
+      debugPrint('startup failed: $error\n$stackTrace');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final container = _container;
+    if (container != null) {
+      return UncontrolledProviderScope(
+        container: container,
+        child: const SpaceSoundApp(),
+      );
+    }
+    return _LaunchSplash(failure: _failure);
+  }
+}
+
+/// First frame: a flat colour, so the window opens without any wait.
+class _LaunchSplash extends StatelessWidget {
+  const _LaunchSplash({this.failure});
+
+  final Object? failure;
+
+  @override
+  Widget build(BuildContext context) {
+    return ColoredBox(
+      color: AppTheme.spaceBackground,
+      child: Directionality(
+        textDirection: TextDirection.ltr,
+        child: Center(
+          child: failure == null
+              ? const SizedBox.square(dimension: 22, child: _SplashDot())
+              : Text(
+                  'SpaceSound could not start.\n$failure',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Color(0xB3FFFFFF)),
+                ),
+        ),
       ),
-    ],
-  );
+    );
+  }
+}
 
-  // Show the UI immediately; heavy/background services init afterwards.
-  runApp(
-    UncontrolledProviderScope(
-      container: container,
-      child: const SpaceSoundApp(),
-    ),
-  );
+/// Tiny pulsing dot: no ticker, no images, no plugin calls.
+class _SplashDot extends StatefulWidget {
+  const _SplashDot();
 
-  unawaited(_initBackgroundServices(container));
+  @override
+  State<_SplashDot> createState() => _SplashDotState();
+}
+
+class _SplashDotState extends State<_SplashDot>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 900),
+  )..repeat(reverse: true);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FadeTransition(
+      opacity: Tween<double>(begin: 0.25, end: 1).animate(
+        CurvedAnimation(parent: _controller, curve: Curves.easeInOutSine),
+      ),
+      child: const DecoratedBox(
+        decoration: BoxDecoration(color: AppTheme.seed, shape: BoxShape.circle),
+        child: SizedBox.expand(),
+      ),
+    );
+  }
+}
+
+/// Warms the cache and the SoundCloud session without blocking the UI.
+Future<void> _warmUp(ProviderContainer container) async {
+  try {
+    final settings = container.read(settingsProvider);
+    await CoverCache.cleanup(settings.coverCacheLimitMb);
+  } catch (_) {
+    // Cache cleanup is best effort.
+  }
+  try {
+    // Starts the HLS bridge and fetches/caches the web `client_id`.
+    unawaited(container.read(soundCloudSourceProvider.future));
+    await container.read(soundCloudClientProvider).clientId();
+  } catch (_) {
+    // Offline start is fine; the first request retries.
+  }
 }
 
 Future<void> _initBackgroundServices(ProviderContainer container) async {

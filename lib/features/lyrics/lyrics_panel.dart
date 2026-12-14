@@ -5,6 +5,7 @@ import 'package:spacesound/core/i18n/generated/app_localizations.dart';
 import 'package:spacesound/features/lyrics/lrc_parser.dart';
 import 'package:spacesound/features/lyrics/lyrics_providers.dart';
 import 'package:spacesound/features/player/playback_controller.dart';
+import 'package:spacesound/shared/motion/spring_motion.dart';
 import 'package:spacesound/shared/widgets/cover_art.dart';
 import 'package:spacesound/shared/widgets/cover_backdrop.dart';
 import 'package:spacesound/features/sources/models/source_track.dart';
@@ -331,9 +332,9 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
         child: CoverBackdrop(
           url: track.artworkUrl,
           child: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 350),
-            switchInCurve: Curves.easeOutCubic,
-            switchOutCurve: Curves.easeOutCubic,
+            duration: Motion.slow,
+            switchInCurve: Motion.spring,
+            switchOutCurve: Motion.settle,
             child: content,
           ),
         ),
@@ -364,6 +365,9 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
     }
     return ListView.builder(
       controller: _controller,
+      physics: const BouncingScrollPhysics(
+        parent: AlwaysScrollableScrollPhysics(),
+      ),
       itemCount: lines.length,
       itemBuilder: (context, i) {
         final active = i == index;
@@ -378,25 +382,36 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 4),
             child: Align(
-              alignment: Alignment.centerLeft,
+              alignment: widget.fullscreen
+                  ? Alignment.center
+                  : Alignment.centerLeft,
               child: AnimatedOpacity(
-                duration: const Duration(milliseconds: 250),
+                duration: Motion.base,
+                curve: Motion.settle,
                 opacity: opacity,
-                child: AnimatedDefaultTextStyle(
-                  duration: const Duration(milliseconds: 250),
-                  curve: Curves.easeOutCubic,
-                  style: (theme.textTheme.titleMedium ?? const TextStyle())
-                      .copyWith(
-                        fontSize: fontSize,
-                        color: active
-                            ? const Color(0xFFFFFFFF)
-                            : theme.colorScheme.onSurfaceVariant,
-                        fontWeight: active ? FontWeight.w700 : FontWeight.w400,
-                      ),
-                  child: Text(
-                    lines[i].text.isEmpty ? '♪' : lines[i].text,
-                    maxLines: 3,
-                    overflow: TextOverflow.ellipsis,
+                child: AnimatedScale(
+                  scale: active ? 1.0 : 0.97,
+                  duration: Motion.base,
+                  curve: Motion.spring,
+                  child: AnimatedDefaultTextStyle(
+                    duration: Motion.base,
+                    curve: Motion.settle,
+                    style: (theme.textTheme.titleMedium ?? const TextStyle())
+                        .copyWith(
+                          fontSize: fontSize,
+                          color: active
+                              ? const Color(0xFFFFFFFF)
+                              : theme.colorScheme.onSurfaceVariant,
+                          fontWeight: active
+                              ? FontWeight.w700
+                              : FontWeight.w400,
+                        ),
+                    child: Text(
+                      lines[i].text.isEmpty ? '♪' : lines[i].text,
+                      textAlign: widget.fullscreen
+                          ? TextAlign.center
+                          : TextAlign.start,
+                    ),
                   ),
                 ),
               ),
@@ -414,8 +429,8 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
       if (context == null) return;
       Scrollable.ensureVisible(
         context,
-        duration: const Duration(milliseconds: 650),
-        curve: Curves.easeInOutCubic,
+        duration: Motion.slow,
+        curve: Motion.smooth,
         alignment: 0.3,
       );
     });

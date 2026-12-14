@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:spacesound/core/i18n/generated/app_localizations.dart';
 import 'package:spacesound/features/player/playback_controller.dart';
+import 'package:spacesound/shared/motion/spring_motion.dart';
 import 'package:spacesound/shared/widgets/cover_art.dart';
 import 'package:spacesound/shared/widgets/empty_state.dart';
 
@@ -33,34 +34,43 @@ class QueueScreen extends ConsumerWidget {
               itemBuilder: (context, index) {
                 final track = state.queue[index];
                 final isCurrent = index == state.index;
-                return ListTile(
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 16),
-                  leading: CoverArt(url: track.artworkUrl, size: 44, radius: 8),
-                  title: Text(
-                    track.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: isCurrent
-                        ? TextStyle(
-                            color: Theme.of(context).colorScheme.primary,
-                            fontWeight: FontWeight.w600,
-                          )
-                        : null,
+                return SpringTap(
+                  child: ListTile(
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+                    leading: CoverArt(
+                      url: track.artworkUrl,
+                      size: 44,
+                      radius: 8,
+                    ),
+                    title: Text(
+                      track.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: isCurrent
+                          ? TextStyle(
+                              color: Theme.of(context).colorScheme.primary,
+                              fontWeight: FontWeight.w600,
+                            )
+                          : null,
+                    ),
+                    subtitle: Text(
+                      track.artist,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    trailing: SpringTap(
+                      scale: 0.88,
+                      child: IconButton(
+                        tooltip: l10n.queueRemove,
+                        icon: const Icon(Icons.close),
+                        onPressed: () => notifier.removeFromQueue(index),
+                      ),
+                    ),
+                    onTap: () {
+                      notifier.playAt(index);
+                      context.push('/player');
+                    },
                   ),
-                  subtitle: Text(
-                    track.artist,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  trailing: IconButton(
-                    tooltip: l10n.queueRemove,
-                    icon: const Icon(Icons.close),
-                    onPressed: () => notifier.removeFromQueue(index),
-                  ),
-                  onTap: () {
-                    notifier.playAt(index);
-                    context.push('/player');
-                  },
                 );
               },
             ),

@@ -102,26 +102,16 @@ final class MySpaceController extends Notifier<MySpaceState> {
   @override
   MySpaceState build() => const MySpaceState();
 
-  /// Switches the mood and starts a new selection.
+  /// Switches the mood and immediately starts the new wave.
   Future<void> setMood(Mood mood) async {
     if (mood == state.mood) return;
-    state = MySpaceState(
-      mood: mood,
-      vocal: state.vocal,
-      language: state.language,
-      familiarity: state.familiarity,
-      loading: true,
-    );
-    _reset();
-    await loadMore();
-    if (state.tracks.isNotEmpty) {
-      await ref
-          .read(playbackProvider.notifier)
-          .playAll(state.tracks, index: 0, wave: true);
-    }
+    await setFilters(mood: mood);
   }
 
-  /// Updates one filter group and restarts the selection.
+  /// Updates filters, clears the old wave and auto-plays the new one.
+  ///
+  /// Every chip and the reset button call this. There is no separate play
+  /// button: the first fitting track starts as soon as it arrives.
   Future<void> setFilters({
     Mood? mood,
     VocalFilter? vocal,
@@ -136,12 +126,13 @@ final class MySpaceController extends Notifier<MySpaceState> {
       loading: true,
     );
     _reset();
+    // Drop the previous wave now, so the old queue never keeps playing.
+    await ref.read(playbackProvider.notifier).clearWaveQueue();
     await loadMore();
-    if (state.tracks.isNotEmpty) {
-      await ref
-          .read(playbackProvider.notifier)
-          .playAll(state.tracks, index: 0, wave: true);
-    }
+    if (state.tracks.isEmpty) return;
+    await ref
+        .read(playbackProvider.notifier)
+        .playAll(state.tracks, index: 0, wave: true);
   }
 
   /// Loads the next page. Does nothing while a page is in flight.

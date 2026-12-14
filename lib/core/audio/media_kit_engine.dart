@@ -4,6 +4,7 @@ import 'package:media_kit/media_kit.dart';
 import 'package:spacesound/core/audio/audio_engine.dart';
 import 'package:spacesound/core/audio/just_audio_engine.dart'
     show StreamUriResolver;
+import 'package:spacesound/core/config/network_limits.dart';
 
 /// [AudioEngine] on top of `media_kit` (libmpv).
 ///
@@ -27,6 +28,13 @@ final class MediaKitAudioEngine implements AudioEngine {
   ProcessingState _lastState = ProcessingState.idle;
 
   static const Duration _timeout = Duration(seconds: 8);
+
+  /// libmpv sends its own User-Agent; SoundCloud needs a browser one.
+  static const Map<String, String> _httpHeaders = {
+    'User-Agent': NetworkLimits.browserUserAgent,
+    'Referer': 'https://soundcloud.com/',
+    'Accept': '*/*',
+  };
 
   final StreamController<ProcessingState> _stateController =
       StreamController<ProcessingState>.broadcast();
@@ -98,7 +106,9 @@ final class MediaKitAudioEngine implements AudioEngine {
     final player = _player;
     if (player == null) throw const LoadCancelledException();
     try {
-      await player.open(Media(uri.toString()), play: false).timeout(_timeout);
+      await player
+          .open(Media(uri.toString(), httpHeaders: _httpHeaders), play: false)
+          .timeout(_timeout);
       if (op != _operationId) throw const LoadCancelledException();
       if (startAt != null && startAt > Duration.zero) {
         await player.seek(startAt).timeout(_timeout);

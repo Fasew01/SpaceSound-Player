@@ -5,6 +5,7 @@ import 'package:spacesound/core/i18n/generated/app_localizations.dart';
 import 'package:spacesound/core/providers/db_providers.dart';
 import 'package:spacesound/features/player/playback_controller.dart';
 import 'package:spacesound/features/sources/models/source_track.dart';
+import 'package:spacesound/shared/motion/spring_motion.dart';
 import 'package:spacesound/shared/widgets/empty_state.dart';
 import 'package:spacesound/shared/widgets/screen_body.dart';
 
@@ -98,21 +99,23 @@ class _TrackTile extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    return ListTile(
-      contentPadding: EdgeInsets.zero,
-      leading: const Icon(Icons.music_note),
-      title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
-      subtitle: Text(artist, maxLines: 1, overflow: TextOverflow.ellipsis),
-      onTap: () {
-        final track = SourceTrack(
-          source: source,
-          id: sourceId,
-          title: title,
-          artist: artist,
-        );
-        ref.read(playbackProvider.notifier).playAll([track]);
-        context.push('/player');
-      },
+    return SpringTap(
+      child: ListTile(
+        contentPadding: EdgeInsets.zero,
+        leading: const Icon(Icons.music_note),
+        title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
+        subtitle: Text(artist, maxLines: 1, overflow: TextOverflow.ellipsis),
+        onTap: () {
+          final track = SourceTrack(
+            source: source,
+            id: sourceId,
+            title: title,
+            artist: artist,
+          );
+          ref.read(playbackProvider.notifier).playAll([track]);
+          context.push('/player');
+        },
+      ),
     );
   }
 }

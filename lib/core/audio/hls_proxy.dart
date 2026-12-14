@@ -4,26 +4,47 @@ import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:spacesound/core/audio/hls_playlist.dart';
+import 'package:spacesound/core/config/network_limits.dart';
 
 /// Local bridge for HLS streams (spec 4.5).
 ///
-/// The player only talks to `127.0.0.1`. The bridge fetches the playlist and
-/// the segments through [dio], so proxy and headers live in Dart.
+/// Two ways to play a SoundCloud HLS track:
+///
+/// * [bridge] rewrites the playlist, so the player streams segments itself.
+///   Android and iOS (`just_audio`) use this.
+/// * [prepareProgressive] downloads the init segment and all media segments,
+///   joins them into one fragmented MP4 file and returns a local address.
+///   Windows uses this: libmpv sends every `.m3u8` URL to its plain m3u
+///   parser, so HLS tags are ignored and playback never starts.
 final class HlsProxy {
-  HlsProxy._(this._server, this._dio, this._log);
+  HlsProxy._(this._server, this._dio, this._log, this._cacheDirectory);
 
   final HttpServer _server;
   final Dio _dio;
   final void Function(String message)? _log;
+  final Directory _cacheDirectory;
 
-  /// Binds a loopback server on a free port.
+  /// Downloads in flight, so one track is fetched once.
+  final Map<String, Future<Uri?>> _downloads = <String, Future<Uri?>>{};
+
+  /// Binds a loopback server on a free port and prepares the stream cache.
   static Future<HlsProxy> start({
     required Dio dio,
     void Function(String message)? log,
+    Directory? cacheDirectory,
   }) async {
+    final cache =
+        cacheDirectory ??
+        Directory('${Directory.systemTemp.path}/spacesound_streams');
+    try {
+      await cache.create(recursive: true);
+    } catch (_) {
+      // A missing cache only costs a fresh download.
+    }
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-    final proxy = HlsProxy._(server, dio, log);
+    final proxy = HlsProxy._(server, dio, log, cache);
     server.listen(proxy._handle);
+    unawaited(proxy._trimCache());
     log?.call('hls bridge on 127.0.0.1:${server.port}');
     return proxy;
   }
@@ -36,8 +57,29 @@ final class HlsProxy {
       .resolve('master.m3u8')
       .replace(queryParameters: {'u': _encode(playlist)});
 
+  /// Local MP4 address for [playlist], downloaded and joined on first use.
+  ///
+  /// The result plays in libmpv as a normal file: seeking, duration and pause
+  /// all work. `null` means the track has no usable segments.
+  Future<Uri?> prepareProgressive(Uri playlist) async {
+    final key = _cacheKey(playlist);
+    final cached = File('${_cacheDirectory.path}/$key.mp4');
+    if (await _isReady(cached)) return cached.uri;
+    final running = _downloads[key];
+    if (running != null) return running;
+    final task = _download(key, playlist, cached);
+    _downloads[key] = task;
+    try {
+      return await task;
+    } finally {
+      unawaited(_downloads.remove(key));
+    }
+  }
+
   /// Stops serving.
-  Future<void> close() => _server.close(force: true);
+  Future<void> close() async {
+    await _server.close(force: true);
+  }
 
   static String _encode(Uri uri) => base64Url.encode(utf8.encode('$uri'));
 
@@ -69,14 +111,18 @@ final class HlsProxy {
     }
   }
 
+  /// Headers that SoundCloud expects on playlist and segment requests.
+  static const Map<String, String> _upstreamHeaders = {
+    'User-Agent': NetworkLimits.browserUserAgent,
+    'Referer': 'https://soundcloud.com/',
+    'Accept': '*/*',
+  };
+
   Future<void> _servePlaylist(HttpRequest request, Uri remote) async {
-    final body = await _dio.get<String>(
-      remote.toString(),
-      options: Options(responseType: ResponseType.plain),
-    );
+    final body = await _fetchPlaylist(remote);
     final rewritten = rewritePlaylist(
-      playlist: body.data ?? '',
-      base: remote,
+      playlist: body.text,
+      base: body.base,
       map: (segment) => baseUri
           .resolve('segment')
           .replace(queryParameters: {'u': _encode(segment)})
@@ -102,10 +148,7 @@ final class HlsProxy {
       options: Options(
         responseType: ResponseType.stream,
         validateStatus: (status) => status != null,
-        headers: {
-          HttpHeaders.rangeHeader: ?range,
-          'User-Agent': 'SpaceSound/0.0.1',
-        },
+        headers: {..._upstreamHeaders, HttpHeaders.rangeHeader: ?range},
       ),
     );
     request.response.statusCode = response.statusCode ?? 200;
@@ -120,5 +163,157 @@ final class HlsProxy {
     }
     await request.response.addStream(response.data!.stream);
     await request.response.close();
+  }
+
+  Future<({String text, Uri base})> _fetchPlaylist(Uri remote) async {
+    final body = await _dio.get<String>(
+      remote.toString(),
+      options: Options(
+        responseType: ResponseType.plain,
+        headers: {
+          ..._upstreamHeaders,
+          'Accept': 'application/vnd.apple.mpegurl,application/x-mpegURL,*/*',
+        },
+      ),
+    );
+    return (text: body.data ?? '', base: _finalUri(body, remote));
+  }
+
+  /// Downloads the whole track and joins it into one MP4 file.
+  Future<Uri?> _download(String key, Uri playlist, File target) async {
+    final body = await _fetchPlaylist(playlist);
+    if (body.text.trim().isEmpty) {
+      throw StateError('SoundCloud returned an empty HLS playlist');
+    }
+    if (playlistIsEncrypted(body.text)) {
+      // Encrypted HLS needs AES keys; the queue skips such tracks.
+      throw StateError('Encrypted HLS stream is not supported');
+    }
+    final segments = playlistSegments(body.text, base: body.base);
+    if (segments.isEmpty) return null;
+    final init = playlistInitSegment(body.text, base: body.base);
+    final part = File('${target.path}.part');
+    final stopwatch = Stopwatch()..start();
+    final sink = part.openWrite();
+    try {
+      if (init != null) {
+        sink.add(await _fetchBytes(init));
+      }
+      var written = 0;
+      var submitted = 0;
+      final pending = <int, Future<List<int>>>{};
+      const window = 6;
+      while (written < segments.length) {
+        while (submitted < segments.length && pending.length < window) {
+          pending[submitted] = _fetchBytes(segments[submitted]);
+          submitted++;
+        }
+        sink.add(await pending.remove(written)!);
+        written++;
+      }
+      await sink.flush();
+      await sink.close();
+      if (await target.exists()) await target.delete();
+      await part.rename(target.path);
+      _log?.call(
+        'hls bridge: merged ${segments.length} segments '
+        '(${await target.length()} bytes) in ${stopwatch.elapsedMilliseconds} ms',
+      );
+      await _trimCache(keep: target);
+      return target.uri;
+    } catch (error) {
+      try {
+        await sink.close();
+      } catch (_) {
+        // The sink may already be closed.
+      }
+      try {
+        if (await part.exists()) await part.delete();
+      } catch (_) {
+        // A locked file is removed on the next start.
+      }
+      _log?.call('hls bridge: merge failed for $key: $error');
+      rethrow;
+    }
+  }
+
+  /// Fetches one segment, with one retry for a flaky connection.
+  Future<List<int>> _fetchBytes(Uri uri) async {
+    Object? lastError;
+    for (var attempt = 0; attempt < 2; attempt++) {
+      try {
+        final response = await _dio.get<List<int>>(
+          uri.toString(),
+          options: Options(
+            responseType: ResponseType.bytes,
+            headers: _upstreamHeaders,
+          ),
+        );
+        final bytes = response.data;
+        if (response.statusCode == 200 && bytes != null && bytes.isNotEmpty) {
+          return bytes;
+        }
+        lastError = StateError('segment HTTP ${response.statusCode}');
+      } catch (error) {
+        lastError = error;
+      }
+    }
+    throw lastError ?? StateError('segment unavailable');
+  }
+
+  static Future<bool> _isReady(File file) async {
+    try {
+      return await file.exists() && await file.length() > 0;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Stable file name for a playlist: host, path and preset, no tokens.
+  static String _cacheKey(Uri playlist) {
+    var hash = 0xcbf29ce484222325;
+    for (final unit in utf8.encode('${playlist.host}${playlist.path}')) {
+      hash ^= unit;
+      hash = (hash * 0x100000001b3) & 0xFFFFFFFFFFFFFFFF;
+    }
+    return hash.toRadixString(16).padLeft(16, '0');
+  }
+
+  /// Keeps the newest 16 tracks and removes stale partial files.
+  Future<void> _trimCache({File? keep}) async {
+    try {
+      final files = <File>[];
+      await for (final entity in _cacheDirectory.list()) {
+        if (entity is! File) continue;
+        final name = entity.path;
+        if (name.endsWith('.part') && entity != keep) {
+          final age = DateTime.now().difference(await entity.lastModified());
+          if (age > const Duration(hours: 1)) {
+            await entity.delete();
+          }
+          continue;
+        }
+        if (name.endsWith('.mp4')) files.add(entity);
+      }
+      if (files.length <= 16) return;
+      files.sort(
+        (a, b) => a.lastModifiedSync().compareTo(b.lastModifiedSync()),
+      );
+      for (final file in files.take(files.length - 16)) {
+        if (file.path == keep?.path) continue;
+        await file.delete();
+      }
+    } catch (error) {
+      _log?.call('hls bridge: cache trim: $error');
+    }
+  }
+
+  /// Address after redirects, so relative segment links resolve correctly.
+  static Uri _finalUri(Response<dynamic> response, Uri fallback) {
+    var uri = fallback;
+    for (final redirect in response.redirects) {
+      uri = uri.resolveUri(redirect.location);
+    }
+    return uri;
   }
 }

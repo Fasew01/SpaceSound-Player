@@ -98,18 +98,40 @@ final class SoundCloudClient {
   }
 
   /// Resolves a playable URL: progressive file or plain HLS playlist.
-  Future<Uri> resolvePlayable(TrackRef ref) async {
+  ///
+  /// With [preferProgressive] the plain MP3 file is tried first. Each
+  /// transcoding is resolved in turn, so one broken preset cannot block the
+  /// track.
+  Future<Uri> resolvePlayable(
+    TrackRef ref, {
+    bool preferProgressive = false,
+  }) async {
     final track = await fetchTrack(ref.sourceId);
-    final transcoding = track.playable;
-    if (transcoding == null) {
+    var candidates = track.streams();
+    if (preferProgressive) {
+      // Windows: plain MP3 first, HLS only as the fallback.
+      candidates = [
+        ...candidates.where((t) => t.isProgressive),
+        ...candidates.where((t) => t.isHls),
+      ];
+    }
+    if (candidates.isEmpty) {
       throw StateError('No playable stream for ${ref.sourceId}');
     }
-    final json = await _apiGet(transcoding.url, absolute: true);
-    final url = json['url'];
-    if (url is! String) {
-      throw StateError('SoundCloud returned no stream URL');
+    Object? lastError;
+    for (final transcoding in candidates) {
+      try {
+        final json = await _apiGet(transcoding.url, absolute: true);
+        final url = json['url'];
+        if (url is! String || url.isEmpty) {
+          throw StateError('SoundCloud returned no stream URL');
+        }
+        return Uri.parse(url);
+      } catch (error) {
+        lastError = error;
+      }
     }
-    return Uri.parse(url);
+    throw lastError ?? StateError('SoundCloud stream unavailable');
   }
 
   /// Cheap availability check for the diagnostics screen.

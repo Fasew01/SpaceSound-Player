@@ -9,6 +9,7 @@ import 'package:spacesound/core/providers/settings_providers.dart';
 import 'package:spacesound/features/my_space/presentation/my_space_controller.dart';
 import 'package:spacesound/features/onboarding/presentation/onboarding_screen.dart';
 import 'package:spacesound/features/player/playback_controller.dart';
+import 'package:spacesound/shared/motion/spring_motion.dart';
 import 'package:spacesound/shared/widgets/cover_art.dart';
 import 'package:spacesound/shared/widgets/screen_body.dart';
 
@@ -22,16 +23,26 @@ class MySpaceScreen extends ConsumerStatefulWidget {
 }
 
 class _MySpaceScreenState extends ConsumerState<MySpaceScreen>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   late final AnimationController _rotation;
+  late final AnimationController _breath;
+  late final Listenable _cosmos;
+  late final List<_Star> _stars = _createStars();
 
   @override
   void initState() {
     super.initState();
+    // Slow orbit: no visible jump when the loop restarts.
     _rotation = AnimationController(
       vsync: this,
-      duration: const Duration(seconds: 3),
+      duration: const Duration(seconds: 8),
     );
+    // Soft breathing of the event horizon, 2 s in and 2 s out.
+    _breath = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 2000),
+    );
+    _cosmos = Listenable.merge([_rotation, _breath]);
     Future.microtask(_loadFirstPage);
   }
 
@@ -45,6 +56,7 @@ class _MySpaceScreenState extends ConsumerState<MySpaceScreen>
   @override
   void dispose() {
     _rotation.dispose();
+    _breath.dispose();
     super.dispose();
   }
 
@@ -64,11 +76,12 @@ class _MySpaceScreenState extends ConsumerState<MySpaceScreen>
     final current = ref.watch(playbackProvider.select((s) => s.current));
 
     if (playing) {
-      _rotation.duration = const Duration(seconds: 3);
       if (!_rotation.isAnimating) _rotation.repeat();
+      if (!_breath.isAnimating) _breath.repeat(reverse: true);
     } else {
+      // Keep the current angle: stopping must not jump the ring.
       _rotation.stop();
-      _rotation.value = 0;
+      _breath.stop();
     }
 
     final notifier = ref.read(mySpaceProvider.notifier);
@@ -84,7 +97,10 @@ class _MySpaceScreenState extends ConsumerState<MySpaceScreen>
           animation: _rotation,
           builder: (context, _) => Positioned.fill(
             child: CustomPaint(
-              painter: _StarfieldPainter(progress: _rotation.value),
+              painter: _StarfieldPainter(
+                progress: _rotation.value,
+                stars: _stars,
+              ),
             ),
           ),
         ),
@@ -96,11 +112,14 @@ class _MySpaceScreenState extends ConsumerState<MySpaceScreen>
               Row(
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
-                  IconButton(
-                    tooltip: l10n.mySpaceTune,
-                    icon: const Icon(Icons.tune),
-                    onPressed: () =>
-                        _openTuneSheet(context, state, notifier, l10n),
+                  SpringTap(
+                    scale: 0.88,
+                    child: IconButton(
+                      tooltip: l10n.mySpaceTune,
+                      icon: const Icon(Icons.tune),
+                      onPressed: () =>
+                          _openTuneSheet(context, state, notifier, l10n),
+                    ),
                   ),
                 ],
               ),
@@ -108,7 +127,7 @@ class _MySpaceScreenState extends ConsumerState<MySpaceScreen>
               Expanded(
                 child: Center(
                   child: AnimatedBuilder(
-                    animation: _rotation,
+                    animation: _cosmos,
                     builder: (context, _) {
                       return SizedBox(
                         width: canvasSize,
@@ -120,11 +139,13 @@ class _MySpaceScreenState extends ConsumerState<MySpaceScreen>
                               size: Size(canvasSize, canvasSize),
                               painter: _CosmicPainter(
                                 progress: _rotation.value,
+                                breath: _breath.value,
                                 playing: playing,
                                 mood: state.mood,
                               ),
                             ),
-                            GestureDetector(
+                            SpringTap(
+                              scale: 0.88,
                               onTap: () {
                                 if (state.tracks.isEmpty) {
                                   notifier.loadMore();
@@ -138,18 +159,29 @@ class _MySpaceScreenState extends ConsumerState<MySpaceScreen>
                                       wave: true,
                                     );
                               },
-                              child: Icon(
-                                playing
-                                    ? Icons.pause_rounded
-                                    : Icons.play_arrow_rounded,
-                                size: 42,
-                                color: accent,
-                                shadows: [
-                                  Shadow(
-                                    color: accent.withValues(alpha: 0.85),
-                                    blurRadius: 16,
-                                  ),
-                                ],
+                              child: AnimatedSwitcher(
+                                duration: Motion.base,
+                                switchInCurve: Motion.spring,
+                                switchOutCurve: Motion.settle,
+                                transitionBuilder: (child, animation) =>
+                                    ScaleTransition(
+                                      scale: animation,
+                                      child: child,
+                                    ),
+                                child: Icon(
+                                  playing
+                                      ? Icons.pause_rounded
+                                      : Icons.play_arrow_rounded,
+                                  key: ValueKey(playing),
+                                  size: 42,
+                                  color: accent,
+                                  shadows: [
+                                    Shadow(
+                                      color: accent.withValues(alpha: 0.85),
+                                      blurRadius: 16,
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
                           ],
@@ -160,40 +192,84 @@ class _MySpaceScreenState extends ConsumerState<MySpaceScreen>
                 ),
               ),
               const SizedBox(height: 12),
-              Text(
-                trackLabel,
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.titleMedium
-                    ?.copyWith(color: accent, fontWeight: FontWeight.w600),
+              AnimatedSwitcher(
+                duration: Motion.base,
+                switchInCurve: Motion.settle,
+                switchOutCurve: Motion.settle,
+                child: Text(
+                  trackLabel,
+                  key: ValueKey(trackLabel),
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.titleMedium
+                      ?.copyWith(color: accent, fontWeight: FontWeight.w600),
+                ),
               ),
               const SizedBox(height: 12),
               if (current != null) ...[
                 Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    IconButton(
-                      icon: const Icon(Icons.skip_previous),
-                      onPressed: ref.read(playbackProvider.notifier).previous,
-                    ),
-                    IconButton.filled(
-                      icon: Icon(playing ? Icons.pause : Icons.play_arrow),
-                      onPressed: ref.read(playbackProvider.notifier).togglePlay,
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.skip_next),
-                      onPressed: ref.read(playbackProvider.notifier).next,
-                    ),
-                    IconButton(
-                      icon: Icon(
-                        ref.watch(playbackProvider.select((s) => s.liked))
-                            ? Icons.favorite
-                            : Icons.favorite_border,
-                        color:
-                            ref.watch(playbackProvider.select((s) => s.liked))
-                            ? Theme.of(context).colorScheme.error
-                            : null,
+                    SpringTap(
+                      scale: 0.86,
+                      child: IconButton(
+                        icon: const Icon(Icons.skip_previous),
+                        onPressed: ref.read(playbackProvider.notifier).previous,
                       ),
-                      onPressed: ref.read(playbackProvider.notifier).toggleLike,
+                    ),
+                    SpringTap(
+                      scale: 0.86,
+                      child: IconButton.filled(
+                        icon: AnimatedSwitcher(
+                          duration: Motion.quick,
+                          switchInCurve: Motion.spring,
+                          transitionBuilder: (child, animation) =>
+                              ScaleTransition(scale: animation, child: child),
+                          child: Icon(
+                            playing ? Icons.pause : Icons.play_arrow,
+                            key: ValueKey(playing),
+                          ),
+                        ),
+                        onPressed: ref
+                            .read(playbackProvider.notifier)
+                            .togglePlay,
+                      ),
+                    ),
+                    SpringTap(
+                      scale: 0.86,
+                      child: IconButton(
+                        icon: const Icon(Icons.skip_next),
+                        onPressed: ref.read(playbackProvider.notifier).next,
+                      ),
+                    ),
+                    SpringTap(
+                      scale: 0.86,
+                      child: IconButton(
+                        icon: AnimatedSwitcher(
+                          duration: Motion.quick,
+                          switchInCurve: Motion.spring,
+                          transitionBuilder: (child, animation) =>
+                              ScaleTransition(scale: animation, child: child),
+                          child: Icon(
+                            ref.watch(playbackProvider.select((s) => s.liked))
+                                ? Icons.favorite
+                                : Icons.favorite_border,
+                            key: ValueKey(
+                              ref.watch(
+                                playbackProvider.select((s) => s.liked),
+                              ),
+                            ),
+                            color:
+                                ref.watch(
+                                  playbackProvider.select((s) => s.liked),
+                                )
+                                ? Theme.of(context).colorScheme.error
+                                : null,
+                          ),
+                        ),
+                        onPressed: ref
+                            .read(playbackProvider.notifier)
+                            .toggleLike,
+                      ),
                     ),
                   ],
                 ),
@@ -221,6 +297,13 @@ class _MySpaceScreenState extends ConsumerState<MySpaceScreen>
     showModalBottomSheet<void>(
       context: context,
       backgroundColor: const Color(0xFF0B0E17),
+      showDragHandle: true,
+      sheetAnimationStyle: const AnimationStyle(
+        duration: Motion.slow,
+        reverseDuration: Motion.base,
+        curve: Motion.spring,
+        reverseCurve: Motion.settle,
+      ),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
@@ -376,29 +459,38 @@ class _MySpaceScreenState extends ConsumerState<MySpaceScreen>
   ) {
     showModalBottomSheet<void>(
       context: context,
+      showDragHandle: true,
+      sheetAnimationStyle: const AnimationStyle(
+        duration: Motion.slow,
+        reverseDuration: Motion.base,
+        curve: Motion.spring,
+        reverseCurve: Motion.settle,
+      ),
       builder: (context) {
         return ListView.builder(
           itemCount: state.tracks.length,
           itemBuilder: (context, index) {
             final track = state.tracks[index];
-            return ListTile(
-              leading: CoverArt(url: track.artworkUrl, size: 40),
-              title: Text(
-                track.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+            return SpringTap(
+              child: ListTile(
+                leading: CoverArt(url: track.artworkUrl, size: 40),
+                title: Text(
+                  track.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                subtitle: Text(
+                  track.artist,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                onTap: () {
+                  ref
+                      .read(playbackProvider.notifier)
+                      .playAll(state.tracks, index: index);
+                  Navigator.pop(context);
+                },
               ),
-              subtitle: Text(
-                track.artist,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              onTap: () {
-                ref
-                    .read(playbackProvider.notifier)
-                    .playAll(state.tracks, index: index);
-                Navigator.pop(context);
-              },
             );
           },
         );
@@ -421,10 +513,49 @@ Color _accentColor(Mood mood) {
   }
 }
 
+/// One background star. Positions are computed once, never per frame.
+final class _Star {
+  const _Star({
+    required this.x,
+    required this.y,
+    required this.radius,
+    required this.base,
+    required this.phase,
+    required this.color,
+  });
+
+  final double x;
+  final double y;
+  final double radius;
+  final double base;
+  final double phase;
+  final Color color;
+}
+
+List<_Star> _createStars() {
+  final rng = math.Random(42);
+  return List<_Star>.generate(170, (i) {
+    final choice = rng.nextInt(3);
+    return _Star(
+      x: rng.nextDouble(),
+      y: rng.nextDouble(),
+      base: 0.25 + rng.nextDouble() * 0.75,
+      phase: i * 0.73,
+      radius: 0.4 + rng.nextDouble() * 1.3,
+      color: switch (choice) {
+        0 => const Color(0xFFFFFFFF),
+        1 => const Color(0xFF90CAF9),
+        _ => const Color(0xFFFFE082),
+      },
+    );
+  });
+}
+
 class _StarfieldPainter extends CustomPainter {
-  _StarfieldPainter({required this.progress});
+  _StarfieldPainter({required this.progress, required this.stars});
 
   final double progress;
+  final List<_Star> stars;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -436,39 +567,38 @@ class _StarfieldPainter extends CustomPainter {
       ).createShader(Offset.zero & size);
     canvas.drawRect(Offset.zero & size, background);
 
-    final rng = math.Random(42);
     final starPaint = Paint();
-    for (var i = 0; i < 170; i++) {
-      final x = rng.nextDouble() * size.width;
-      final y = rng.nextDouble() * size.height;
-      final base = 0.25 + rng.nextDouble() * 0.75;
-      final twinkle = 0.55 + 0.45 * math.sin(progress * math.pi * 2 + i * 0.73);
-      final radius = 0.4 + rng.nextDouble() * 1.3;
-      final choice = rng.nextInt(3);
-      final color = switch (choice) {
-        0 => const Color(0xFFFFFFFF),
-        1 => const Color(0xFF90CAF9),
-        _ => const Color(0xFFFFE082),
-      };
-      starPaint.color = color.withValues(
-        alpha: (base * twinkle).clamp(0.0, 1.0),
+    for (final star in stars) {
+      final twinkle =
+          0.55 + 0.45 * math.sin(progress * math.pi * 2 + star.phase);
+      starPaint.color = star.color.withValues(
+        alpha: (star.base * twinkle).clamp(0.0, 1.0),
       );
-      canvas.drawCircle(Offset(x, y), radius, starPaint);
+      canvas.drawCircle(
+        Offset(star.x * size.width, star.y * size.height),
+        star.radius,
+        starPaint,
+      );
     }
   }
 
   @override
-  bool shouldRepaint(covariant _StarfieldPainter oldDelegate) => true;
+  bool shouldRepaint(covariant _StarfieldPainter oldDelegate) =>
+      oldDelegate.progress != progress;
 }
 
 class _CosmicPainter extends CustomPainter {
   _CosmicPainter({
     required this.progress,
+    required this.breath,
     required this.playing,
     required this.mood,
   });
 
   final double progress;
+
+  /// 0 to 1, eased breath of the event horizon.
+  final double breath;
   final bool playing;
   final Mood mood;
 
@@ -478,7 +608,8 @@ class _CosmicPainter extends CustomPainter {
     final radius = size.shortestSide / 2;
     final (primary, secondary) = _palette(mood);
     final t = progress * math.pi * 2;
-    final breath = playing ? 1.0 + 0.05 * math.sin(t) : 1.0;
+    final eased = Motion.breath.transform(breath.clamp(0.0, 1.0));
+    final horizon = playing ? 1.0 + 0.06 * eased : 1.0;
 
     // Einstein-ring style gravitational arcs with a soft volumetric glow.
     for (var i = 0; i < 3; i++) {
@@ -579,7 +710,7 @@ class _CosmicPainter extends CustomPainter {
     }
 
     // Deep black event horizon.
-    final coreRadius = radius * 0.16 * breath;
+    final coreRadius = radius * 0.16 * horizon;
     final corePaint = Paint()..color = const Color(0xFF000000);
     canvas.drawCircle(center, coreRadius, corePaint);
 
@@ -641,10 +772,12 @@ class _NeonChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    return SpringTap(
+      scale: 0.94,
       onTap: onTap,
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
+        duration: Motion.base,
+        curve: Motion.spring,
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         decoration: BoxDecoration(
           color: selected

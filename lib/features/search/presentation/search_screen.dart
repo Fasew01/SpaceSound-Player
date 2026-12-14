@@ -5,6 +5,7 @@ import 'package:spacesound/core/i18n/generated/app_localizations.dart';
 import 'package:spacesound/features/player/playback_controller.dart';
 import 'package:spacesound/features/search/presentation/search_providers.dart';
 import 'package:spacesound/features/sources/models/source_track.dart';
+import 'package:spacesound/shared/motion/spring_motion.dart';
 import 'package:spacesound/shared/widgets/cover_art.dart';
 import 'package:spacesound/shared/widgets/empty_state.dart';
 import 'package:spacesound/shared/widgets/screen_body.dart';
@@ -77,32 +78,38 @@ class _Results extends ConsumerWidget {
       itemCount: tracks.length,
       itemBuilder: (context, index) {
         final track = tracks[index];
-        return ListTile(
-          contentPadding: EdgeInsets.zero,
-          leading: CoverArt(url: track.artworkUrl, size: 44),
-          title: Text(
-            track.title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+        return SpringTap(
+          child: ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: CoverArt(url: track.artworkUrl, size: 44),
+            title: Text(
+              track.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            subtitle: Text(
+              [
+                track.artist,
+                if (track.duration != null) _duration(track.duration!),
+                if (track.isPreview) l10n.searchPreview,
+              ].join(' · '),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            trailing: SpringTap(
+              scale: 0.88,
+              child: IconButton(
+                tooltip: l10n.playerAddToQueue,
+                icon: const Icon(Icons.playlist_add),
+                onPressed: () =>
+                    ref.read(playbackProvider.notifier).enqueue(track),
+              ),
+            ),
+            onTap: () {
+              ref.read(playbackProvider.notifier).playAll(tracks, index: index);
+              context.push('/player');
+            },
           ),
-          subtitle: Text(
-            [
-              track.artist,
-              if (track.duration != null) _duration(track.duration!),
-              if (track.isPreview) l10n.searchPreview,
-            ].join(' · '),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-          trailing: IconButton(
-            tooltip: l10n.playerAddToQueue,
-            icon: const Icon(Icons.playlist_add),
-            onPressed: () => ref.read(playbackProvider.notifier).enqueue(track),
-          ),
-          onTap: () {
-            ref.read(playbackProvider.notifier).playAll(tracks, index: index);
-            context.push('/player');
-          },
         );
       },
     );
