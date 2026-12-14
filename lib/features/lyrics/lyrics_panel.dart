@@ -352,7 +352,7 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
         Colors.white,
         Colors.transparent,
       ],
-      stops: [0.0, 0.12, 0.88, 1.0],
+      stops: [0.0, 0.14, 0.86, 1.0],
     ).createShader(bounds);
   }
 
@@ -375,12 +375,12 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
         final opacity = active
             ? 1.0
             : (distance == 1 ? 0.7 : (distance == 2 ? 0.45 : 0.25));
-        final fontSize = active ? 28.0 : (distance == 1 ? 20.0 : 18.0);
+        final fontSize = active ? 27.0 : (distance == 1 ? 21.0 : 19.0);
         return GestureDetector(
           key: active ? _activeKey : null,
           onTap: () => ref.read(playbackProvider.notifier).seek(lines[i].time),
           child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4),
+            padding: const EdgeInsets.symmetric(vertical: 8),
             child: Align(
               alignment: widget.fullscreen
                   ? Alignment.center
@@ -431,7 +431,8 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
         context,
         duration: Motion.slow,
         curve: Motion.smooth,
-        alignment: 0.3,
+        // The active line sits at 35% from the top: 2-3 past lines above it.
+        alignment: 0.35,
       );
     });
   }

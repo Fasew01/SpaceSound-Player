@@ -22,14 +22,20 @@ class ScreenBody extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final wide = MediaQuery.sizeOf(context).width > 800;
     return SafeArea(
       child: Padding(
-        padding: padding,
+        padding: wide ? const EdgeInsets.fromLTRB(28, 16, 28, 0) : padding,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(title, style: theme.textTheme.headlineSmall),
-            const SizedBox(height: 12),
+            Text(
+              title,
+              style: wide
+                  ? theme.textTheme.headlineMedium
+                  : theme.textTheme.headlineSmall,
+            ),
+            SizedBox(height: wide ? 20 : 12),
             Expanded(child: child),
           ],
         ),

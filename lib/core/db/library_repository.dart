@@ -60,11 +60,19 @@ final class LikesRepository {
             sourceId: track.id,
             title: track.title,
             artist: track.artist,
+            artworkUrl: Value(track.artworkUrl),
             likedAt: DateTime.now(),
           ),
         );
     return true;
   }
+
+  /// Stores the cover URL of an old like that was saved without artwork.
+  Future<void> setArtwork(String source, String sourceId, String url) =>
+      (_db.update(_db.likes)..where(
+            (row) => row.source.equals(source) & row.sourceId.equals(sourceId),
+          ))
+          .write(LikesCompanion(artworkUrl: Value(url)));
 
   /// `true` when the track is liked.
   Future<bool> isLiked(TrackRef ref) async {

@@ -159,6 +159,14 @@ int matchScore({
     score += 1;
   }
 
+  // A feature or a remix credits the liked artist in the title.
+  for (final likedArtist in likedArtists) {
+    if (likedArtist.length > 2 && title.contains(likedArtist)) {
+      score += 3;
+      break;
+    }
+  }
+
   for (final likedTitle in likedTitles) {
     final words = likedTitle.split(' ').where((word) => word.length > 3);
     for (final word in words) {

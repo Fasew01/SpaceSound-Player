@@ -42,6 +42,9 @@ class Likes extends Table {
   /// Artist.
   TextColumn get artist => text()();
 
+  /// Square cover image URL, so the likes list keeps its artwork.
+  TextColumn get artworkUrl => text().nullable()();
+
   /// When the track was liked.
   DateTimeColumn get likedAt => dateTime()();
 
@@ -105,7 +108,7 @@ class AppDatabase extends _$AppDatabase {
     : super(NativeDatabase.createInBackground(file));
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -116,6 +119,9 @@ class AppDatabase extends _$AppDatabase {
       }
       if (from < 2) {
         await migrator.createTable(lyricsCache);
+      }
+      if (from < 3) {
+        await migrator.addColumn(likes, likes.artworkUrl);
       }
     },
     beforeOpen: (details) async {

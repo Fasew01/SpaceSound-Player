@@ -74,18 +74,26 @@ class _Results extends ConsumerWidget {
         body: l10n.searchNothingHint,
       );
     }
+    final wide = MediaQuery.sizeOf(context).width > 800;
     return ListView.builder(
       itemCount: tracks.length,
       itemBuilder: (context, index) {
         final track = tracks[index];
         return SpringTap(
           child: ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: CoverArt(url: track.artworkUrl, size: 44),
+            contentPadding: wide
+                ? const EdgeInsets.symmetric(horizontal: 12, vertical: 6)
+                : EdgeInsets.zero,
+            leading: CoverArt(
+              url: track.artworkUrl,
+              size: wide ? 56 : 44,
+              radius: 10,
+            ),
             title: Text(
               track.title,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
+              style: wide ? Theme.of(context).textTheme.titleMedium : null,
             ),
             subtitle: Text(
               [

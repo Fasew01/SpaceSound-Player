@@ -92,17 +92,10 @@ class _AppShellState extends ConsumerState<AppShell>
               Expanded(
                 child: Row(
                   children: [
-                    NavigationRail(
+                    _DesktopSidebar(
+                      tabs: tabs,
                       selectedIndex: widget.navigationShell.currentIndex,
-                      onDestinationSelected: _select,
-                      destinations: [
-                        for (final tab in tabs)
-                          NavigationRailDestination(
-                            icon: Icon(tab.icon),
-                            selectedIcon: Icon(tab.selectedIcon),
-                            label: Text(tab.label),
-                          ),
-                      ],
+                      onSelect: _select,
                     ),
                     const VerticalDivider(width: 1),
                     Expanded(child: _animatedTab(widget.navigationShell)),
@@ -201,6 +194,108 @@ class _MiniPlayerSlotState extends State<_MiniPlayerSlot>
               end: Offset.zero,
             ).animate(_curved),
             child: const MiniPlayer(),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Wide, labelled desktop sidebar in the style of a music service.
+class _DesktopSidebar extends StatelessWidget {
+  const _DesktopSidebar({
+    required this.tabs,
+    required this.selectedIndex,
+    required this.onSelect,
+  });
+
+  final List<_Tab> tabs;
+  final int selectedIndex;
+  final ValueChanged<int> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Container(
+      width: 220,
+      color: colors.surfaceContainer,
+      padding: const EdgeInsets.fromLTRB(14, 20, 14, 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(8, 0, 8, 24),
+            child: Row(
+              children: [
+                Icon(Icons.public, color: colors.primary, size: 28),
+                const SizedBox(width: 10),
+                Text(
+                  'SpaceSound',
+                  style: Theme.of(context).textTheme.titleLarge
+                      ?.copyWith(fontWeight: FontWeight.w700),
+                ),
+              ],
+            ),
+          ),
+          for (var index = 0; index < tabs.length; index++)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: _SidebarItem(
+                icon: index == selectedIndex
+                    ? tabs[index].selectedIcon
+                    : tabs[index].icon,
+                label: tabs[index].label,
+                selected: index == selectedIndex,
+                onTap: () => onSelect(index),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SidebarItem extends StatelessWidget {
+  const _SidebarItem({
+    required this.icon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Material(
+      color: selected ? colors.primaryContainer : Colors.transparent,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+          child: Row(
+            children: [
+              Icon(
+                icon,
+                size: 28,
+                color: selected ? colors.onPrimaryContainer : colors.onSurface,
+              ),
+              const SizedBox(width: 14),
+              Text(
+                label,
+                style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                  fontSize: 17,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  color: selected ? colors.onPrimaryContainer : null,
+                ),
+              ),
+            ],
           ),
         ),
       ),

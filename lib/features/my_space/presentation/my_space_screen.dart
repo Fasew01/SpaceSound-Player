@@ -242,126 +242,132 @@ class _MySpaceScreenState extends ConsumerState<MySpaceScreen>
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
       builder: (context) {
-        // Watching the provider is enough: a tap repaints the chip at once.
-        final current = ref.watch(mySpaceProvider);
-        return SafeArea(
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 540),
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: SingleChildScrollView(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
+        // A Consumer rebuilds the open sheet, so a chip repaints at once.
+        return Consumer(
+          builder: (context, sheetRef, _) {
+            final current = sheetRef.watch(mySpaceProvider);
+            return SafeArea(
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 540),
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: SingleChildScrollView(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            l10n.mySpaceTune,
-                            style: Theme.of(context).textTheme.titleLarge,
+                          Row(
+                            children: [
+                              Text(
+                                l10n.mySpaceTune,
+                                style: Theme.of(context).textTheme.titleLarge,
+                              ),
+                              const Spacer(),
+                              Builder(
+                                builder: (context) {
+                                  final hasFilter =
+                                      current.vocal != VocalFilter.any ||
+                                      current.language != LanguageFilter.any ||
+                                      current.familiarity !=
+                                          Familiarity.balance;
+                                  if (!hasFilter) {
+                                    return const SizedBox.shrink();
+                                  }
+                                  return TextButton(
+                                    onPressed: () => notifier.setFilters(
+                                      vocal: VocalFilter.any,
+                                      language: LanguageFilter.any,
+                                      familiarity: Familiarity.balance,
+                                    ),
+                                    child: Text(l10n.mySpaceReset),
+                                  );
+                                },
+                              ),
+                              IconButton(
+                                icon: const Icon(Icons.close_rounded),
+                                onPressed: () => Navigator.pop(context),
+                              ),
+                            ],
                           ),
-                          const Spacer(),
-                          Builder(
-                            builder: (context) {
-                              final hasFilter =
-                                  current.vocal != VocalFilter.any ||
-                                  current.language != LanguageFilter.any ||
-                                  current.familiarity != Familiarity.balance;
-                              if (!hasFilter) {
-                                return const SizedBox.shrink();
-                              }
-                              return TextButton(
-                                onPressed: () => notifier.setFilters(
-                                  vocal: VocalFilter.any,
-                                  language: LanguageFilter.any,
-                                  familiarity: Familiarity.balance,
-                                ),
-                                child: Text(l10n.mySpaceReset),
+                          const SizedBox(height: 16),
+                          _FilterGroup(
+                            title: l10n.mySpaceFilterMood,
+                            children: Mood.values.map((m) {
+                              final label = switch (m) {
+                                Mood.calm => l10n.moodCalm,
+                                Mood.energy => l10n.moodEnergy,
+                                Mood.sad => l10n.mySpaceSad,
+                                Mood.focus => l10n.moodFocus,
+                                Mood.night => l10n.moodNight,
+                                Mood.drive => l10n.mySpaceDrive,
+                              };
+                              return _NeonChip(
+                                label: label,
+                                selected: current.mood == m,
+                                onTap: () => notifier.setMood(m),
                               );
-                            },
+                            }).toList(),
                           ),
-                          IconButton(
-                            icon: const Icon(Icons.close_rounded),
-                            onPressed: () => Navigator.pop(context),
+                          const SizedBox(height: 12),
+                          _FilterGroup(
+                            title: l10n.mySpaceFilterCharacter,
+                            children: VocalFilter.values.map((v) {
+                              final label = switch (v) {
+                                VocalFilter.any => l10n.mySpaceAny,
+                                VocalFilter.vocal => l10n.mySpaceVocal,
+                                VocalFilter.instrumental =>
+                                  l10n.mySpaceInstrumental,
+                                VocalFilter.remix => l10n.mySpaceRemix,
+                              };
+                              return _NeonChip(
+                                label: label,
+                                selected: current.vocal == v,
+                                onTap: () => notifier.setFilters(vocal: v),
+                              );
+                            }).toList(),
                           ),
+                          const SizedBox(height: 12),
+                          _FilterGroup(
+                            title: l10n.mySpaceFilterLanguage,
+                            children: LanguageFilter.values.map((v) {
+                              final label = switch (v) {
+                                LanguageFilter.any => l10n.mySpaceAny,
+                                LanguageFilter.ru => l10n.mySpaceRu,
+                                LanguageFilter.foreign => l10n.mySpaceForeign,
+                              };
+                              return _NeonChip(
+                                label: label,
+                                selected: current.language == v,
+                                onTap: () => notifier.setFilters(language: v),
+                              );
+                            }).toList(),
+                          ),
+                          const SizedBox(height: 12),
+                          _FilterGroup(
+                            title: l10n.mySpaceFilterFamiliarity,
+                            children: Familiarity.values.map((v) {
+                              final label = switch (v) {
+                                Familiarity.favorites => l10n.mySpaceFavorites,
+                                Familiarity.balance => l10n.mySpaceBalance,
+                                Familiarity.discover => l10n.mySpaceDiscover,
+                              };
+                              return _NeonChip(
+                                label: label,
+                                selected: current.familiarity == v,
+                                onTap: () =>
+                                    notifier.setFilters(familiarity: v),
+                              );
+                            }).toList(),
+                          ),
+                          const SizedBox(height: 12),
                         ],
                       ),
-                      const SizedBox(height: 16),
-                      _FilterGroup(
-                        title: l10n.mySpaceFilterMood,
-                        children: Mood.values.map((m) {
-                          final label = switch (m) {
-                            Mood.calm => l10n.moodCalm,
-                            Mood.energy => l10n.moodEnergy,
-                            Mood.sad => l10n.mySpaceSad,
-                            Mood.focus => l10n.moodFocus,
-                            Mood.night => l10n.moodNight,
-                            Mood.drive => l10n.mySpaceDrive,
-                          };
-                          return _NeonChip(
-                            label: label,
-                            selected: current.mood == m,
-                            onTap: () => notifier.setMood(m),
-                          );
-                        }).toList(),
-                      ),
-                      const SizedBox(height: 12),
-                      _FilterGroup(
-                        title: l10n.mySpaceFilterCharacter,
-                        children: VocalFilter.values.map((v) {
-                          final label = switch (v) {
-                            VocalFilter.any => l10n.mySpaceAny,
-                            VocalFilter.vocal => l10n.mySpaceVocal,
-                            VocalFilter.instrumental =>
-                              l10n.mySpaceInstrumental,
-                            VocalFilter.remix => l10n.mySpaceRemix,
-                          };
-                          return _NeonChip(
-                            label: label,
-                            selected: current.vocal == v,
-                            onTap: () => notifier.setFilters(vocal: v),
-                          );
-                        }).toList(),
-                      ),
-                      const SizedBox(height: 12),
-                      _FilterGroup(
-                        title: l10n.mySpaceFilterLanguage,
-                        children: LanguageFilter.values.map((v) {
-                          final label = switch (v) {
-                            LanguageFilter.any => l10n.mySpaceAny,
-                            LanguageFilter.ru => l10n.mySpaceRu,
-                            LanguageFilter.foreign => l10n.mySpaceForeign,
-                          };
-                          return _NeonChip(
-                            label: label,
-                            selected: current.language == v,
-                            onTap: () => notifier.setFilters(language: v),
-                          );
-                        }).toList(),
-                      ),
-                      const SizedBox(height: 12),
-                      _FilterGroup(
-                        title: l10n.mySpaceFilterFamiliarity,
-                        children: Familiarity.values.map((v) {
-                          final label = switch (v) {
-                            Familiarity.favorites => l10n.mySpaceFavorites,
-                            Familiarity.balance => l10n.mySpaceBalance,
-                            Familiarity.discover => l10n.mySpaceDiscover,
-                          };
-                          return _NeonChip(
-                            label: label,
-                            selected: current.familiarity == v,
-                            onTap: () => notifier.setFilters(familiarity: v),
-                          );
-                        }).toList(),
-                      ),
-                      const SizedBox(height: 12),
-                    ],
+                    ),
                   ),
                 ),
               ),
-            ),
-          ),
+            );
+          },
         );
       },
     );
@@ -382,17 +388,27 @@ class _MySpaceScreenState extends ConsumerState<MySpaceScreen>
         reverseCurve: Motion.settle,
       ),
       builder: (context) {
+        final wide = MediaQuery.sizeOf(context).width > 800;
         return ListView.builder(
           itemCount: state.tracks.length,
           itemBuilder: (context, index) {
             final track = state.tracks[index];
             return SpringTap(
               child: ListTile(
-                leading: CoverArt(url: track.artworkUrl, size: 40),
+                contentPadding: EdgeInsets.symmetric(
+                  horizontal: wide ? 20 : 16,
+                  vertical: wide ? 6 : 0,
+                ),
+                leading: CoverArt(
+                  url: track.artworkUrl,
+                  size: wide ? 56 : 40,
+                  radius: 10,
+                ),
                 title: Text(
                   track.title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
+                  style: wide ? Theme.of(context).textTheme.titleMedium : null,
                 ),
                 subtitle: Text(
                   track.artist,

@@ -5,14 +5,13 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:spacesound/core/network/network_client.dart';
-import 'package:spacesound/core/network/network_route.dart';
 import 'package:spacesound/core/network/route_racer.dart';
 import 'package:spacesound/core/providers/app_providers.dart';
 import 'package:spacesound/core/providers/network_providers.dart';
 import 'package:spacesound/core/providers/settings_providers.dart';
 
 /// What the diagnostics screen checks.
-enum DiagCheck { soundCloud, soundCloudAudio, youtube, lrcLib, proxy }
+enum DiagCheck { soundCloud, soundCloudAudio, lrcLib, proxy }
 
 /// Result state of one check.
 enum CheckStatus { idle, running, ok, warn, fail }
@@ -106,32 +105,6 @@ final class DiagnosticsController
               ? CheckStatus.ok
               : CheckStatus.fail,
           '$kind, HTTP ${response.statusCode}',
-        );
-      case DiagCheck.youtube:
-        final config = await ref.read(mirrorRepositoryProvider).load();
-        final routes = config.toRoutes();
-        if (routes.isEmpty) {
-          return const _Probe(CheckStatus.warn, 'mirrors.json is empty');
-        }
-        final racer = ref.read(routeRacerProvider);
-        final dio = ref.read(dioProvider);
-        final result = await racer.race(routes, (route) async {
-          final base = route.baseUri.toString();
-          final uri = route.kind == RouteKind.piped
-              ? '$base/streams/5NV6Rdv1a3I'
-              : '$base/api/v1/videos/5NV6Rdv1a3I?fields=title';
-          final response = await dio.get<dynamic>(
-            uri,
-            options: Options(responseType: ResponseType.plain),
-          );
-          if (response.statusCode != 200) {
-            throw StateError('HTTP ${response.statusCode}');
-          }
-        });
-        return _Probe(
-          CheckStatus.ok,
-          '${result.route.baseUri.host}, ${result.elapsed.inMilliseconds} ms, '
-          '${routes.length} mirrors',
         );
       case DiagCheck.lrcLib:
         final dio = ref.read(dioProvider);

@@ -17,6 +17,7 @@ class QueueScreen extends ConsumerWidget {
     final l10n = AppLocalizations.of(context);
     final state = ref.watch(playbackProvider);
     final notifier = ref.read(playbackProvider.notifier);
+    final wide = MediaQuery.sizeOf(context).width > 800;
 
     return Scaffold(
       appBar: AppBar(
@@ -36,22 +37,29 @@ class QueueScreen extends ConsumerWidget {
                 final isCurrent = index == state.index;
                 return SpringTap(
                   child: ListTile(
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+                    contentPadding: EdgeInsets.symmetric(
+                      horizontal: wide ? 20 : 16,
+                      vertical: wide ? 6 : 0,
+                    ),
                     leading: CoverArt(
                       url: track.artworkUrl,
-                      size: 44,
+                      size: wide ? 56 : 44,
                       radius: 8,
                     ),
                     title: Text(
                       track.title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: isCurrent
-                          ? TextStyle(
-                              color: Theme.of(context).colorScheme.primary,
-                              fontWeight: FontWeight.w600,
-                            )
-                          : null,
+                      style:
+                          (isCurrent
+                              ? TextStyle(
+                                  color: Theme.of(context).colorScheme.primary,
+                                  fontWeight: FontWeight.w600,
+                                )
+                              : null) ??
+                          (wide
+                              ? Theme.of(context).textTheme.titleMedium
+                              : null),
                     ),
                     subtitle: Text(
                       track.artist,

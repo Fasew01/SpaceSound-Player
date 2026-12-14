@@ -451,6 +451,17 @@ class $LikesTable extends Likes with TableInfo<$LikesTable, Like> {
     type: DriftSqlType.string,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _artworkUrlMeta = const VerificationMeta(
+    'artworkUrl',
+  );
+  @override
+  late final GeneratedColumn<String> artworkUrl = GeneratedColumn<String>(
+    'artwork_url',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _likedAtMeta = const VerificationMeta(
     'likedAt',
   );
@@ -468,6 +479,7 @@ class $LikesTable extends Likes with TableInfo<$LikesTable, Like> {
     sourceId,
     title,
     artist,
+    artworkUrl,
     likedAt,
   ];
   @override
@@ -514,6 +526,12 @@ class $LikesTable extends Likes with TableInfo<$LikesTable, Like> {
     } else if (isInserting) {
       context.missing(_artistMeta);
     }
+    if (data.containsKey('artwork_url')) {
+      context.handle(
+        _artworkUrlMeta,
+        artworkUrl.isAcceptableOrUnknown(data['artwork_url']!, _artworkUrlMeta),
+      );
+    }
     if (data.containsKey('liked_at')) {
       context.handle(
         _likedAtMeta,
@@ -547,6 +565,10 @@ class $LikesTable extends Likes with TableInfo<$LikesTable, Like> {
         DriftSqlType.string,
         data['${effectivePrefix}artist'],
       )!,
+      artworkUrl: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}artwork_url'],
+      ),
       likedAt: attachedDatabase.typeMapping.read(
         DriftSqlType.dateTime,
         data['${effectivePrefix}liked_at'],
@@ -573,6 +595,9 @@ class Like extends DataClass implements Insertable<Like> {
   /// Artist.
   final String artist;
 
+  /// Square cover image URL, so the likes list keeps its artwork.
+  final String? artworkUrl;
+
   /// When the track was liked.
   final DateTime likedAt;
   const Like({
@@ -580,6 +605,7 @@ class Like extends DataClass implements Insertable<Like> {
     required this.sourceId,
     required this.title,
     required this.artist,
+    this.artworkUrl,
     required this.likedAt,
   });
   @override
@@ -589,6 +615,9 @@ class Like extends DataClass implements Insertable<Like> {
     map['source_id'] = Variable<String>(sourceId);
     map['title'] = Variable<String>(title);
     map['artist'] = Variable<String>(artist);
+    if (!nullToAbsent || artworkUrl != null) {
+      map['artwork_url'] = Variable<String>(artworkUrl);
+    }
     map['liked_at'] = Variable<DateTime>(likedAt);
     return map;
   }
@@ -599,6 +628,9 @@ class Like extends DataClass implements Insertable<Like> {
       sourceId: Value(sourceId),
       title: Value(title),
       artist: Value(artist),
+      artworkUrl: artworkUrl == null && nullToAbsent
+          ? const Value.absent()
+          : Value(artworkUrl),
       likedAt: Value(likedAt),
     );
   }
@@ -613,6 +645,7 @@ class Like extends DataClass implements Insertable<Like> {
       sourceId: serializer.fromJson<String>(json['sourceId']),
       title: serializer.fromJson<String>(json['title']),
       artist: serializer.fromJson<String>(json['artist']),
+      artworkUrl: serializer.fromJson<String?>(json['artworkUrl']),
       likedAt: serializer.fromJson<DateTime>(json['likedAt']),
     );
   }
@@ -624,6 +657,7 @@ class Like extends DataClass implements Insertable<Like> {
       'sourceId': serializer.toJson<String>(sourceId),
       'title': serializer.toJson<String>(title),
       'artist': serializer.toJson<String>(artist),
+      'artworkUrl': serializer.toJson<String?>(artworkUrl),
       'likedAt': serializer.toJson<DateTime>(likedAt),
     };
   }
@@ -633,12 +667,14 @@ class Like extends DataClass implements Insertable<Like> {
     String? sourceId,
     String? title,
     String? artist,
+    Value<String?> artworkUrl = const Value.absent(),
     DateTime? likedAt,
   }) => Like(
     source: source ?? this.source,
     sourceId: sourceId ?? this.sourceId,
     title: title ?? this.title,
     artist: artist ?? this.artist,
+    artworkUrl: artworkUrl.present ? artworkUrl.value : this.artworkUrl,
     likedAt: likedAt ?? this.likedAt,
   );
   Like copyWithCompanion(LikesCompanion data) {
@@ -647,6 +683,9 @@ class Like extends DataClass implements Insertable<Like> {
       sourceId: data.sourceId.present ? data.sourceId.value : this.sourceId,
       title: data.title.present ? data.title.value : this.title,
       artist: data.artist.present ? data.artist.value : this.artist,
+      artworkUrl: data.artworkUrl.present
+          ? data.artworkUrl.value
+          : this.artworkUrl,
       likedAt: data.likedAt.present ? data.likedAt.value : this.likedAt,
     );
   }
@@ -658,13 +697,15 @@ class Like extends DataClass implements Insertable<Like> {
           ..write('sourceId: $sourceId, ')
           ..write('title: $title, ')
           ..write('artist: $artist, ')
+          ..write('artworkUrl: $artworkUrl, ')
           ..write('likedAt: $likedAt')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(source, sourceId, title, artist, likedAt);
+  int get hashCode =>
+      Object.hash(source, sourceId, title, artist, artworkUrl, likedAt);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -673,6 +714,7 @@ class Like extends DataClass implements Insertable<Like> {
           other.sourceId == this.sourceId &&
           other.title == this.title &&
           other.artist == this.artist &&
+          other.artworkUrl == this.artworkUrl &&
           other.likedAt == this.likedAt);
 }
 
@@ -681,6 +723,7 @@ class LikesCompanion extends UpdateCompanion<Like> {
   final Value<String> sourceId;
   final Value<String> title;
   final Value<String> artist;
+  final Value<String?> artworkUrl;
   final Value<DateTime> likedAt;
   final Value<int> rowid;
   const LikesCompanion({
@@ -688,6 +731,7 @@ class LikesCompanion extends UpdateCompanion<Like> {
     this.sourceId = const Value.absent(),
     this.title = const Value.absent(),
     this.artist = const Value.absent(),
+    this.artworkUrl = const Value.absent(),
     this.likedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   });
@@ -696,6 +740,7 @@ class LikesCompanion extends UpdateCompanion<Like> {
     required String sourceId,
     required String title,
     required String artist,
+    this.artworkUrl = const Value.absent(),
     required DateTime likedAt,
     this.rowid = const Value.absent(),
   }) : source = Value(source),
@@ -708,6 +753,7 @@ class LikesCompanion extends UpdateCompanion<Like> {
     Expression<String>? sourceId,
     Expression<String>? title,
     Expression<String>? artist,
+    Expression<String>? artworkUrl,
     Expression<DateTime>? likedAt,
     Expression<int>? rowid,
   }) {
@@ -716,6 +762,7 @@ class LikesCompanion extends UpdateCompanion<Like> {
       if (sourceId != null) 'source_id': sourceId,
       if (title != null) 'title': title,
       if (artist != null) 'artist': artist,
+      if (artworkUrl != null) 'artwork_url': artworkUrl,
       if (likedAt != null) 'liked_at': likedAt,
       if (rowid != null) 'rowid': rowid,
     });
@@ -726,6 +773,7 @@ class LikesCompanion extends UpdateCompanion<Like> {
     Value<String>? sourceId,
     Value<String>? title,
     Value<String>? artist,
+    Value<String?>? artworkUrl,
     Value<DateTime>? likedAt,
     Value<int>? rowid,
   }) {
@@ -734,6 +782,7 @@ class LikesCompanion extends UpdateCompanion<Like> {
       sourceId: sourceId ?? this.sourceId,
       title: title ?? this.title,
       artist: artist ?? this.artist,
+      artworkUrl: artworkUrl ?? this.artworkUrl,
       likedAt: likedAt ?? this.likedAt,
       rowid: rowid ?? this.rowid,
     );
@@ -754,6 +803,9 @@ class LikesCompanion extends UpdateCompanion<Like> {
     if (artist.present) {
       map['artist'] = Variable<String>(artist.value);
     }
+    if (artworkUrl.present) {
+      map['artwork_url'] = Variable<String>(artworkUrl.value);
+    }
     if (likedAt.present) {
       map['liked_at'] = Variable<DateTime>(likedAt.value);
     }
@@ -770,6 +822,7 @@ class LikesCompanion extends UpdateCompanion<Like> {
           ..write('sourceId: $sourceId, ')
           ..write('title: $title, ')
           ..write('artist: $artist, ')
+          ..write('artworkUrl: $artworkUrl, ')
           ..write('likedAt: $likedAt, ')
           ..write('rowid: $rowid')
           ..write(')'))
@@ -1803,6 +1856,7 @@ typedef $$LikesTableCreateCompanionBuilder = LikesCompanion Function({
   required String sourceId,
   required String title,
   required String artist,
+  Value<String?> artworkUrl,
   required DateTime likedAt,
   Value<int> rowid,
 });
@@ -1811,6 +1865,7 @@ typedef $$LikesTableUpdateCompanionBuilder = LikesCompanion Function({
   Value<String> sourceId,
   Value<String> title,
   Value<String> artist,
+  Value<String?> artworkUrl,
   Value<DateTime> likedAt,
   Value<int> rowid,
 });
@@ -1840,6 +1895,11 @@ class $$LikesTableFilterComposer extends Composer<_$AppDatabase, $LikesTable> {
 
   ColumnFilters<String> get artist => $composableBuilder(
     column: $table.artist,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get artworkUrl => $composableBuilder(
+    column: $table.artworkUrl,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -1878,6 +1938,11 @@ class $$LikesTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get artworkUrl => $composableBuilder(
+    column: $table.artworkUrl,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<DateTime> get likedAt => $composableBuilder(
     column: $table.likedAt,
     builder: (column) => ColumnOrderings(column),
@@ -1904,6 +1969,11 @@ class $$LikesTableAnnotationComposer
 
   GeneratedColumn<String> get artist =>
       $composableBuilder(column: $table.artist, builder: (column) => column);
+
+  GeneratedColumn<String> get artworkUrl => $composableBuilder(
+    column: $table.artworkUrl,
+    builder: (column) => column,
+  );
 
   GeneratedColumn<DateTime> get likedAt =>
       $composableBuilder(column: $table.likedAt, builder: (column) => column);
@@ -1941,6 +2011,7 @@ class $$LikesTableTableManager
                 Value<String> sourceId = const Value.absent(),
                 Value<String> title = const Value.absent(),
                 Value<String> artist = const Value.absent(),
+                Value<String?> artworkUrl = const Value.absent(),
                 Value<DateTime> likedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => LikesCompanion(
@@ -1948,6 +2019,7 @@ class $$LikesTableTableManager
                 sourceId: sourceId,
                 title: title,
                 artist: artist,
+                artworkUrl: artworkUrl,
                 likedAt: likedAt,
                 rowid: rowid,
               ),
@@ -1957,6 +2029,7 @@ class $$LikesTableTableManager
                 required String sourceId,
                 required String title,
                 required String artist,
+                Value<String?> artworkUrl = const Value.absent(),
                 required DateTime likedAt,
                 Value<int> rowid = const Value.absent(),
               }) => LikesCompanion.insert(
@@ -1964,6 +2037,7 @@ class $$LikesTableTableManager
                 sourceId: sourceId,
                 title: title,
                 artist: artist,
+                artworkUrl: artworkUrl,
                 likedAt: likedAt,
                 rowid: rowid,
               ),

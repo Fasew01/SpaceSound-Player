@@ -116,6 +116,9 @@ final class PlaybackSnapshot {
 
 /// Player state: queue, transport controls, history and queue persistence.
 final class PlaybackController extends Notifier<PlaybackSnapshot> {
+  /// Number of wave tracks kept ready ahead of the current one.
+  static const int _waveAhead = 5;
+
   AudioEngine? _engine;
   final List<StreamSubscription<Object?>> _subscriptions = [];
   Timer? _sleepTimer;
@@ -139,9 +142,13 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
     bool wave = false,
   }) async {
     if (tracks.isEmpty) return;
+    // The wave is a sliding window: keep the current track and a few ahead.
+    final initial = wave && tracks.length > _waveAhead + 1
+        ? tracks.take(_waveAhead + 1).toList(growable: false)
+        : tracks;
     state = state.copyWith(
-      queue: List<SourceTrack>.unmodifiable(tracks),
-      index: index.clamp(0, tracks.length - 1),
+      queue: List<SourceTrack>.unmodifiable(initial),
+      index: index.clamp(0, initial.length - 1),
       position: Duration.zero,
       duration: tracks[index].duration,
       playing: false,
@@ -170,9 +177,11 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
   /// Goes to the next track.
   Future<void> next() async {
     if (state.queue.isEmpty) return;
-    if (state.wave) {
-      await _ensureWaveQueue();
-    }
+    await _nextTrack();
+    if (state.wave) await _ensureWaveQueue();
+  }
+
+  Future<void> _nextTrack() async {
     if (state.shuffle && state.queue.length > 1) {
       var nextIndex = state.index;
       while (nextIndex == state.index) {
@@ -213,15 +222,33 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
     }
   }
 
-  /// Ensures the wave queue has more than 3 tracks ahead.
+  /// Keeps exactly [_waveAhead] tracks ahead of the current one.
   Future<void> _ensureWaveQueue() async {
     if (!state.wave) return;
     final remaining = state.queue.length - state.index - 1;
-    if (remaining > 3) return;
+    if (remaining >= _waveAhead) return;
     try {
-      await ref.read(mySpaceProvider.notifier).loadMore();
-    } catch (_) {}
-    appendToQueue(ref.read(mySpaceProvider).tracks);
+      final fresh = await ref
+          .read(mySpaceProvider.notifier)
+          .upcoming(count: _waveAhead - remaining);
+      appendToQueue(fresh);
+    } catch (_) {
+      // A network error must not break playback.
+    }
+  }
+
+  /// Replaces every track after the current one with [tracks].
+  ///
+  /// The current track and the played history never change.
+  void replaceUpcoming(List<SourceTrack> tracks) {
+    if (!state.wave) return;
+    final queue = state.queue.take(state.index + 1).toList();
+    final keys = queue.map(trackKey).toSet();
+    for (final track in tracks) {
+      if (keys.add(trackKey(track))) queue.add(track);
+    }
+    state = state.copyWith(queue: List<SourceTrack>.unmodifiable(queue));
+    unawaited(ref.read(queueRepositoryProvider).save(state.queue));
   }
 
   /// Goes to the previous track.
@@ -285,6 +312,11 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
     final liked = await ref.read(likesRepositoryProvider).toggle(track);
     state = state.copyWith(liked: liked);
     ref.invalidate(likesProvider);
+    ref.invalidate(likesWithArtworkProvider);
+    // A fresh like reshapes the wave at once; the current track keeps playing.
+    if (liked && state.wave) {
+      unawaited(ref.read(mySpaceProvider.notifier).refreshUpcoming());
+    }
   }
 
   /// Sets the repeat mode.

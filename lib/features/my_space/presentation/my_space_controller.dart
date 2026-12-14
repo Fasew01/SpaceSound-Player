@@ -233,6 +233,35 @@ final class MySpaceController extends Notifier<MySpaceState> {
     }
   }
 
+  /// Returns up to [count] new tracks from the current wave plan.
+  ///
+  /// The queue uses this to keep only a few tracks ahead of the current one.
+  Future<List<SourceTrack>> upcoming({int count = 2}) async {
+    if (_queries.isEmpty) await _buildPlan();
+    final source = await ref.read(soundCloudSourceProvider.future);
+    final out = <SourceTrack>[];
+    var attempts = 0;
+    while (out.length < count && attempts < 10 && !_isDone) {
+      attempts++;
+      await _fetchPage(source);
+      _cursor++;
+      out.addAll(_buffer);
+      _buffer.clear();
+    }
+    return out.take(count).toList(growable: false);
+  }
+
+  /// Rebuilds the next few wave tracks after a fresh like.
+  ///
+  /// The current track and the played history stay untouched.
+  Future<void> refreshUpcoming({int count = 5}) async {
+    final playback = ref.read(playbackProvider);
+    if (!playback.wave || playback.current == null) return;
+    await _buildPlan();
+    final next = await upcoming(count: count);
+    ref.read(playbackProvider.notifier).replaceUpcoming(next);
+  }
+
   final List<SourceTrack> _buffer = <SourceTrack>[];
 
   bool get _isDone => _cursor >= _queries.length * _cycles;
@@ -323,36 +352,71 @@ final class MySpaceController extends Notifier<MySpaceState> {
       _sessionPlayed.add(key);
     }
 
-    final seedArtists = <String>[
-      for (final like in likes) like.artist,
-      for (final entry in history.take(20)) entry.artist,
+    // Liked artists come first, the most liked first. History is only a seed
+    // when the user has no likes yet, so random old artists cannot flood the
+    // wave.
+    final weight = <String, int>{};
+    for (final like in likes) {
+      final key = normalizeText(like.artist);
+      if (key.isEmpty) continue;
+      weight.update(key, (value) => value + 1, ifAbsent: () => 1);
+    }
+    if (weight.isEmpty) {
+      for (final entry in history.take(20)) {
+        final key = normalizeText(entry.artist);
+        if (key.isEmpty) continue;
+        weight.update(key, (value) => value + 1, ifAbsent: () => 1);
+      }
+    }
+    final ordered = weight.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+    final artists = <String>[
+      for (final entry in ordered.take(_seedLimit))
+        _originalName(entry.key, likes, history),
     ];
-    final unique = <String>{};
-    for (final artist in seedArtists) {
-      final key = normalizeText(artist);
-      if (key.isEmpty || !unique.add(key)) continue;
-      if (unique.length > _seedLimit) break;
+
+    final List<String> queries;
+    if (artists.isEmpty) {
+      queries = [state.mood.genre, '${state.mood.genre} mix'];
+    } else {
+      // 75-80% of the queries circle the liked artists: the artist, features,
+      // remixes and the same mood. Only 20-25% are broad genre searches.
+      final artistQueries = <String>[
+        for (final artist in artists) ...[
+          artist,
+          '$artist feat',
+          '$artist remix',
+          '$artist ${state.mood.genre}',
+        ],
+      ];
+      final generic = likes.isEmpty
+          ? <String>[
+              state.mood.genre,
+              '${state.mood.genre} mix',
+              '${state.mood.genre} hits',
+            ]
+          : <String>[
+              '${state.mood.genre} hits',
+              '${state.mood.genre} pop hip hop',
+            ];
+      final genericCount = math.max(2, (artistQueries.length / 4).ceil());
+      final picked = <String>[];
+      var i = 0;
+      while (picked.length < genericCount * 4) {
+        picked.add(artistQueries[i % artistQueries.length]);
+        i++;
+      }
+      queries = [...picked, ...generic.take(genericCount)];
     }
 
-    final artists = [
-      for (final entry in unique) _originalName(entry, likes, history),
-    ];
-    final base = <String>[
-      if (artists.isEmpty) ...[
-        state.mood.genre,
-        '${state.mood.genre} mix',
-      ] else ...[
-        for (final artist in artists) '$artist ${state.mood.genre}',
-        ...artists,
-        state.mood.genre,
-      ],
-    ];
-
-    // Starting language balance: fades out as likes accumulate.
+    // Starting language balance for an empty library only: with likes the
+    // artist queries define the taste better than a country label.
     final skewWeight = (1.0 - _likesCount / 25.0).clamp(0.0, 1.0);
     final systemRu = ui.PlatformDispatcher.instance.locale.languageCode == 'ru';
     final skewQueries = <String>[];
-    if (state.language == LanguageFilter.any && skewWeight > 0) {
+    if (likes.isEmpty &&
+        state.language == LanguageFilter.any &&
+        skewWeight > 0) {
       final count = (skewWeight * 4).round().clamp(1, 4);
       if (systemRu) {
         const russian = [
@@ -373,17 +437,17 @@ final class MySpaceController extends Notifier<MySpaceState> {
       }
     }
 
-    if (state.language == LanguageFilter.ru) {
+    if (likes.isEmpty && state.language == LanguageFilter.ru) {
       _queries = [
         'русская музыка',
         'русский поп',
         'русский рок',
         'русский рэп',
-        ...base.map((q) => '$q русский'),
+        ...queries.map((q) => '$q русский'),
         ...skewQueries,
       ];
     } else {
-      _queries = [...base, ...skewQueries];
+      _queries = [...queries, ...skewQueries];
     }
     _queries = List<String>.from(_queries)..shuffle(math.Random());
     _cursor = 0;
