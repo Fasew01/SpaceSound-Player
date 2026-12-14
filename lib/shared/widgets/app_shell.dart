@@ -82,17 +82,7 @@ class _AppShellState extends ConsumerState<AppShell>
       _Tab(Icons.library_music_outlined, Icons.library_music, l10n.navLibrary),
       _Tab(Icons.settings_outlined, Icons.settings, l10n.navSettings),
     ];
-    final miniPlayer = AnimatedSlide(
-      offset: hasTrack ? Offset.zero : const Offset(0, 1),
-      duration: Motion.slow,
-      curve: Motion.spring,
-      child: AnimatedOpacity(
-        opacity: hasTrack ? 1.0 : 0.0,
-        duration: Motion.base,
-        curve: Motion.settle,
-        child: const MiniPlayer(),
-      ),
-    );
+    final miniPlayer = _MiniPlayerSlot(visible: hasTrack);
 
     if (MediaQuery.sizeOf(context).width >= _railBreakpoint) {
       return Scaffold(
@@ -147,6 +137,71 @@ class _AppShellState extends ConsumerState<AppShell>
               ],
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Grows, fades and slides the mini player, so the page never jumps.
+class _MiniPlayerSlot extends StatefulWidget {
+  const _MiniPlayerSlot({required this.visible});
+
+  final bool visible;
+
+  @override
+  State<_MiniPlayerSlot> createState() => _MiniPlayerSlotState();
+}
+
+class _MiniPlayerSlotState extends State<_MiniPlayerSlot>
+    with SingleTickerProviderStateMixin {
+  static const Duration _duration = Duration(milliseconds: 420);
+
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: _duration,
+    value: widget.visible ? 1 : 0,
+  );
+  late final Animation<double> _curved = CurvedAnimation(
+    parent: _controller,
+    curve: Curves.easeOutCubic,
+  );
+
+  @override
+  void didUpdateWidget(covariant _MiniPlayerSlot oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.visible == oldWidget.visible) return;
+    if (widget.visible) {
+      _controller.forward();
+    } else {
+      _controller.reverse();
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedSize(
+      duration: _duration,
+      curve: Curves.easeOutCubic,
+      alignment: Alignment.bottomCenter,
+      child: SizeTransition(
+        sizeFactor: _curved,
+        alignment: Alignment.bottomCenter,
+        child: FadeTransition(
+          opacity: _curved,
+          child: SlideTransition(
+            position: Tween<Offset>(
+              begin: const Offset(0, 0.4),
+              end: Offset.zero,
+            ).animate(_curved),
+            child: const MiniPlayer(),
+          ),
         ),
       ),
     );

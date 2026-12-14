@@ -99,25 +99,41 @@ final class MySpaceController extends Notifier<MySpaceState> {
   Set<String> _favoriteGenres = <String>{};
   int _likesCount = 0;
 
-  @override
-  MySpaceState build() => const MySpaceState();
+  /// Short pause before the network work starts, so fast chip taps cost one
+  /// request instead of many.
+  static const Duration _restartDelay = Duration(milliseconds: 250);
 
-  /// Switches the mood and immediately starts the new wave.
-  Future<void> setMood(Mood mood) async {
-    if (mood == state.mood) return;
-    await setFilters(mood: mood);
+  Timer? _restartTimer;
+  Completer<void>? _restartDone;
+  int _generation = 0;
+
+  @override
+  MySpaceState build() {
+    ref.onDispose(() {
+      _restartTimer?.cancel();
+      final done = _restartDone;
+      if (done != null && !done.isCompleted) done.complete();
+    });
+    return const MySpaceState();
   }
 
-  /// Updates filters, clears the old wave and auto-plays the new one.
+  /// Switches the mood and starts the new wave.
+  Future<void> setMood(Mood mood) {
+    if (mood == state.mood) return Future<void>.value();
+    return setFilters(mood: mood);
+  }
+
+  /// Updates the selected filter at once and restarts the wave in background.
   ///
-  /// Every chip and the reset button call this. There is no separate play
-  /// button: the first fitting track starts as soon as it arrives.
+  /// The chip repaints on the same frame: no network wait in the tap handler.
+  /// The old wave is cleared and the new one auto-plays after a 250 ms debounce,
+  /// so a burst of taps sends only one search.
   Future<void> setFilters({
     Mood? mood,
     VocalFilter? vocal,
     LanguageFilter? language,
     Familiarity? familiarity,
-  }) async {
+  }) {
     state = MySpaceState(
       mood: mood ?? state.mood,
       vocal: vocal ?? state.vocal,
@@ -126,13 +142,53 @@ final class MySpaceController extends Notifier<MySpaceState> {
       loading: true,
     );
     _reset();
-    // Drop the previous wave now, so the old queue never keeps playing.
-    await ref.read(playbackProvider.notifier).clearWaveQueue();
-    await loadMore();
-    if (state.tracks.isEmpty) return;
-    await ref
-        .read(playbackProvider.notifier)
-        .playAll(state.tracks, index: 0, wave: true);
+
+    // A newer tap wins: finish the old waiter and cancel its pending restart.
+    _restartTimer?.cancel();
+    final previous = _restartDone;
+    if (previous != null && !previous.isCompleted) previous.complete();
+    final done = Completer<void>();
+    _restartDone = done;
+    final generation = ++_generation;
+    _restartTimer = Timer(_restartDelay, () {
+      unawaited(_restartWave(generation, done));
+    });
+    return done.future;
+  }
+
+  /// Clears the old queue, loads a new selection and starts playback.
+  Future<void> _restartWave(int generation, Completer<void> done) async {
+    try {
+      // Let an earlier request finish first, so state updates do not interleave.
+      await _waitForIdle();
+      if (generation != _generation) return;
+      await ref.read(playbackProvider.notifier).clearWaveQueue();
+      if (generation != _generation) return;
+      await loadMore();
+      if (generation != _generation) return;
+      final tracks = state.tracks;
+      if (tracks.isEmpty) return;
+      await ref
+          .read(playbackProvider.notifier)
+          .playAll(tracks, index: 0, wave: true);
+    } catch (error) {
+      if (generation == _generation) {
+        state = state.copyWith(loading: false, error: '$error');
+      }
+    } finally {
+      if (generation == _generation) {
+        if (!done.isCompleted) done.complete();
+      }
+    }
+  }
+
+  /// Waits for an in-flight page, up to a few seconds.
+  Future<void> _waitForIdle() async {
+    final deadline = DateTime.now().add(const Duration(seconds: 5));
+    while ((state.loading || state.loadingMore) &&
+        DateTime.now().isBefore(deadline)) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
   }
 
   /// Loads the next page. Does nothing while a page is in flight.

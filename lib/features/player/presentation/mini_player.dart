@@ -6,19 +6,34 @@ import 'package:spacesound/shared/motion/spring_motion.dart';
 import 'package:spacesound/shared/widgets/cover_art.dart';
 import 'package:spacesound/features/player/playback_controller.dart';
 
-/// Compact player above the navigation bar (spec 8.2). Hidden without a track.
-class MiniPlayer extends ConsumerWidget {
+/// Compact player above the navigation bar (spec 8.2).
+///
+/// It keeps the last track while it fades out, so the layout never jumps.
+class MiniPlayer extends ConsumerStatefulWidget {
   /// Creates the mini player.
   const MiniPlayer({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<MiniPlayer> createState() => _MiniPlayerState();
+}
+
+class _MiniPlayerState extends ConsumerState<MiniPlayer> {
+  PlaybackSnapshot? _last;
+
+  @override
+  Widget build(BuildContext context) {
     final state = ref.watch(playbackProvider);
-    final track = state.current;
-    if (track == null) return const SizedBox.shrink();
+    if (state.current != null) _last = state;
+    final snapshot = state.current != null ? state : _last;
+    final track = snapshot?.current;
+    if (snapshot == null || track == null) return const SizedBox.shrink();
 
     final l10n = AppLocalizations.of(context);
     final colors = Theme.of(context).colorScheme;
+    final wide = MediaQuery.sizeOf(context).width >= 600;
+    final barHeight = wide ? 76.0 : 68.0;
+    final notifier = ref.read(playbackProvider.notifier);
+
     return Material(
       color: colors.surfaceContainerHigh,
       child: InkWell(
@@ -26,65 +41,101 @@ class MiniPlayer extends ConsumerWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            LinearProgressIndicator(value: state.progress, minHeight: 2),
-            ListTile(
-              dense: true,
-              leading: CoverArt(url: track.artworkUrl, size: 40, radius: 8),
-              title: Text(
-                track.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              subtitle: Text(
-                track.artist,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  SpringTap(
-                    scale: 0.86,
-                    child: IconButton(
-                      tooltip: l10n.playerPrevious,
-                      icon: const Icon(Icons.skip_previous),
-                      onPressed: ref.read(playbackProvider.notifier).previous,
-                    ),
-                  ),
-                  SpringTap(
-                    scale: 0.86,
-                    child: IconButton(
-                      tooltip: state.playing
-                          ? l10n.playerPause
-                          : l10n.playerPlay,
-                      icon: Icon(
-                        state.playing ? Icons.pause : Icons.play_arrow,
+            LinearProgressIndicator(
+              value: snapshot.progress,
+              minHeight: 3,
+              backgroundColor: colors.surfaceContainerHighest,
+            ),
+            SizedBox(
+              height: barHeight,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: Row(
+                  children: [
+                    CoverArt(url: track.artworkUrl, size: 52, radius: 10),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            track.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.bodyLarge
+                                ?.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                  fontSize: wide ? 16 : 15,
+                                ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            track.artist,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(color: colors.onSurfaceVariant),
+                          ),
+                        ],
                       ),
-                      onPressed: ref.read(playbackProvider.notifier).togglePlay,
                     ),
-                  ),
-                  SpringTap(
-                    scale: 0.86,
-                    child: IconButton(
-                      tooltip: l10n.playerNext,
-                      icon: const Icon(Icons.skip_next),
-                      onPressed: ref.read(playbackProvider.notifier).next,
-                    ),
-                  ),
-                  SpringTap(
-                    scale: 0.86,
-                    child: IconButton(
-                      tooltip: state.liked
-                          ? l10n.playerUnlike
-                          : l10n.playerLike,
-                      icon: Icon(
-                        state.liked ? Icons.favorite : Icons.favorite_border,
-                        color: state.liked ? colors.error : null,
+                    const SizedBox(width: 4),
+                    SpringTap(
+                      scale: 0.86,
+                      child: IconButton(
+                        tooltip: l10n.playerPrevious,
+                        iconSize: 26,
+                        visualDensity: VisualDensity.compact,
+                        icon: const Icon(Icons.skip_previous_rounded),
+                        onPressed: notifier.previous,
                       ),
-                      onPressed: ref.read(playbackProvider.notifier).toggleLike,
                     ),
-                  ),
-                ],
+                    SpringTap(
+                      scale: 0.86,
+                      child: IconButton.filledTonal(
+                        tooltip: snapshot.playing
+                            ? l10n.playerPause
+                            : l10n.playerPlay,
+                        iconSize: 26,
+                        visualDensity: VisualDensity.compact,
+                        icon: Icon(
+                          snapshot.playing
+                              ? Icons.pause_rounded
+                              : Icons.play_arrow_rounded,
+                        ),
+                        onPressed: notifier.togglePlay,
+                      ),
+                    ),
+                    SpringTap(
+                      scale: 0.86,
+                      child: IconButton(
+                        tooltip: l10n.playerNext,
+                        iconSize: 26,
+                        visualDensity: VisualDensity.compact,
+                        icon: const Icon(Icons.skip_next_rounded),
+                        onPressed: notifier.next,
+                      ),
+                    ),
+                    SpringTap(
+                      scale: 0.86,
+                      child: IconButton(
+                        tooltip: snapshot.liked
+                            ? l10n.playerUnlike
+                            : l10n.playerLike,
+                        iconSize: 26,
+                        visualDensity: VisualDensity.compact,
+                        icon: Icon(
+                          snapshot.liked
+                              ? Icons.favorite_rounded
+                              : Icons.favorite_border_rounded,
+                          color: snapshot.liked ? colors.error : null,
+                        ),
+                        onPressed: notifier.toggleLike,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ],

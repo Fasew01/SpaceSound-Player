@@ -81,6 +81,16 @@ final class DiagnosticsController
         if (full.isEmpty) return const _Probe(CheckStatus.warn, 'no track');
         final track = full.first;
         final uri = await source.resolveStream(track.ref);
+        // Windows gets a merged MP4 file, so check the file itself.
+        if (uri.scheme == 'file') {
+          final file = File.fromUri(uri);
+          final exists = await file.exists();
+          final bytes = exists ? await file.length() : 0;
+          return _Probe(
+            bytes > 0 ? CheckStatus.ok : CheckStatus.fail,
+            'merged MP4, ${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB',
+          );
+        }
         final dio = ref.read(dioProvider);
         final response = await dio.get<ResponseBody>(
           uri.toString(),

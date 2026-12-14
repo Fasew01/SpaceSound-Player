@@ -85,11 +85,13 @@ class _MySpaceScreenState extends ConsumerState<MySpaceScreen>
     }
 
     final notifier = ref.read(mySpaceProvider.notifier);
-    final canvasSize = MediaQuery.sizeOf(context).width >= 600 ? 380.0 : 300.0;
+    final playback = ref.read(playbackProvider.notifier);
+    final canvasSize = MediaQuery.sizeOf(context).width >= 600 ? 340.0 : 290.0;
     final accent = _accentColor(state.mood);
     final trackLabel = playing && current != null
         ? '${current.title} — ${current.artist}'
         : l10n.mySpaceLaunch;
+    final hasCurrent = current != null;
 
     return Stack(
       children: [
@@ -144,45 +146,47 @@ class _MySpaceScreenState extends ConsumerState<MySpaceScreen>
                                 mood: state.mood,
                               ),
                             ),
-                            SpringTap(
-                              scale: 0.88,
-                              onTap: () {
-                                if (state.tracks.isEmpty) {
-                                  notifier.loadMore();
-                                  return;
-                                }
-                                ref
-                                    .read(playbackProvider.notifier)
-                                    .playAll(
-                                      state.tracks,
-                                      index: 0,
-                                      wave: true,
-                                    );
-                              },
-                              child: AnimatedSwitcher(
-                                duration: Motion.base,
-                                switchInCurve: Motion.spring,
-                                switchOutCurve: Motion.settle,
-                                transitionBuilder: (child, animation) =>
-                                    ScaleTransition(
-                                      scale: animation,
-                                      child: child,
-                                    ),
-                                child: Icon(
-                                  playing
-                                      ? Icons.pause_rounded
-                                      : Icons.play_arrow_rounded,
-                                  key: ValueKey(playing),
-                                  size: 42,
-                                  color: accent,
-                                  shadows: [
-                                    Shadow(
-                                      color: accent.withValues(alpha: 0.85),
-                                      blurRadius: 16,
-                                    ),
-                                  ],
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                _OrbitButton(
+                                  icon: Icons.skip_previous_rounded,
+                                  tooltip: l10n.playerPrevious,
+                                  accent: accent,
+                                  onPressed: hasCurrent
+                                      ? playback.previous
+                                      : null,
                                 ),
-                              ),
+                                SizedBox(width: canvasSize * 0.16),
+                                _HolePlayButton(
+                                  playing: playing,
+                                  accent: accent,
+                                  onPressed: () {
+                                    if (state.tracks.isEmpty) {
+                                      notifier.loadMore();
+                                      return;
+                                    }
+                                    final snapshot = ref.read(playbackProvider);
+                                    if (snapshot.wave &&
+                                        snapshot.current != null) {
+                                      playback.togglePlay();
+                                    } else {
+                                      playback.playAll(
+                                        state.tracks,
+                                        index: 0,
+                                        wave: true,
+                                      );
+                                    }
+                                  },
+                                ),
+                                SizedBox(width: canvasSize * 0.16),
+                                _OrbitButton(
+                                  icon: Icons.skip_next_rounded,
+                                  tooltip: l10n.playerNext,
+                                  accent: accent,
+                                  onPressed: hasCurrent ? playback.next : null,
+                                ),
+                              ],
                             ),
                           ],
                         ),
@@ -204,77 +208,7 @@ class _MySpaceScreenState extends ConsumerState<MySpaceScreen>
                       ?.copyWith(color: accent, fontWeight: FontWeight.w600),
                 ),
               ),
-              const SizedBox(height: 12),
-              if (current != null) ...[
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    SpringTap(
-                      scale: 0.86,
-                      child: IconButton(
-                        icon: const Icon(Icons.skip_previous),
-                        onPressed: ref.read(playbackProvider.notifier).previous,
-                      ),
-                    ),
-                    SpringTap(
-                      scale: 0.86,
-                      child: IconButton.filled(
-                        icon: AnimatedSwitcher(
-                          duration: Motion.quick,
-                          switchInCurve: Motion.spring,
-                          transitionBuilder: (child, animation) =>
-                              ScaleTransition(scale: animation, child: child),
-                          child: Icon(
-                            playing ? Icons.pause : Icons.play_arrow,
-                            key: ValueKey(playing),
-                          ),
-                        ),
-                        onPressed: ref
-                            .read(playbackProvider.notifier)
-                            .togglePlay,
-                      ),
-                    ),
-                    SpringTap(
-                      scale: 0.86,
-                      child: IconButton(
-                        icon: const Icon(Icons.skip_next),
-                        onPressed: ref.read(playbackProvider.notifier).next,
-                      ),
-                    ),
-                    SpringTap(
-                      scale: 0.86,
-                      child: IconButton(
-                        icon: AnimatedSwitcher(
-                          duration: Motion.quick,
-                          switchInCurve: Motion.spring,
-                          transitionBuilder: (child, animation) =>
-                              ScaleTransition(scale: animation, child: child),
-                          child: Icon(
-                            ref.watch(playbackProvider.select((s) => s.liked))
-                                ? Icons.favorite
-                                : Icons.favorite_border,
-                            key: ValueKey(
-                              ref.watch(
-                                playbackProvider.select((s) => s.liked),
-                              ),
-                            ),
-                            color:
-                                ref.watch(
-                                  playbackProvider.select((s) => s.liked),
-                                )
-                                ? Theme.of(context).colorScheme.error
-                                : null,
-                          ),
-                        ),
-                        onPressed: ref
-                            .read(playbackProvider.notifier)
-                            .toggleLike,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-              const SizedBox(height: 12),
+              const SizedBox(height: 18),
               if (state.tracks.isEmpty)
                 Text(l10n.mySpaceEmptyTitle, textAlign: TextAlign.center),
               FilledButton.tonal(
@@ -308,145 +242,126 @@ class _MySpaceScreenState extends ConsumerState<MySpaceScreen>
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
       builder: (context) {
-        return StatefulBuilder(
-          builder: (context, setSheetState) {
-            final current = ref.watch(mySpaceProvider);
-            return SafeArea(
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 540),
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: SingleChildScrollView(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+        // Watching the provider is enough: a tap repaints the chip at once.
+        final current = ref.watch(mySpaceProvider);
+        return SafeArea(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 540),
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
                         children: [
-                          Row(
-                            children: [
-                              Text(
-                                l10n.mySpaceTune,
-                                style: Theme.of(context).textTheme.titleLarge,
-                              ),
-                              const Spacer(),
-                              Builder(
-                                builder: (context) {
-                                  final hasFilter =
-                                      current.vocal != VocalFilter.any ||
-                                      current.language != LanguageFilter.any ||
-                                      current.familiarity !=
-                                          Familiarity.balance;
-                                  if (!hasFilter) {
-                                    return const SizedBox.shrink();
-                                  }
-                                  return TextButton(
-                                    onPressed: () async {
-                                      await notifier.setFilters(
-                                        vocal: VocalFilter.any,
-                                        language: LanguageFilter.any,
-                                        familiarity: Familiarity.balance,
-                                      );
-                                      setSheetState(() {});
-                                    },
-                                    child: Text(l10n.mySpaceReset),
-                                  );
-                                },
-                              ),
-                              IconButton(
-                                icon: const Icon(Icons.close_rounded),
-                                onPressed: () => Navigator.pop(context),
-                              ),
-                            ],
+                          Text(
+                            l10n.mySpaceTune,
+                            style: Theme.of(context).textTheme.titleLarge,
                           ),
-                          const SizedBox(height: 16),
-                          _FilterGroup(
-                            title: l10n.mySpaceFilterMood,
-                            children: Mood.values.map((m) {
-                              final label = switch (m) {
-                                Mood.calm => l10n.moodCalm,
-                                Mood.energy => l10n.moodEnergy,
-                                Mood.sad => l10n.mySpaceSad,
-                                Mood.focus => l10n.moodFocus,
-                                Mood.night => l10n.moodNight,
-                                Mood.drive => l10n.mySpaceDrive,
-                              };
-                              return _NeonChip(
-                                label: label,
-                                selected: current.mood == m,
-                                onTap: () async {
-                                  await notifier.setMood(m);
-                                  setSheetState(() {});
-                                },
+                          const Spacer(),
+                          Builder(
+                            builder: (context) {
+                              final hasFilter =
+                                  current.vocal != VocalFilter.any ||
+                                  current.language != LanguageFilter.any ||
+                                  current.familiarity != Familiarity.balance;
+                              if (!hasFilter) {
+                                return const SizedBox.shrink();
+                              }
+                              return TextButton(
+                                onPressed: () => notifier.setFilters(
+                                  vocal: VocalFilter.any,
+                                  language: LanguageFilter.any,
+                                  familiarity: Familiarity.balance,
+                                ),
+                                child: Text(l10n.mySpaceReset),
                               );
-                            }).toList(),
+                            },
                           ),
-                          const SizedBox(height: 12),
-                          _FilterGroup(
-                            title: l10n.mySpaceFilterCharacter,
-                            children: VocalFilter.values.map((v) {
-                              final label = switch (v) {
-                                VocalFilter.any => l10n.mySpaceAny,
-                                VocalFilter.vocal => l10n.mySpaceVocal,
-                                VocalFilter.instrumental =>
-                                  l10n.mySpaceInstrumental,
-                                VocalFilter.remix => l10n.mySpaceRemix,
-                              };
-                              return _NeonChip(
-                                label: label,
-                                selected: current.vocal == v,
-                                onTap: () async {
-                                  await notifier.setFilters(vocal: v);
-                                  setSheetState(() {});
-                                },
-                              );
-                            }).toList(),
+                          IconButton(
+                            icon: const Icon(Icons.close_rounded),
+                            onPressed: () => Navigator.pop(context),
                           ),
-                          const SizedBox(height: 12),
-                          _FilterGroup(
-                            title: l10n.mySpaceFilterLanguage,
-                            children: LanguageFilter.values.map((v) {
-                              final label = switch (v) {
-                                LanguageFilter.any => l10n.mySpaceAny,
-                                LanguageFilter.ru => l10n.mySpaceRu,
-                                LanguageFilter.foreign => l10n.mySpaceForeign,
-                              };
-                              return _NeonChip(
-                                label: label,
-                                selected: current.language == v,
-                                onTap: () async {
-                                  await notifier.setFilters(language: v);
-                                  setSheetState(() {});
-                                },
-                              );
-                            }).toList(),
-                          ),
-                          const SizedBox(height: 12),
-                          _FilterGroup(
-                            title: l10n.mySpaceFilterFamiliarity,
-                            children: Familiarity.values.map((v) {
-                              final label = switch (v) {
-                                Familiarity.favorites => l10n.mySpaceFavorites,
-                                Familiarity.balance => l10n.mySpaceBalance,
-                                Familiarity.discover => l10n.mySpaceDiscover,
-                              };
-                              return _NeonChip(
-                                label: label,
-                                selected: current.familiarity == v,
-                                onTap: () async {
-                                  await notifier.setFilters(familiarity: v);
-                                  setSheetState(() {});
-                                },
-                              );
-                            }).toList(),
-                          ),
-                          const SizedBox(height: 12),
                         ],
                       ),
-                    ),
+                      const SizedBox(height: 16),
+                      _FilterGroup(
+                        title: l10n.mySpaceFilterMood,
+                        children: Mood.values.map((m) {
+                          final label = switch (m) {
+                            Mood.calm => l10n.moodCalm,
+                            Mood.energy => l10n.moodEnergy,
+                            Mood.sad => l10n.mySpaceSad,
+                            Mood.focus => l10n.moodFocus,
+                            Mood.night => l10n.moodNight,
+                            Mood.drive => l10n.mySpaceDrive,
+                          };
+                          return _NeonChip(
+                            label: label,
+                            selected: current.mood == m,
+                            onTap: () => notifier.setMood(m),
+                          );
+                        }).toList(),
+                      ),
+                      const SizedBox(height: 12),
+                      _FilterGroup(
+                        title: l10n.mySpaceFilterCharacter,
+                        children: VocalFilter.values.map((v) {
+                          final label = switch (v) {
+                            VocalFilter.any => l10n.mySpaceAny,
+                            VocalFilter.vocal => l10n.mySpaceVocal,
+                            VocalFilter.instrumental =>
+                              l10n.mySpaceInstrumental,
+                            VocalFilter.remix => l10n.mySpaceRemix,
+                          };
+                          return _NeonChip(
+                            label: label,
+                            selected: current.vocal == v,
+                            onTap: () => notifier.setFilters(vocal: v),
+                          );
+                        }).toList(),
+                      ),
+                      const SizedBox(height: 12),
+                      _FilterGroup(
+                        title: l10n.mySpaceFilterLanguage,
+                        children: LanguageFilter.values.map((v) {
+                          final label = switch (v) {
+                            LanguageFilter.any => l10n.mySpaceAny,
+                            LanguageFilter.ru => l10n.mySpaceRu,
+                            LanguageFilter.foreign => l10n.mySpaceForeign,
+                          };
+                          return _NeonChip(
+                            label: label,
+                            selected: current.language == v,
+                            onTap: () => notifier.setFilters(language: v),
+                          );
+                        }).toList(),
+                      ),
+                      const SizedBox(height: 12),
+                      _FilterGroup(
+                        title: l10n.mySpaceFilterFamiliarity,
+                        children: Familiarity.values.map((v) {
+                          final label = switch (v) {
+                            Familiarity.favorites => l10n.mySpaceFavorites,
+                            Familiarity.balance => l10n.mySpaceBalance,
+                            Familiarity.discover => l10n.mySpaceDiscover,
+                          };
+                          return _NeonChip(
+                            label: label,
+                            selected: current.familiarity == v,
+                            onTap: () => notifier.setFilters(familiarity: v),
+                          );
+                        }).toList(),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
                   ),
                 ),
               ),
-            );
-          },
+            ),
+          ),
         );
       },
     );
@@ -611,35 +526,30 @@ class _CosmicPainter extends CustomPainter {
     final eased = Motion.breath.transform(breath.clamp(0.0, 1.0));
     final horizon = playing ? 1.0 + 0.06 * eased : 1.0;
 
-    // Einstein-ring style gravitational arcs with a soft volumetric glow.
+    // Einstein-ring arcs: two wide glow passes, then a bright core line.
     for (var i = 0; i < 3; i++) {
       final arcRadius = radius * (0.52 + i * 0.13);
-      final paint = Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 3.2
-        ..color = (i == 0 ? primary : secondary).withValues(alpha: 0.95)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 14);
-      // Outer glow pass.
-      final glowPaint = Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 8.0
-        ..color = (i == 0 ? primary : secondary).withValues(alpha: 0.18)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 22);
+      final tint = i == 0 ? primary : secondary;
+      final rect = Rect.fromCircle(center: center, radius: arcRadius);
       final start = t * (i.isEven ? 1.0 : -1.0) + i * 1.1;
-      canvas.drawArc(
-        Rect.fromCircle(center: center, radius: arcRadius),
-        start,
-        math.pi * 1.5,
-        false,
-        glowPaint,
-      );
-      canvas.drawArc(
-        Rect.fromCircle(center: center, radius: arcRadius),
-        start,
-        math.pi * 1.5,
-        false,
-        paint,
-      );
+      final outerGlow = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 16
+        ..color = tint.withValues(alpha: 0.13)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 30);
+      final innerGlow = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 7
+        ..color = tint.withValues(alpha: 0.34)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 14);
+      final core = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.6
+        ..color = tint.withValues(alpha: 1.0)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4);
+      canvas.drawArc(rect, start, math.pi * 1.5, false, outerGlow);
+      canvas.drawArc(rect, start, math.pi * 1.5, false, innerGlow);
+      canvas.drawArc(rect, start, math.pi * 1.5, false, core);
     }
 
     // Tilted accretion-disk threads.
@@ -649,27 +559,28 @@ class _CosmicPainter extends CustomPainter {
     canvas.scale(1.0, 0.38);
 
     final rng = math.Random(7);
-    for (var i = 0; i < 14; i++) {
-      final threadRadius = radius * (0.46 + i * 0.036);
+    for (var i = 0; i < 16; i++) {
+      final threadRadius = radius * (0.44 + i * 0.034);
       final speed = 1 + (i % 3);
       final start = t * speed + i * 0.55;
       final sweep = math.pi * (1.05 + rng.nextDouble() * 0.9);
       final paint = Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.6
+        ..strokeWidth = 1.8
         ..shader =
             SweepGradient(
               colors: [
                 primary.withValues(alpha: 0.0),
-                primary.withValues(alpha: 0.85),
+                primary.withValues(alpha: 0.95),
+                Colors.white.withValues(alpha: 0.95),
                 secondary.withValues(alpha: 1.0),
-                primary.withValues(alpha: 0.7),
+                primary.withValues(alpha: 0.8),
                 primary.withValues(alpha: 0.0),
               ],
             ).createShader(
               Rect.fromCircle(center: Offset.zero, radius: threadRadius),
             )
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5);
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4);
       canvas.drawArc(
         Rect.fromCircle(center: Offset.zero, radius: threadRadius),
         start,
@@ -709,17 +620,33 @@ class _CosmicPainter extends CustomPainter {
       canvas.drawCircle(Offset(x, y), 1.3, particlePaint);
     }
 
-    // Deep black event horizon.
-    final coreRadius = radius * 0.16 * horizon;
-    final corePaint = Paint()..color = const Color(0xFF000000);
+    // Deep black event horizon with a soft photon ring.
+    final coreRadius = radius * 0.15 * horizon;
+    final halo = Paint()
+      ..shader = RadialGradient(
+        colors: [
+          primary.withValues(alpha: 0.30),
+          primary.withValues(alpha: 0.0),
+        ],
+      ).createShader(Rect.fromCircle(center: center, radius: coreRadius * 2.2));
+    canvas.drawCircle(center, coreRadius * 2.2, halo);
+    final corePaint = Paint()
+      ..shader = const RadialGradient(
+        colors: [Color(0xFF000000), Color(0xFF01030A)],
+      ).createShader(Rect.fromCircle(center: center, radius: coreRadius));
     canvas.drawCircle(center, coreRadius, corePaint);
 
     final rimPaint = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.6
-      ..color = primary.withValues(alpha: 0.9)
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5);
+      ..strokeWidth = 2.0
+      ..color = primary.withValues(alpha: 0.95)
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6);
     canvas.drawCircle(center, coreRadius, rimPaint);
+    final thinRim = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 0.9
+      ..color = Colors.white.withValues(alpha: 0.55);
+    canvas.drawCircle(center, coreRadius * 1.04, thinRim);
   }
 
   (Color, Color) _palette(Mood mood) {
@@ -755,6 +682,121 @@ class _FilterGroup extends StatelessWidget {
         const SizedBox(height: 8),
         Wrap(spacing: 8, runSpacing: 8, children: children),
       ],
+    );
+  }
+}
+
+/// Small translucent orbit button next to the black hole.
+class _OrbitButton extends StatelessWidget {
+  const _OrbitButton({
+    required this.icon,
+    required this.tooltip,
+    required this.accent,
+    required this.onPressed,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final Color accent;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = onPressed != null;
+    return SpringTap(
+      scale: 0.9,
+      child: Tooltip(
+        message: tooltip,
+        child: Container(
+          width: 46,
+          height: 46,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: const Color(0x14FFFFFF),
+            border: Border.all(
+              color: accent.withValues(alpha: enabled ? 0.45 : 0.12),
+            ),
+            boxShadow: enabled
+                ? [
+                    BoxShadow(
+                      color: accent.withValues(alpha: 0.26),
+                      blurRadius: 18,
+                      spreadRadius: 1,
+                    ),
+                  ]
+                : null,
+          ),
+          child: IconButton(
+            padding: EdgeInsets.zero,
+            iconSize: 24,
+            color: enabled ? const Color(0xF2FFFFFF) : const Color(0x4DFFFFFF),
+            onPressed: onPressed,
+            icon: Icon(icon),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Large translucent play/pause button in the middle of the black hole.
+class _HolePlayButton extends StatelessWidget {
+  const _HolePlayButton({
+    required this.playing,
+    required this.accent,
+    required this.onPressed,
+  });
+
+  final bool playing;
+  final Color accent;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return SpringTap(
+      scale: 0.92,
+      onTap: onPressed,
+      child: Semantics(
+        button: true,
+        label: playing ? 'Pause' : 'Play',
+        child: Container(
+          width: 84,
+          height: 84,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            gradient: const RadialGradient(
+              colors: [Color(0x40000000), Color(0xE6000000)],
+            ),
+            border: Border.all(
+              color: accent.withValues(alpha: 0.55),
+              width: 1.4,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: accent.withValues(alpha: 0.35),
+                blurRadius: 28,
+                spreadRadius: 3,
+              ),
+            ],
+          ),
+          child: AnimatedSwitcher(
+            duration: Motion.base,
+            switchInCurve: Motion.spring,
+            switchOutCurve: Motion.settle,
+            transitionBuilder: (child, animation) =>
+                ScaleTransition(scale: animation, child: child),
+            child: Icon(
+              playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+              key: ValueKey(playing),
+              size: 44,
+              color: accent,
+              shadows: [
+                Shadow(color: accent.withValues(alpha: 0.9), blurRadius: 18),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
