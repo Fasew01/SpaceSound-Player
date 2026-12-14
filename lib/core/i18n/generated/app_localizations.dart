@@ -335,11 +335,23 @@ abstract class AppLocalizations {
   /// **'Лайки и история появятся позже.'**
   String get libraryEmptyBody;
 
+  /// No description provided for @settingsGeneral.
+  ///
+  /// In ru, this message translates to:
+  /// **'Общие'**
+  String get settingsGeneral;
+
   /// No description provided for @settingsAppearance.
   ///
   /// In ru, this message translates to:
-  /// **'Оформление'**
+  /// **'Внешний вид'**
   String get settingsAppearance;
+
+  /// No description provided for @settingsStorage.
+  ///
+  /// In ru, this message translates to:
+  /// **'Хранилище'**
+  String get settingsStorage;
 
   /// No description provided for @settingsOled.
   ///

@@ -1,3 +1,4 @@
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:spacesound/features/library/presentation/library_screen.dart';
@@ -11,10 +12,14 @@ import 'package:spacesound/features/settings/presentation/diagnostics_screen.dar
 import 'package:spacesound/features/settings/presentation/settings_screen.dart';
 import 'package:spacesound/shared/widgets/app_shell.dart';
 
+/// Root navigator key used for global back navigation (Esc / mouse back).
+final rootNavigatorKey = GlobalKey<NavigatorState>();
+
 /// Global router with the four main tabs (section 8.2).
 final routerProvider = Provider<GoRouter>((ref) {
   return GoRouter(
     initialLocation: '/',
+    navigatorKey: rootNavigatorKey,
     routes: [
       StatefulShellRoute.indexedStack(
         builder: (context, state, navigationShell) =>
@@ -68,6 +73,47 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/player',
         name: 'player',
+        pageBuilder: (context, state) {
+          return CustomTransitionPage(
+            key: state.pageKey,
+            child: const PlayerScreen(),
+            transitionsBuilder:
+                (context, animation, secondaryAnimation, child) {
+                  const curve = Curves.easeOutCubic;
+                  final primary = CurvedAnimation(
+                    parent: animation,
+                    curve: curve,
+                  );
+                  final secondary = CurvedAnimation(
+                    parent: secondaryAnimation,
+                    curve: curve,
+                  );
+                  return Stack(
+                    children: [
+                      FadeTransition(
+                        opacity: secondary,
+                        child: const SizedBox.expand(),
+                      ),
+                      SlideTransition(
+                        position: Tween<Offset>(
+                          begin: const Offset(0, 0.12),
+                          end: Offset.zero,
+                        ).animate(primary),
+                        child: FadeTransition(
+                          opacity: Tween<double>(
+                            begin: 0.0,
+                            end: 1.0,
+                          ).animate(primary),
+                          child: child,
+                        ),
+                      ),
+                    ],
+                  );
+                },
+            transitionDuration: const Duration(milliseconds: 400),
+            reverseTransitionDuration: const Duration(milliseconds: 400),
+          );
+        },
         builder: (context, state) => const PlayerScreen(),
       ),
       GoRoute(

@@ -23,19 +23,31 @@ class ScreenBody extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final wide = MediaQuery.sizeOf(context).width > 800;
+    final canPop = Navigator.canPop(context);
     return SafeArea(
       child: Padding(
-        padding: wide ? const EdgeInsets.fromLTRB(28, 16, 28, 0) : padding,
+        padding: wide ? const EdgeInsets.fromLTRB(16, 12, 16, 0) : padding,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(
-              title,
-              style: wide
-                  ? theme.textTheme.headlineMedium
-                  : theme.textTheme.headlineSmall,
+            Row(
+              children: [
+                if (canPop)
+                  IconButton(
+                    icon: const Icon(Icons.arrow_back),
+                    onPressed: () => Navigator.pop(context),
+                  ),
+                Expanded(
+                  child: Text(
+                    title,
+                    style: wide
+                        ? theme.textTheme.headlineSmall
+                        : theme.textTheme.headlineSmall,
+                  ),
+                ),
+              ],
             ),
-            SizedBox(height: wide ? 20 : 12),
+            SizedBox(height: wide ? 12 : 8),
             Expanded(child: child),
           ],
         ),

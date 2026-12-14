@@ -18,6 +18,7 @@ import 'package:spacesound/core/providers/app_providers.dart';
 import 'package:spacesound/core/providers/audio_providers.dart';
 import 'package:spacesound/core/providers/db_providers.dart';
 import 'package:spacesound/core/providers/network_providers.dart';
+import 'package:spacesound/features/sources/music_source.dart';
 import 'package:spacesound/core/providers/settings_providers.dart';
 import 'package:spacesound/core/storage/settings_repository.dart';
 import 'package:spacesound/core/theme/app_theme.dart';
@@ -30,6 +31,9 @@ import 'package:window_manager/src/legacy/window_listener.dart';
 void main() {
   // Nothing heavy runs before runApp: the window paints on the first frame.
   WidgetsFlutterBinding.ensureInitialized();
+  // Cap the in-memory image cache so covers cannot eat gigabytes of RAM.
+  PaintingBinding.instance.imageCache.maximumSize = 100;
+  PaintingBinding.instance.imageCache.maximumSizeBytes = 50 * 1024 * 1024;
   if (Platform.isWindows) {
     // Native libmpv backend; `just_audio_windows` never runs on Windows.
     MediaKit.ensureInitialized();
@@ -76,11 +80,38 @@ class _SpaceSoundBootstrapState extends State<SpaceSoundBootstrap> {
           loggerProvider.overrideWithValue(appLogger),
           databaseProvider.overrideWithValue(database),
           settingsRepositoryProvider.overrideWithValue(settings),
-          // Stream URLs come from the SoundCloud source; step 6.
+          // Stream URLs come from the source chain (SoundCloud -> Audius).
           streamResolverProvider.overrideWith(
             (ref) => (track) async {
-              final source = await ref.read(soundCloudSourceProvider.future);
-              return source.resolveStream(track);
+              final priority = ref.read(settingsProvider).sourcePriority;
+              // Resolve lazily: try the first source first and only touch the
+              // backups when it fails, so playback never waits on slow nodes.
+              final getters = <Future<MusicSource> Function()>[];
+              Future<MusicSource> sc() =>
+                  ref.read(soundCloudSourceProvider.future);
+              Future<MusicSource> au() => ref.read(audiusSourceProvider.future);
+              Future<MusicSource> yt() =>
+                  ref.read(youtubeSourceProvider.future);
+              switch (priority) {
+                case SourcePriority.audiusFirst:
+                  getters.addAll([au, sc, yt]);
+                case SourcePriority.soundcloudOnly:
+                  getters.add(sc);
+                case SourcePriority.youtubeFirst:
+                  getters.addAll([yt, au, sc]);
+                case SourcePriority.auto:
+                  getters.addAll([sc, au, yt]);
+              }
+              Object? lastError;
+              for (final get in getters) {
+                try {
+                  final source = await get();
+                  return await source.resolveStream(track);
+                } catch (error) {
+                  lastError = error;
+                }
+              }
+              throw lastError ?? StateError('No audio source available');
             },
           ),
         ],

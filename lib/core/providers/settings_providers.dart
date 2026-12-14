@@ -36,6 +36,10 @@ final class SettingsNotifier extends Notifier<AppSettings> {
   void setOnboardingDone(bool done) =>
       _update(state.copyWith(onboardingDone: done));
 
+  /// Changes the preferred audio source order.
+  void setSourcePriority(SourcePriority priority) =>
+      _update(state.copyWith(sourcePriority: priority));
+
   void _update(AppSettings next) {
     state = next;
     unawaited(ref.read(settingsRepositoryProvider).save(next));

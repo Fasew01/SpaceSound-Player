@@ -1,4 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/gestures.dart' show kBackMouseButton;
 import 'package:material_ui/material_ui.dart';
 import 'package:spacesound/core/i18n/generated/app_localizations.dart';
 import 'package:spacesound/core/providers/settings_providers.dart';
@@ -11,22 +13,43 @@ class SpaceSoundApp extends ConsumerWidget {
   /// Creates the app. [locale] pins the UI language, used by tests.
   const SpaceSoundApp({super.key, this.locale});
 
-  /// Fixed UI language; `null` means "take it from the settings".
+  /// Fixed UI language; `null` means \"take it from the settings\".
   final Locale? locale;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final router = ref.watch(routerProvider);
     final settings = ref.watch(settingsProvider);
-    return MaterialApp.router(
-      title: 'SpaceSound',
-      debugShowCheckedModeBanner: false,
-      theme: AppTheme.dark(oled: settings.oled),
-      routerConfig: router,
-      locale: locale ?? _localeFor(settings.language),
-      localeListResolutionCallback: _resolveLocale,
-      localizationsDelegates: AppLocalizations.localizationsDelegates,
-      supportedLocales: AppLocalizations.supportedLocales,
+    return Listener(
+      onPointerDown: (event) {
+        if ((event.buttons & kBackMouseButton) != 0) {
+          final nav = rootNavigatorKey.currentState;
+          if (nav != null && nav.canPop()) nav.pop();
+        }
+      },
+      child: TweenAnimationBuilder<double>(
+        tween: Tween<double>(begin: 0.0, end: 1.0),
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeOut,
+        child: MaterialApp.router(
+          title: 'SpaceSound',
+          debugShowCheckedModeBanner: false,
+          theme: AppTheme.dark(oled: settings.oled),
+          routerConfig: router,
+          locale: locale ?? _localeFor(settings.language),
+          localeListResolutionCallback: _resolveLocale,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          shortcuts: <ShortcutActivator, Intent>{
+            const SingleActivator(LogicalKeyboardKey.escape):
+                const _BackIntent(),
+          },
+          actions: <Type, Action<Intent>>{_BackIntent: _BackAction()},
+        ),
+        builder: (context, value, child) {
+          return Opacity(opacity: value, child: child);
+        },
+      ),
     );
   }
 
@@ -46,5 +69,20 @@ class SpaceSoundApp extends ConsumerWidget {
       if (locale.languageCode == 'ru') return const Locale('ru');
     }
     return const Locale('ru');
+  }
+}
+
+class _BackIntent extends Intent {
+  const _BackIntent();
+}
+
+class _BackAction extends ContextAction<_BackIntent> {
+  @override
+  Object? invoke(_BackIntent intent, [BuildContext? context]) {
+    final ctx = context ?? rootNavigatorKey.currentContext;
+    if (ctx != null && Navigator.canPop(ctx)) {
+      Navigator.pop(ctx);
+    }
+    return null;
   }
 }

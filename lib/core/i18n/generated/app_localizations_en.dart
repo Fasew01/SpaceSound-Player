@@ -132,7 +132,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get libraryEmptyBody => 'Likes and history arrive later.';
 
   @override
+  String get settingsGeneral => 'General';
+
+  @override
   String get settingsAppearance => 'Appearance';
+
+  @override
+  String get settingsStorage => 'Storage';
 
   @override
   String get settingsOled => 'OLED black';

@@ -11,7 +11,14 @@ import 'package:spacesound/core/providers/network_providers.dart';
 import 'package:spacesound/core/providers/settings_providers.dart';
 
 /// What the diagnostics screen checks.
-enum DiagCheck { soundCloud, soundCloudAudio, lrcLib, proxy }
+enum DiagCheck {
+  soundCloud,
+  soundCloudAudio,
+  audius,
+  youtubeMirrors,
+  lrcLib,
+  proxy,
+}
 
 /// Result state of one check.
 enum CheckStatus { idle, running, ok, warn, fail }
@@ -106,6 +113,46 @@ final class DiagnosticsController
               : CheckStatus.fail,
           '$kind, HTTP ${response.statusCode}',
         );
+      case DiagCheck.audius:
+        final client = await ref.read(audiusClientProvider.future);
+        await client.refreshNodes();
+        try {
+          final tracks = await (await ref.read(audiusSourceProvider.future))
+              .searchTracks('audius', limit: 5);
+          // Also verify a stream resolves for a full track.
+          final full = tracks.where((t) => !t.isPreview).toList();
+          if (full.isNotEmpty) {
+            await (await ref.read(audiusSourceProvider.future))
+                .resolveStream(full.first.ref);
+          }
+          return _Probe(
+            tracks.isEmpty ? CheckStatus.warn : CheckStatus.ok,
+            '${client.cachedNodes.length} nodes, ${tracks.length} tracks',
+          );
+        } catch (error) {
+          return _Probe(
+            CheckStatus.fail,
+            '${client.cachedNodes.length} nodes, search failed',
+          );
+        }
+      case DiagCheck.youtubeMirrors:
+        try {
+          final source = await ref.read(youtubeSourceProvider.future);
+          final tracks = await source.searchTracks('music', limit: 5);
+          if (tracks.isEmpty) {
+            return const _Probe(CheckStatus.warn, '0 tracks');
+          }
+          final full = tracks.where((t) => !t.isPreview).toList();
+          if (full.isNotEmpty) {
+            await source.resolveStream(full.first.ref);
+          }
+          return _Probe(
+            CheckStatus.ok,
+            '${tracks.length} tracks, ${full.length} full',
+          );
+        } catch (error) {
+          return const _Probe(CheckStatus.fail, 'search failed');
+        }
       case DiagCheck.lrcLib:
         final dio = ref.read(dioProvider);
         final response = await dio.get<dynamic>(

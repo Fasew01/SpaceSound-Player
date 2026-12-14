@@ -5,6 +5,9 @@ import 'package:spacesound/core/network/proxy_config.dart';
 /// UI language choice.
 enum AppLanguage { system, ru, en }
 
+/// Preferred audio source order.
+enum SourcePriority { auto, youtubeFirst, audiusFirst, soundcloudOnly }
+
 /// Settings that survive a restart (spec 8.7).
 final class AppSettings {
   /// Creates settings with defaults: dark theme, system language, no proxy.
@@ -15,6 +18,7 @@ final class AppSettings {
     this.coverCacheLimitMb = 200,
     this.favoriteGenres = const <String>[],
     this.onboardingDone = false,
+    this.sourcePriority = SourcePriority.auto,
   });
 
   /// OLED black background.
@@ -35,6 +39,9 @@ final class AppSettings {
   /// Whether the onboarding genre picker has been completed.
   final bool onboardingDone;
 
+  /// Preferred audio source order.
+  final SourcePriority sourcePriority;
+
   /// Copy with changed fields.
   AppSettings copyWith({
     bool? oled,
@@ -43,6 +50,7 @@ final class AppSettings {
     int? coverCacheLimitMb,
     List<String>? favoriteGenres,
     bool? onboardingDone,
+    SourcePriority? sourcePriority,
   }) => AppSettings(
     oled: oled ?? this.oled,
     language: language ?? this.language,
@@ -50,6 +58,7 @@ final class AppSettings {
     coverCacheLimitMb: coverCacheLimitMb ?? this.coverCacheLimitMb,
     favoriteGenres: favoriteGenres ?? this.favoriteGenres,
     onboardingDone: onboardingDone ?? this.onboardingDone,
+    sourcePriority: sourcePriority ?? this.sourcePriority,
   );
 }
 
@@ -73,6 +82,7 @@ final class SettingsRepository {
   static const String _coverCacheLimitKey = 'settings.coverCacheLimitMb';
   static const String _favoriteGenresKey = 'settings.favoriteGenres';
   static const String _onboardingDoneKey = 'settings.onboardingDone';
+  static const String _sourcePriorityKey = 'settings.sourcePriority';
 
   /// Plain preferences.
   final SharedPreferences prefs;
@@ -106,6 +116,10 @@ final class SettingsRepository {
       favoriteGenres:
           prefs.getStringList(_favoriteGenresKey) ?? const <String>[],
       onboardingDone: prefs.getBool(_onboardingDoneKey) ?? false,
+      sourcePriority: SourcePriority.values.firstWhere(
+        (value) => value.name == prefs.getString(_sourcePriorityKey),
+        orElse: () => SourcePriority.auto,
+      ),
       language: AppLanguage.values.firstWhere(
         (value) => value.name == prefs.getString(_languageKey),
         orElse: () => AppLanguage.system,
@@ -125,6 +139,7 @@ final class SettingsRepository {
     await prefs.setInt(_coverCacheLimitKey, settings.coverCacheLimitMb);
     await prefs.setStringList(_favoriteGenresKey, settings.favoriteGenres);
     await prefs.setBool(_onboardingDoneKey, settings.onboardingDone);
+    await prefs.setString(_sourcePriorityKey, settings.sourcePriority.name);
     await prefs.setString(_languageKey, settings.language.name);
     await prefs.setString(_proxyKindKey, settings.proxy.kind.name);
     await prefs.setString(_proxyHostKey, settings.proxy.host);

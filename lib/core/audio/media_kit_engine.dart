@@ -18,6 +18,7 @@ final class MediaKitAudioEngine implements AudioEngine {
   /// Turns a track reference into a fresh stream URL.
   final StreamUriResolver resolveStream;
 
+  static Player? _sharedPlayer;
   Player? _player;
   bool _initialized = false;
   int _operationId = 0;
@@ -48,8 +49,15 @@ final class MediaKitAudioEngine implements AudioEngine {
   @override
   Future<void> init() async {
     if (_initialized) return;
-    final player = Player();
+    final player = _sharedPlayer ?? Player();
+    _sharedPlayer = player;
     _player = player;
+    // Keep the libmpv demuxer cache small so streamed audio cannot fill RAM.
+    final native = player.platform;
+    if (native is NativePlayer) {
+      await native.setProperty('demuxer-max-bytes', '${20 * 1024 * 1024}');
+      await native.setProperty('demuxer-max-back-bytes', '${20 * 1024 * 1024}');
+    }
     _subscriptions.addAll(<StreamSubscription<Object?>>[
       player.stream.buffering.listen((buffering) {
         _buffering = buffering;
@@ -85,6 +93,7 @@ final class MediaKitAudioEngine implements AudioEngine {
       } catch (_) {
         // A native shutdown failure must never crash the app.
       }
+      if (_sharedPlayer == player) _sharedPlayer = null;
     }
     await _stateController.close();
     await _completedController.close();

@@ -1,0 +1,178 @@
+import 'package:dio/dio.dart';
+import 'package:spacesound/core/audio/audio_engine.dart';
+import 'package:spacesound/features/sources/models/source_track.dart';
+import 'package:spacesound/features/sources/music_source.dart';
+
+/// Music source backed by the public Piped API.
+///
+/// Searches with `/search?q=...&filter=music_songs` and resolves a playable
+/// audio-only stream through `/streams/{videoId}`, picking the best
+/// `m4a`/`opus`/`webm` stream. Several mirror instances are tried in order.
+final class PipedSource implements MusicSource {
+  /// Creates the source. [instances] are tried in order; [baseUri] is a
+  /// convenience for a single instance.
+  PipedSource({required this.dio, Uri? baseUri, List<Uri>? instances})
+    : instances =
+          instances ?? (baseUri != null ? <Uri>[baseUri] : const <Uri>[]);
+
+  /// HTTP client.
+  final Dio dio;
+
+  /// Mirror instances to try.
+  final List<Uri> instances;
+
+  @override
+  Future<List<SourceTrack>> searchTracks(
+    String query, {
+    int limit = 25,
+    int offset = 0,
+    CancelToken? cancelToken,
+  }) async {
+    Object? lastError;
+    for (final base in instances) {
+      try {
+        final tracks = await _searchOne(base, query, limit, cancelToken);
+        if (tracks.isNotEmpty) return tracks;
+      } catch (error) {
+        lastError = error;
+      }
+    }
+    if (lastError != null) throw lastError;
+    return const <SourceTrack>[];
+  }
+
+  Future<List<SourceTrack>> _searchOne(
+    Uri base,
+    String query,
+    int limit,
+    CancelToken? cancelToken,
+  ) async {
+    final response = await dio.get<dynamic>(
+      '${_base(base)}/search',
+      queryParameters: {'q': query, 'filter': 'music_songs'},
+      cancelToken: cancelToken,
+    );
+    final data = response.data;
+    final items = data is Map<String, dynamic>
+        ? (data['items'] as List? ?? const <dynamic>[])
+        : (data is List ? data : const <dynamic>[]);
+    final out = <SourceTrack>[];
+    for (final raw in items) {
+      if (raw is! Map) continue;
+      final map = raw.cast<String, dynamic>();
+      final url = map['url']?.toString() ?? '';
+      final videoId = _videoIdFromUrl(url);
+      if (videoId == null) continue;
+      final title = map['title']?.toString() ?? '';
+      final uploader =
+          (map['uploaderName'] ?? map['uploader'] ?? map['author'])
+              ?.toString() ??
+          '';
+      final durationRaw = map['duration'];
+      final seconds = durationRaw is num
+          ? durationRaw.toInt()
+          : int.tryParse('$durationRaw') ?? 0;
+      final thumb = map['thumbnail']?.toString();
+      out.add(
+        SourceTrack(
+          source: 'youtube',
+          id: videoId,
+          title: title,
+          artist: uploader,
+          duration: Duration(seconds: seconds),
+          artworkUrl: thumb,
+          isPreview: false,
+        ),
+      );
+      if (out.length >= limit) break;
+    }
+    return out;
+  }
+
+  @override
+  Future<Uri> resolveStream(TrackRef ref) async {
+    Object? lastError;
+    for (final base in instances) {
+      try {
+        final uri = await _resolveOne(base, ref.sourceId);
+        if (uri != null) return uri;
+      } catch (error) {
+        lastError = error;
+      }
+    }
+    throw lastError ??
+        StateError('Piped: no instance could resolve ${ref.sourceId}');
+  }
+
+  Future<Uri?> _resolveOne(Uri base, String videoId) async {
+    final response = await dio.get<dynamic>('${_base(base)}/streams/$videoId');
+    final data = response.data;
+    if (data is! Map<String, dynamic>) return null;
+    final audioStreams = data['audioStreams'];
+    if (audioStreams is! List || audioStreams.isEmpty) return null;
+    final candidates = audioStreams
+        .whereType<Map>()
+        .map((entry) => entry.cast<String, dynamic>())
+        .toList();
+    if (candidates.isEmpty) return null;
+    candidates.sort((a, b) {
+      final prefA = _containerPref(_containerOf(a));
+      final prefB = _containerPref(_containerOf(b));
+      if (prefA != prefB) return prefA.compareTo(prefB);
+      final bitA = (a['bitrate'] as num?)?.toInt() ?? 0;
+      final bitB = (b['bitrate'] as num?)?.toInt() ?? 0;
+      return bitB.compareTo(bitA);
+    });
+    final url = candidates.first['url']?.toString();
+    if (url == null || url.isEmpty) return null;
+    return Uri.tryParse(url);
+  }
+
+  static String _base(Uri base) {
+    var value = base.toString();
+    while (value.endsWith('/')) {
+      value = value.substring(0, value.length - 1);
+    }
+    return value;
+  }
+
+  static String? _videoIdFromUrl(String url) {
+    if (url.isEmpty) return null;
+    final uri = Uri.tryParse(url);
+    if (uri != null) {
+      final v = uri.queryParameters['v'];
+      if (v != null && v.isNotEmpty) return v;
+      final segments = uri.pathSegments;
+      if (segments.isNotEmpty) {
+        final last = segments.last;
+        if (last.isNotEmpty && !last.contains('.')) return last;
+      }
+    }
+    final match = RegExp(r'[?&]v=([^&]+)').firstMatch(url);
+    if (match != null) return match.group(1);
+    return null;
+  }
+
+  static String _containerOf(Map<String, dynamic> stream) {
+    final mime = (stream['mimeType'] ?? stream['type'] ?? '')
+        .toString()
+        .toLowerCase();
+    if (mime.contains('mp4') || mime.contains('m4a')) return 'm4a';
+    if (mime.contains('opus')) return 'opus';
+    if (mime.contains('webm')) return 'webm';
+    return mime;
+  }
+
+  static int _containerPref(String container) {
+    switch (container) {
+      case 'm4a':
+        return 0;
+      case 'opus':
+        return 1;
+      case 'webm':
+        return 2;
+      default:
+        return 3;
+    }
+  }
+}

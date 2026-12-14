@@ -21,13 +21,18 @@ jobs:
           channel: stable
       - run: flutter pub get
       - run: flutter build windows --release
+      - name: Install Inno Setup
+        run: choco install innosetup -y
+      - run: iscc windows/installer/spacesound.iss
       - name: Zip Windows build
         run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath spacesound-windows.zip
       - name: Upload Windows artifact
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
-          files: spacesound-windows.zip
+          files: |
+            spacesound-windows.zip
+            build/windows/installer/SpaceSound-Setup.exe
 
   build-android:
     runs-on: ubuntu-latest
@@ -72,12 +77,14 @@ jobs:
           channel: stable
       - run: flutter pub get
       - run: flutter build ios --release --no-codesign
-      - name: Zip iOS build
+      - name: Package iOS as .ipa
         run: |
-          cd build/ios/iphoneos
-          zip -r ../../../spacesound-ios.zip Runner.app
+          mkdir -p build/ios/Payload
+          cp -R build/ios/iphoneos/Runner.app build/ios/Payload/
+          cd build/ios
+          zip -r spacesound-ios.ipa Payload
       - name: Upload iOS artifact
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
-          files: spacesound-ios.zip
+          files: spacesound-ios.ipa

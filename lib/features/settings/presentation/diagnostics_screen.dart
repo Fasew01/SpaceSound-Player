@@ -135,6 +135,8 @@ class _CheckTile extends ConsumerWidget {
   String _title(AppLocalizations l10n, DiagCheck check) => switch (check) {
     DiagCheck.soundCloud => l10n.diagSoundCloud,
     DiagCheck.soundCloudAudio => l10n.diagSoundCloudAudio,
+    DiagCheck.audius => 'Audius',
+    DiagCheck.youtubeMirrors => 'YouTube-зеркала',
     DiagCheck.lrcLib => l10n.diagLrcLib,
     DiagCheck.proxy => l10n.diagProxy,
   };

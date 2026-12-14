@@ -131,7 +131,13 @@ class AppLocalizationsRu extends AppLocalizations {
   String get libraryEmptyBody => 'Лайки и история появятся позже.';
 
   @override
-  String get settingsAppearance => 'Оформление';
+  String get settingsGeneral => 'Общие';
+
+  @override
+  String get settingsAppearance => 'Внешний вид';
+
+  @override
+  String get settingsStorage => 'Хранилище';
 
   @override
   String get settingsOled => 'OLED-чёрный';

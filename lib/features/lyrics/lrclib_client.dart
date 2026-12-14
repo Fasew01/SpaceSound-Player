@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:dio/dio.dart';
 import 'package:spacesound/features/lyrics/lrc_parser.dart';
 
@@ -53,8 +55,71 @@ final class LrcLibClient {
     }
 
     final cleaned = _clean(title);
-    final byText = await _get('/search', {'q': cleaned}, search: true);
-    return _best(byText, cleaned, duration, relaxed: true);
+    final byText = await _get(r'/search', {'q': cleaned}, search: true);
+    final searched = _best(byText, cleaned, duration, relaxed: true);
+    if (searched != null) return searched;
+
+    // LrcLib did not find anything — try the exact artist + clean title.
+    final exact = await _get('/search', {
+      'q': '$artist $cleaned',
+    }, search: true);
+    final exactSearched = _best(exact, cleaned, duration, relaxed: true);
+    if (exactSearched != null) return exactSearched;
+
+    return _lyricsOvh(artist: artist, title: cleaned);
+  }
+
+  /// Fallback to the free lyrics.ovh database: returns plain lyrics only.
+  Future<Lyrics?> _lyricsOvh({
+    required String artist,
+    required String title,
+  }) async {
+    final path = _lyricsOvhPath(artist, title);
+    if (path.isEmpty) return null;
+    try {
+      final response = await _dio.get<String>(
+        path,
+        options: Options(
+          responseType: ResponseType.plain,
+          validateStatus: (status) => status != null && status < 500,
+        ),
+      );
+      if (response.statusCode != 200) return null;
+      final body = (response.data ?? '').trim();
+      if (body.isEmpty) return null;
+      final parsed = _parseLyricsOvh(body);
+      if (parsed == null || parsed.isEmpty) return null;
+      return Lyrics(lines: const [], plain: parsed);
+    } on DioException {
+      return null;
+    }
+  }
+
+  String _lyricsOvhPath(String artist, String title) {
+    final safeArtist = _lyricsOvhSafe(artist);
+    final safeTitle = _lyricsOvhSafe(title);
+    if (safeArtist.isEmpty || safeTitle.isEmpty) return '';
+    return Uri.parse('https://lyrics.ovh/$safeArtist/$safeTitle').toString();
+  }
+
+  static String _lyricsOvhSafe(String value) {
+    final raw = value.toLowerCase().trim();
+    final joined = raw.replaceAll(RegExp(r'[^a-z0-9 ]'), ' ');
+    return joined.trim().replaceAll(RegExp(r' +'), '-');
+  }
+
+  static String? _parseLyricsOvh(String body) {
+    try {
+      final decoded = jsonDecode(body);
+      if (decoded is! Map<String, dynamic>) return null;
+      final lyrics = decoded['lyrics'];
+      if (lyrics is String && lyrics.trim().isNotEmpty) {
+        return lyrics.trim();
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
   }
 
   Future<dynamic> _get(
@@ -154,6 +219,16 @@ final class LrcLibClient {
 
   String _clean(String value) {
     var v = value;
+    // Remove co-author attributions: "(при уч. ...)", "[при уч. ...]",
+    // "при уч. ...", "(совм. с ...)", "совм. с ...", "(feat. ...)", "ft. ...".
+    v = v.replaceAll(
+      RegExp(
+        r'\s*(?:\((при уч\.|совм\. с|feat\.)[^)]*\)'
+        r'|\[(?:при уч\.|совм\. с)[^\]]*\]'
+        r'|(?:при уч\.|совм\. с|feat\.|ft\.)\s+\S.*)',
+      ),
+      '',
+    );
     v = v.replaceAll(
       RegExp(
         r'\s*\([^)]*(?:official|audio|lyrics|slowed|video|visualizer|explicit|hd|4k)[^)]*\)',
@@ -168,12 +243,20 @@ final class LrcLibClient {
       ),
       '',
     );
+    for (final tag in const [
+      r'\s*feat\.?\s*',
+      r'\s*ft\.?\s*',
+      r'\s*\(feat\.?\s*',
+      r'\s*[,\s]+&\s*',
+    ]) {
+      v = v.replaceAll(RegExp(tag, caseSensitive: false), ' ');
+    }
     return v.trim().replaceAll(RegExp(r'\s+'), ' ');
   }
 
   String _titleKey(String value) => value
       .toLowerCase()
-      .replaceAll(RegExp(r'\(.*?\)|\[.*?\]'), ' ')
+      .replaceAll(RegExp(r'\(.*?\)|\[.*\]'), ' ')
       .replaceAll(RegExp(r'[^a-z0-9]+'), '')
       .trim();
 }

@@ -55,6 +55,12 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
           ? null
           : AppBar(
               title: Text(l10n.playerNowPlaying),
+              leading: Navigator.canPop(context)
+                  ? IconButton(
+                      icon: const Icon(Icons.arrow_back),
+                      onPressed: () => context.pop(),
+                    )
+                  : null,
               actions: [
                 SpringTap(
                   scale: 0.86,
@@ -297,6 +303,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                     url: track.artworkUrl,
                     size: side,
                     radius: 24,
+                    memCacheWidth: 500,
+                    memCacheHeight: 500,
                   ),
                 );
               },
@@ -535,6 +543,8 @@ class _HoverCoverState extends State<_HoverCover> {
                   url: widget.track.artworkUrl,
                   size: widget.size,
                   radius: 0,
+                  memCacheWidth: 500,
+                  memCacheHeight: 500,
                 ),
               ),
             ),

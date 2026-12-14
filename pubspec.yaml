@@ -4,13 +4,14 @@ publish_to: 'none'
 
 # App version. Development builds stay at 0.0.1+1 until the first public
 # release (see docs/DECISIONS.md and the project spec, section 15.4).
-version: 1.5.2+1
+version: 1.5.3+1
 
 environment:
   sdk: ^3.14.3
 
 # Versions are pinned exactly (no caret). Add packages with
 # `flutter pub add <package>`, then pin the resolved version.
+
 dependencies:
   flutter:
     sdk: flutter
@@ -60,9 +61,22 @@ dev_dependencies:
   mocktail: 1.0.5
   build_runner: 2.17.1
   drift_dev: 2.36.0
+  flutter_launcher_icons: ^0.14.3
 
 flutter:
   generate: true
   uses-material-design: true
   assets:
     - assets/mirrors.json
+    - assets/brand/
+
+flutter_launcher_icons:
+  image_path: "assets/brand/app_icon.png"
+  android: true
+  ios: true
+  remove_alpha_ios: true
+  adaptive_icon_background: "#060814"
+  adaptive_icon_foreground: "assets/brand/app_icon_transparent.png"
+  windows:
+    generate: true
+    icon_size: 256

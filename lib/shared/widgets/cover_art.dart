@@ -4,7 +4,14 @@ import 'package:material_ui/material_ui.dart';
 /// Square cover image with a placeholder and a disk cache.
 class CoverArt extends StatelessWidget {
   /// Creates a cover.
-  const CoverArt({super.key, this.url, this.size, this.radius = 12});
+  const CoverArt({
+    super.key,
+    this.url,
+    this.size,
+    this.radius = 12,
+    this.memCacheWidth,
+    this.memCacheHeight,
+  });
 
   /// Image URL, or `null` for the placeholder.
   final String? url;
@@ -14,6 +21,12 @@ class CoverArt extends StatelessWidget {
 
   /// Corner radius.
   final double radius;
+
+  /// Maximum width kept in the in-memory image cache.
+  final int? memCacheWidth;
+
+  /// Maximum height kept in the in-memory image cache.
+  final int? memCacheHeight;
 
   @override
   Widget build(BuildContext context) {
@@ -27,6 +40,8 @@ class CoverArt extends StatelessWidget {
         : CachedNetworkImage(
             imageUrl: url!,
             fit: BoxFit.cover,
+            memCacheWidth: memCacheWidth ?? 150,
+            memCacheHeight: memCacheHeight ?? 150,
             placeholder: (_, _) => placeholder,
             errorWidget: (_, _, _) => placeholder,
           );

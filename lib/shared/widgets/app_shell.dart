@@ -2,6 +2,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:spacesound/core/i18n/generated/app_localizations.dart';
 import 'package:spacesound/features/player/playback_controller.dart';
 import 'package:spacesound/features/player/presentation/mini_player.dart';
@@ -34,6 +35,33 @@ class _AppShellState extends ConsumerState<AppShell>
     curve: Motion.settle,
   );
   int _lastIndex = 0;
+  bool _collapsed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadCollapsed();
+  }
+
+  Future<void> _loadCollapsed() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    setState(() {
+      _collapsed =
+          prefs.getBool('sidebar.collapsed') ??
+          prefs.getBool('sidebarCollapsed') ??
+          prefs.getBool('sidebar_collapsed') ??
+          false;
+    });
+  }
+
+  Future<void> _setCollapsed(bool value) async {
+    setState(() => _collapsed = value);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('sidebar.collapsed', value);
+    await prefs.setBool('sidebarCollapsed', value);
+    await prefs.setBool('sidebar_collapsed', value);
+  }
 
   @override
   void dispose() {
@@ -84,7 +112,8 @@ class _AppShellState extends ConsumerState<AppShell>
     ];
     final miniPlayer = _MiniPlayerSlot(visible: hasTrack);
 
-    if (MediaQuery.sizeOf(context).width >= _railBreakpoint) {
+    final isWide = MediaQuery.sizeOf(context).width >= _railBreakpoint;
+    if (isWide) {
       return Scaffold(
         body: SafeArea(
           child: Column(
@@ -96,6 +125,8 @@ class _AppShellState extends ConsumerState<AppShell>
                       tabs: tabs,
                       selectedIndex: widget.navigationShell.currentIndex,
                       onSelect: _select,
+                      collapsed: _collapsed,
+                      onToggle: () => _setCollapsed(!_collapsed),
                     ),
                     const VerticalDivider(width: 1),
                     Expanded(child: _animatedTab(widget.navigationShell)),
@@ -201,55 +232,97 @@ class _MiniPlayerSlotState extends State<_MiniPlayerSlot>
   }
 }
 
-/// Wide, labelled desktop sidebar in the style of a music service.
+/// Desktop sidebar that can collapse to a narrow icon rail.
 class _DesktopSidebar extends StatelessWidget {
   const _DesktopSidebar({
     required this.tabs,
     required this.selectedIndex,
     required this.onSelect,
+    required this.collapsed,
+    required this.onToggle,
   });
 
   final List<_Tab> tabs;
   final int selectedIndex;
   final ValueChanged<int> onSelect;
+  final bool collapsed;
+  final VoidCallback onToggle;
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    return Container(
-      width: 220,
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeInOut,
+      width: collapsed ? 72 : 240,
       color: colors.surfaceContainer,
-      padding: const EdgeInsets.fromLTRB(14, 20, 14, 14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(8, 0, 8, 24),
-            child: Row(
-              children: [
-                Icon(Icons.public, color: colors.primary, size: 28),
-                const SizedBox(width: 10),
-                Text(
-                  'SpaceSound',
-                  style: Theme.of(context).textTheme.titleLarge
-                      ?.copyWith(fontWeight: FontWeight.w700),
+      padding: EdgeInsets.fromLTRB(
+        collapsed ? 8 : 14,
+        16,
+        collapsed ? 8 : 14,
+        12,
+      ),
+      child: ClipRect(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (!collapsed)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(8, 0, 8, 20),
+                child: Row(
+                  children: [
+                    Image.asset(
+                      'assets/brand/app_icon_transparent.png',
+                      width: 28,
+                      height: 28,
+                    ),
+                    const SizedBox(width: 10),
+                    Text(
+                      'SpaceSound',
+                      style: Theme.of(context).textTheme.titleMedium
+                          ?.copyWith(fontWeight: FontWeight.w700),
+                    ),
+                  ],
                 ),
-              ],
-            ),
-          ),
-          for (var index = 0; index < tabs.length; index++)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: _SidebarItem(
-                icon: index == selectedIndex
-                    ? tabs[index].selectedIcon
-                    : tabs[index].icon,
-                label: tabs[index].label,
-                selected: index == selectedIndex,
-                onTap: () => onSelect(index),
+              )
+            else
+              Padding(
+                padding: const EdgeInsets.only(bottom: 16),
+                child: Image.asset(
+                  'assets/brand/app_icon_transparent.png',
+                  width: 28,
+                  height: 28,
+                ),
+              ),
+            for (var index = 0; index < tabs.length; index++)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Tooltip(
+                  message: collapsed ? tabs[index].label : '',
+                  child: _SidebarItem(
+                    icon: index == selectedIndex
+                        ? tabs[index].selectedIcon
+                        : tabs[index].icon,
+                    label: tabs[index].label,
+                    selected: index == selectedIndex,
+                    collapsed: collapsed,
+                    onTap: () => onSelect(index),
+                  ),
+                ),
+              ),
+            const Spacer(),
+            Align(
+              alignment: collapsed ? Alignment.center : Alignment.centerRight,
+              child: IconButton(
+                tooltip: collapsed ? 'Expand' : 'Collapse',
+                icon: Icon(
+                  collapsed ? Icons.chevron_right : Icons.chevron_left,
+                ),
+                onPressed: onToggle,
               ),
             ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -260,12 +333,14 @@ class _SidebarItem extends StatelessWidget {
     required this.icon,
     required this.label,
     required this.selected,
+    required this.collapsed,
     required this.onTap,
   });
 
   final IconData icon;
   final String label;
   final bool selected;
+  final bool collapsed;
   final VoidCallback onTap;
 
   @override
@@ -273,28 +348,50 @@ class _SidebarItem extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     return Material(
       color: selected ? colors.primaryContainer : Colors.transparent,
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: BorderRadius.circular(12),
       child: InkWell(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(12),
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+          padding: EdgeInsets.symmetric(
+            horizontal: collapsed ? 8 : 12,
+            vertical: 10,
+          ),
           child: Row(
+            mainAxisAlignment: MainAxisAlignment.start,
             children: [
-              Icon(
-                icon,
-                size: 28,
-                color: selected ? colors.onPrimaryContainer : colors.onSurface,
-              ),
-              const SizedBox(width: 14),
-              Text(
-                label,
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                  fontSize: 17,
-                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                  color: selected ? colors.onPrimaryContainer : null,
+              SizedBox(
+                width: 48,
+                child: Center(
+                  child: Icon(
+                    icon,
+                    size: 22,
+                    color: selected
+                        ? colors.onPrimaryContainer
+                        : colors.onSurface,
+                  ),
                 ),
               ),
+              if (!collapsed)
+                if (!collapsed)
+                  Expanded(
+                    child: AnimatedOpacity(
+                      opacity: 1,
+                      duration: const Duration(milliseconds: 120),
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        softWrap: false,
+                        overflow: TextOverflow.fade,
+                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                          fontWeight: selected
+                              ? FontWeight.w700
+                              : FontWeight.w500,
+                          color: selected ? colors.onPrimaryContainer : null,
+                        ),
+                      ),
+                    ),
+                  ),
             ],
           ),
         ),

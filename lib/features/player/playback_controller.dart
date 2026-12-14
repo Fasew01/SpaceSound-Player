@@ -32,6 +32,7 @@ final class PlaybackSnapshot {
     this.shuffle = false,
     this.sleepTimer = SleepTimer.off,
     this.wave = false,
+    this.volume = 1.0,
   });
 
   /// Tracks in play order.
@@ -70,6 +71,9 @@ final class PlaybackSnapshot {
   /// `true` when the queue comes from the My Space wave.
   final bool wave;
 
+  /// Player volume from 0.0 to 1.0.
+  final double volume;
+
   /// Current track, if any.
   SourceTrack? get current =>
       queue.isEmpty || index >= queue.length ? null : queue[index];
@@ -96,6 +100,7 @@ final class PlaybackSnapshot {
     bool? shuffle,
     SleepTimer? sleepTimer,
     bool? wave,
+    double? volume,
   }) {
     return PlaybackSnapshot(
       queue: queue ?? this.queue,
@@ -110,6 +115,7 @@ final class PlaybackSnapshot {
       shuffle: shuffle ?? this.shuffle,
       sleepTimer: sleepTimer ?? this.sleepTimer,
       wave: wave ?? this.wave,
+      volume: volume ?? this.volume,
     );
   }
 }
@@ -120,13 +126,17 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
   static const int _waveAhead = 5;
 
   AudioEngine? _engine;
+  double _volume = 1.0;
+  double _previousVolume = 1.0;
   final List<StreamSubscription<Object?>> _subscriptions = [];
   Timer? _sleepTimer;
+  Timer? _errorTimer;
 
   @override
   PlaybackSnapshot build() {
     ref.onDispose(() {
       _sleepTimer?.cancel();
+      _errorTimer?.cancel();
       for (final subscription in _subscriptions) {
         unawaited(subscription.cancel());
       }
@@ -306,6 +316,25 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
     state = state.copyWith(position: position);
   }
 
+  /// Sets the volume, from 0.0 to 1.0.
+  Future<void> setVolume(double volume) async {
+    _volume = volume.clamp(0.0, 1.0);
+    _previousVolume = _volume;
+    state = state.copyWith(volume: _volume);
+    await _engine?.setVolume(_volume);
+  }
+
+  /// Toggles mute: zeroes the volume and restores it later.
+  Future<void> toggleMute() async {
+    if (_volume > 0) {
+      _volume = 0.0;
+    } else {
+      _volume = _previousVolume;
+    }
+    state = state.copyWith(volume: _volume);
+    await _engine?.setVolume(_volume);
+  }
+
   /// Adds [track] to the end of the queue, or starts it when the queue is empty.
   Future<void> enqueue(SourceTrack track) async {
     if (state.queue.isEmpty) {
@@ -422,13 +451,18 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
   Future<void> _loadCurrent() async {
     final track = state.current;
     if (track == null) return;
-    final engine = await _ensureEngine();
-    await engine.stop();
+    // A new track resets stale data: position, like flag and error.
+    _cancelErrorTimer();
     state = state.copyWith(
       processing: ProcessingState.loading,
       duration: track.duration,
       playing: false,
+      position: Duration.zero,
+      liked: false,
+      clearError: true,
     );
+    final engine = await _ensureEngine();
+    await engine.stop();
     try {
       await engine.load(track.ref);
       await engine.play();
@@ -438,11 +472,7 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
       if (error is LoadCancelledException) {
         return;
       }
-      state = state.copyWith(
-        playing: false,
-        processing: ProcessingState.idle,
-        error: '$error',
-      );
+      _showError('$error');
       final queue = [...state.queue];
       if (queue.length > 1) {
         queue.removeAt(state.index.clamp(0, queue.length - 1));
@@ -485,6 +515,25 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
     await ref.read(queueRepositoryProvider).save(state.queue);
     final liked = await ref.read(likesRepositoryProvider).isLiked(track.ref);
     state = state.copyWith(liked: liked);
+  }
+
+  /// Shows an error and hides the banner automatically after 3 seconds.
+  void _showError(String message) {
+    state = state.copyWith(
+      playing: false,
+      processing: ProcessingState.idle,
+      error: message,
+    );
+    _errorTimer?.cancel();
+    _errorTimer = Timer(const Duration(seconds: 3), () {
+      state = state.copyWith(clearError: true);
+    });
+  }
+
+  /// Cancels the pending automatic hide of an error.
+  void _cancelErrorTimer() {
+    _errorTimer?.cancel();
+    _errorTimer = null;
   }
 
   AudioProcessingState _mapAudioProcessing(ProcessingState state) =>
@@ -560,15 +609,7 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
         }),
       )
       ..add(engine.completedStream.listen((_) => unawaited(_onCompleted())))
-      ..add(
-        engine.errorStream.listen(
-          (error) => state = state.copyWith(
-            playing: false,
-            processing: ProcessingState.idle,
-            error: '$error',
-          ),
-        ),
-      );
+      ..add(engine.errorStream.listen((error) => _showError('$error')));
     return engine;
   }
 

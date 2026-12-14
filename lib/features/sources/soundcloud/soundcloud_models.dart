@@ -1,4 +1,21 @@
+import 'package:dio/dio.dart';
 import 'package:spacesound/features/sources/models/source_track.dart';
+
+/// A SoundCloud track reference that carries a shared cancel token, so the
+/// player can cancel the in-flight network request when the track is skipped.
+final class SoundCloudTrackRef {
+  /// Creates a reference.
+  SoundCloudTrackRef({required this.source, required this.sourceId});
+
+  /// Source name, for example `'soundcloud'`.
+  final String source;
+
+  /// Source-scoped id of the track.
+  final String sourceId;
+
+  /// Shared token cancelled when this track is dropped.
+  CancelToken? cancelToken;
+}
 
 /// One SoundCloud media transcoding.
 final class SoundCloudTranscoding {
@@ -179,7 +196,7 @@ final class SoundCloudTrack {
     if (value is! String) return const <String>[];
     return value
         .toLowerCase()
-        .split(RegExp(r'[\s"]+'))
+        .split(RegExp(r'[\\s\"]+'))
         .where((tag) => tag.trim().length > 1)
         .toSet()
         .toList(growable: false);
