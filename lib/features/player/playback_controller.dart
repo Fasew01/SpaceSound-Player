@@ -251,6 +251,17 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
     unawaited(ref.read(queueRepositoryProvider).save(state.queue));
   }
 
+  /// Drops every track after the current one.
+  ///
+  /// In a My Space wave the controller refills the upcoming list at once, so
+  /// the user does not have to skip a track to get new music.
+  Future<void> clearUpcoming() async {
+    if (state.queue.isEmpty) return;
+    final queue = state.queue.take(state.index + 1).toList(growable: false);
+    state = state.copyWith(queue: List<SourceTrack>.unmodifiable(queue));
+    await ref.read(queueRepositoryProvider).save(state.queue);
+  }
+
   /// Goes to the previous track.
   Future<void> previous() async {
     if (state.queue.isEmpty || state.index == 0) return;

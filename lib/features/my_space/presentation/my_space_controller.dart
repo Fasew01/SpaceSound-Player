@@ -85,6 +85,12 @@ final class MySpaceController extends Notifier<MySpaceState> {
   static const int _seedLimit = 6;
   static const int _cycles = 5;
 
+  /// Tracks kept ready ahead of the current one. The same number the player
+  /// uses for the sliding window.
+  static const int _queueAhead = 5;
+  bool _refillInFlight = false;
+  (int, int)? _lastQueueSignature;
+
   final Set<String> _seen = <String>{};
   final Set<String> _sessionPlayed = <String>{};
 
@@ -110,12 +116,44 @@ final class MySpaceController extends Notifier<MySpaceState> {
 
   @override
   MySpaceState build() {
+    // Keep the wave ready on its own: when the queue is cleared or fewer than
+    // five tracks stay ahead, fetch new ones at once instead of waiting for
+    // the user to press Next.
+    ref.listen<PlaybackSnapshot>(playbackProvider, (previous, next) {
+      if (!next.wave || next.current == null) return;
+      final remaining = next.queue.length - next.index - 1;
+      final signature = (next.queue.length, next.index);
+      if (remaining >= _queueAhead) {
+        _lastQueueSignature = signature;
+        return;
+      }
+      // The listener also fires on every position tick. Only a real queue
+      // change should start a fetch.
+      if (signature == _lastQueueSignature) return;
+      _lastQueueSignature = signature;
+      unawaited(_refillQueue(_queueAhead - remaining));
+    });
     ref.onDispose(() {
       _restartTimer?.cancel();
       final done = _restartDone;
       if (done != null && !done.isCompleted) done.complete();
     });
     return const MySpaceState();
+  }
+
+  /// Appends [missing] fresh wave tracks to the live queue.
+  Future<void> _refillQueue(int missing) async {
+    if (_refillInFlight) return;
+    _refillInFlight = true;
+    try {
+      final fresh = await upcoming(count: missing.clamp(1, _queueAhead));
+      if (fresh.isEmpty) return;
+      ref.read(playbackProvider.notifier).appendToQueue(fresh);
+    } catch (_) {
+      // A network error must not break playback.
+    } finally {
+      _refillInFlight = false;
+    }
   }
 
   /// Switches the mood and starts the new wave.
@@ -279,6 +317,7 @@ final class MySpaceController extends Notifier<MySpaceState> {
     final scored = <({SourceTrack track, int score})>[];
     for (final track in found) {
       if (!isRecommendable(track, state.mood)) continue;
+      if (!languageAllowed(track, state.language, state.vocal)) continue;
       if (state.vocal == VocalFilter.vocal) {
         final haystack = '${track.title} ${track.artist}'.toLowerCase();
         if (haystack.contains('instrumental') ||

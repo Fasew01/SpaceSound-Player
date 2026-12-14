@@ -116,6 +116,39 @@ bool isRecommendable(SourceTrack track, Mood mood) {
   return duration <= const Duration(minutes: 20) || duration <= mood.longest;
 }
 
+/// CJK letters: kana, Chinese ideographs and Hangul.
+final RegExp _cjk = RegExp(r'[\u3040-\u30FF\u4E00-\u9FFF\uAC00-\uD7AF]');
+final RegExp _cyrillic = RegExp(r'[а-яёА-ЯЁ]');
+final RegExp _latin = RegExp(r'[a-z]');
+
+/// Hard language gate for the My Space wave.
+///
+/// The filter is not a score hint here: a track that does not fit the chosen
+/// language never enters the queue. A Russian wave drops every track with CJK
+/// letters and asks for Cyrillic in the title or artist (instrumental tracks
+/// may have a Latin title, but never CJK). A foreign wave drops tracks where
+/// Cyrillic letters dominate Latin ones.
+bool languageAllowed(
+  SourceTrack track,
+  LanguageFilter language,
+  VocalFilter vocal,
+) {
+  final haystack = '${track.title} ${track.artist}';
+  final hasCjk = _cjk.hasMatch(haystack);
+  final cyrillic = _cyrillic.allMatches(haystack).length;
+  final latin = _latin.allMatches(haystack.toLowerCase()).length;
+  switch (language) {
+    case LanguageFilter.ru:
+      if (hasCjk) return false;
+      if (vocal == VocalFilter.instrumental) return true;
+      return cyrillic > 0;
+    case LanguageFilter.foreign:
+      return cyrillic <= latin;
+    case LanguageFilter.any:
+      return true;
+  }
+}
+
 /// Score of one track for the My Space selection (spec 8.3, `matchScore`).
 ///
 /// The score is additive and roughly in the 0..12 range. Higher is better.

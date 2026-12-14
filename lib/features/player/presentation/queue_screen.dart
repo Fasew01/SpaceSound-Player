@@ -23,6 +23,14 @@ class QueueScreen extends ConsumerWidget {
       appBar: AppBar(
         title: Text(l10n.queueTitle),
         leading: BackButton(onPressed: () => context.pop()),
+        actions: [
+          if (state.queue.length > state.index + 1)
+            IconButton(
+              tooltip: l10n.queueClear,
+              icon: const Icon(Icons.playlist_remove),
+              onPressed: () => notifier.clearUpcoming(),
+            ),
+        ],
       ),
       body: state.queue.isEmpty
           ? EmptyState(

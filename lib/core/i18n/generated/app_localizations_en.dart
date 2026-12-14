@@ -102,6 +102,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get playerUnlike => 'Remove like';
 
   @override
+  String get playerMinimize => 'Minimize';
+
+  @override
   String get queueTitle => 'Queue';
 
   @override
@@ -112,6 +115,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get queueRemove => 'Remove';
+
+  @override
+  String get queueClear => 'Clear upcoming';
 
   @override
   String get searchEmptyTitle => 'Type a query';

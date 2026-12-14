@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart' hide RepeatMode;
@@ -352,17 +353,23 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
         Colors.white,
         Colors.transparent,
       ],
-      stops: [0.0, 0.14, 0.86, 1.0],
+      stops: [0.0, 0.08, 0.92, 1.0],
     ).createShader(bounds);
   }
 
   Widget _lines(List<LyricsLine> lines, Duration position) {
     final theme = Theme.of(context);
+    // The embedded karaoke column and the fullscreen dialog share the large
+    // centred style from the desktop reference.
+    final karaoke = widget.embedded || widget.fullscreen;
     final index = LrcParser.currentIndex(lines, position);
     if (index != _highlighted) {
       _highlighted = index;
-      WidgetsBinding.instance.addPostFrameCallback((_) => _scrollTo(index));
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _scrollTo(index, karaoke: karaoke);
+      });
     }
+    final base = theme.textTheme.titleMedium ?? const TextStyle();
     return ListView.builder(
       controller: _controller,
       physics: const BouncingScrollPhysics(
@@ -372,47 +379,42 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
       itemBuilder: (context, i) {
         final active = i == index;
         final distance = index < 0 ? 0 : (i - index).abs();
-        final opacity = active
-            ? 1.0
-            : (distance == 1 ? 0.7 : (distance == 2 ? 0.45 : 0.25));
-        final fontSize = active ? 27.0 : (distance == 1 ? 21.0 : 19.0);
+        final TextStyle style;
+        if (karaoke) {
+          style = base.copyWith(
+            fontSize: active ? 36 : 30,
+            fontWeight: active ? FontWeight.w800 : FontWeight.w700,
+            color: active
+                ? const Color(0xFFFFFFFF)
+                : Colors.white.withValues(alpha: 0.28),
+            height: 1.25,
+          );
+        } else {
+          final opacity = active
+              ? 1.0
+              : (distance == 1 ? 0.7 : (distance == 2 ? 0.45 : 0.25));
+          style = base.copyWith(
+            fontSize: active ? 27 : (distance == 1 ? 21 : 19),
+            fontWeight: active ? FontWeight.w700 : FontWeight.w400,
+            color: theme.colorScheme.onSurfaceVariant.withValues(
+              alpha: opacity,
+            ),
+          );
+        }
         return GestureDetector(
           key: active ? _activeKey : null,
           onTap: () => ref.read(playbackProvider.notifier).seek(lines[i].time),
           child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
+            padding: EdgeInsets.symmetric(vertical: karaoke ? 12 : 8),
             child: Align(
-              alignment: widget.fullscreen
-                  ? Alignment.center
-                  : Alignment.centerLeft,
-              child: AnimatedOpacity(
-                duration: Motion.base,
-                curve: Motion.settle,
-                opacity: opacity,
-                child: AnimatedScale(
-                  scale: active ? 1.0 : 0.97,
-                  duration: Motion.base,
-                  curve: Motion.spring,
-                  child: AnimatedDefaultTextStyle(
-                    duration: Motion.base,
-                    curve: Motion.settle,
-                    style: (theme.textTheme.titleMedium ?? const TextStyle())
-                        .copyWith(
-                          fontSize: fontSize,
-                          color: active
-                              ? const Color(0xFFFFFFFF)
-                              : theme.colorScheme.onSurfaceVariant,
-                          fontWeight: active
-                              ? FontWeight.w700
-                              : FontWeight.w400,
-                        ),
-                    child: Text(
-                      lines[i].text.isEmpty ? '♪' : lines[i].text,
-                      textAlign: widget.fullscreen
-                          ? TextAlign.center
-                          : TextAlign.start,
-                    ),
-                  ),
+              alignment: karaoke ? Alignment.center : Alignment.centerLeft,
+              child: AnimatedDefaultTextStyle(
+                duration: const Duration(milliseconds: 350),
+                curve: Curves.easeInOutCubic,
+                style: style,
+                child: Text(
+                  lines[i].text.isEmpty ? '♪' : lines[i].text,
+                  textAlign: karaoke ? TextAlign.center : TextAlign.start,
                 ),
               ),
             ),
@@ -422,17 +424,26 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
     );
   }
 
-  void _scrollTo(int index) {
+  void _scrollTo(int index, {required bool karaoke}) {
     if (index < 0) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_controller.hasClients) return;
       final context = _activeKey.currentContext;
       if (context == null) return;
-      Scrollable.ensureVisible(
-        context,
-        duration: Motion.slow,
-        curve: Motion.smooth,
-        // The active line sits at 35% from the top: 2-3 past lines above it.
-        alignment: 0.35,
+      final box = context.findRenderObject();
+      if (box is! RenderBox || !box.attached) return;
+      final viewport = RenderAbstractViewport.of(box);
+      // Put the active line at 42% from the top for a soft karaoke glide.
+      final target = viewport
+          .getOffsetToReveal(box, karaoke ? 0.42 : 0.35)
+          .offset;
+      _controller.animateTo(
+        target.clamp(
+          _controller.position.minScrollExtent,
+          _controller.position.maxScrollExtent,
+        ),
+        duration: const Duration(milliseconds: 550),
+        curve: Curves.easeInOutCubic,
       );
     });
   }

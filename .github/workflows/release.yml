@@ -63,7 +63,7 @@ jobs:
     # The arm64 macos-latest pool often has no free runner and the job never
     # starts (v1.4.1 run 49295803477). The Intel pool is much less busy.
     runs-on: macos-15-intel
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2

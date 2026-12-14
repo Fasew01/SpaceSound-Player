@@ -275,6 +275,12 @@ abstract class AppLocalizations {
   /// **'Убрать из избранного'**
   String get playerUnlike;
 
+  /// No description provided for @playerMinimize.
+  ///
+  /// In ru, this message translates to:
+  /// **'Свернуть'**
+  String get playerMinimize;
+
   /// No description provided for @queueTitle.
   ///
   /// In ru, this message translates to:
@@ -298,6 +304,12 @@ abstract class AppLocalizations {
   /// In ru, this message translates to:
   /// **'Убрать'**
   String get queueRemove;
+
+  /// No description provided for @queueClear.
+  ///
+  /// In ru, this message translates to:
+  /// **'Очистить очередь'**
+  String get queueClear;
 
   /// No description provided for @searchEmptyTitle.
   ///
