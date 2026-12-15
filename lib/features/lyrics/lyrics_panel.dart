@@ -417,6 +417,9 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
         },
         child: LayoutBuilder(
           builder: (context, constraints) {
+            final double baseFontSize = constraints.maxWidth >= 600
+                ? 27.0
+                : 23.0;
             return ListView.builder(
               controller: _controller,
               physics: const BouncingScrollPhysics(
@@ -431,18 +434,10 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
                 final intro = index < 0;
                 final bool isCurrent = !softVisual && !intro && offset == 0;
 
-                final FontWeight fontWeight;
-                if (offset == 0) {
-                  fontWeight = FontWeight.w800;
-                } else if (offset.abs() == 1) {
-                  fontWeight = FontWeight.w700;
-                } else if (offset.abs() == 2) {
-                  fontWeight = FontWeight.w600;
-                } else {
-                  fontWeight = FontWeight.w500;
-                }
-
-                final baseStyle = base.copyWith(fontSize: 22, height: 1.35);
+                final baseStyle = base.copyWith(
+                  fontSize: baseFontSize,
+                  height: 1.35,
+                );
 
                 // Target blur, opacity and scale for this line,
                 // relative to the active line index.
@@ -473,12 +468,9 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
                       break;
                   }
                 }
-                final double targetScale = switch (dist) {
-                  0 => 1.08,
-                  1 => 0.98,
-                  2 => 0.95,
-                  _ => 0.94,
-                };
+                final double targetScale = dist == 0
+                    ? 1.10
+                    : (dist == 1 ? 0.94 : 0.88);
 
                 return GestureDetector(
                   key: isCurrent ? _activeKey : null,
@@ -504,7 +496,7 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
                                       : theme.colorScheme.onSurface)
                                   .withValues(alpha: opacity);
                           final style = baseStyle.copyWith(
-                            fontWeight: fontWeight,
+                            fontWeight: FontWeight.w600,
                             color: color,
                           );
                           return ImageFiltered(

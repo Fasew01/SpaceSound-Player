@@ -3,15 +3,15 @@
 
 [Setup]
 AppName=SpaceSound
-AppVersion=1.5.3
+AppVersion=1.5.4
 DefaultDirName={autopf}\SpaceSound
 DefaultGroupName=SpaceSound
 OutputDir=build/windows/installer
 OutputBaseFilename=SpaceSound-Setup
 Compression=lzma
 SolidCompression=yes
-WizardImageFile=assets/brand/installer_wizard.bmp
-SmallBannerImageFile=assets/brand/installer_small.bmp
+WizardImageFile=..\..\assets\brand\installer_wizard.bmp
+WizardSmallImageFile=..\..\assets\brand\installer_small.bmp
 SetupIconFile=windows/runner/resources/app_icon.ico
 LicenseFile=LICENSE
 
