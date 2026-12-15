@@ -6,11 +6,81 @@ import 'package:material_ui/material_ui.dart' hide RepeatMode;
 import 'package:spacesound/core/i18n/generated/app_localizations.dart';
 import 'package:spacesound/features/lyrics/lyrics_panel.dart';
 import 'package:spacesound/shared/widgets/cover_art.dart';
+import 'package:spacesound/shared/widgets/track_context_menu.dart';
 import 'package:spacesound/shared/widgets/cover_backdrop.dart';
 import 'package:spacesound/features/player/playback_controller.dart';
 import 'package:spacesound/features/sources/models/source_track.dart';
 import 'package:spacesound/shared/motion/spring_motion.dart';
 import 'package:spacesound/shared/widgets/empty_state.dart';
+
+/// Opens the playback queue as a bottom sheet above the player.
+///
+/// `useRootNavigator` makes the sheet appear over the fullscreen player on
+/// Android, not inside the player route.
+void openQueueSheet(BuildContext context) {
+  final container = ProviderScope.containerOf(context, listen: false);
+  final state = container.read(playbackProvider);
+  showModalBottomSheet<void>(
+    context: context,
+    useRootNavigator: true,
+    builder: (sheetContext) => QueueBottomSheet(tracks: state.queue),
+  );
+}
+
+/// Bottom sheet with the current queue tracks.
+class QueueBottomSheet extends StatelessWidget {
+  const QueueBottomSheet({super.key, required this.tracks});
+
+  final List<SourceTrack> tracks;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return SafeArea(
+      top: false,
+      child: tracks.isEmpty
+          ? ListView(
+              shrinkWrap: true,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Text(l10n.queueEmptyTitle),
+                ),
+              ],
+            )
+          : ListView(
+              shrinkWrap: true,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Text(
+                    l10n.queueTitle,
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                ),
+                for (final track in tracks)
+                  ListTile(
+                    leading: CoverArt(
+                      url: track.artworkUrl,
+                      size: 40,
+                      radius: 8,
+                    ),
+                    title: Text(
+                      track.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    subtitle: Text(
+                      track.artist,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+              ],
+            ),
+    );
+  }
+}
 
 /// Full-screen player: cover, transport, progress, like and queue.
 class PlayerScreen extends ConsumerStatefulWidget {
@@ -75,7 +145,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                   child: IconButton(
                     tooltip: l10n.queueTitle,
                     icon: const Icon(Icons.queue_music),
-                    onPressed: () => context.push('/queue'),
+                    onPressed: () => openQueueSheet(context),
                   ),
                 ),
                 _LikeButton(
@@ -92,6 +162,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         // switches to "lyrics not found".
         child: wide
             ? SafeArea(
+                top: true,
+                bottom: true,
                 child: Stack(
                   children: [
                     Positioned.fill(
@@ -125,17 +197,23 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                 switchInCurve: Motion.spring,
                 switchOutCurve: Motion.settle,
                 child: SafeArea(
+                  top: true,
+                  bottom: true,
                   key: ValueKey(track.id),
-                  child: _narrowLayout(
-                    context,
-                    track,
-                    state,
-                    notifier,
-                    colors,
-                    l10n,
-                    total,
-                    maxSeconds,
-                    seconds,
+                  child: SizedBox(
+                    width: double.infinity,
+                    height: double.infinity,
+                    child: _narrowLayout(
+                      context,
+                      track,
+                      state,
+                      notifier,
+                      colors,
+                      l10n,
+                      total,
+                      maxSeconds,
+                      seconds,
+                    ),
                   ),
                 ),
               ),
@@ -311,12 +389,23 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
             ),
           ),
           const SizedBox(height: 16),
-          Text(
-            track.title,
-            style: Theme.of(context).textTheme.headlineSmall,
-            maxLines: 2,
-            textAlign: TextAlign.center,
-            overflow: TextOverflow.ellipsis,
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  track.title,
+                  style: Theme.of(context).textTheme.headlineSmall,
+                  maxLines: 2,
+                  textAlign: TextAlign.center,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              TrackContextMenu(
+                track: track,
+                onAddToQueue: () => notifier.enqueue(track),
+                onAddToPlaylist: () => addTrackToPlaylist(context, track),
+              ),
+            ],
           ),
           const SizedBox(height: 4),
           Text(
@@ -575,7 +664,7 @@ class _HoverCoverState extends State<_HoverCover> {
                         child: _CoverAction(
                           icon: Icons.queue_music_rounded,
                           tooltip: l10n.queueTitle,
-                          onPressed: () => context.push('/queue'),
+                          onPressed: () => openQueueSheet(context),
                         ),
                       ),
                       Align(

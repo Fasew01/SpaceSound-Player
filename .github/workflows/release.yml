@@ -27,12 +27,12 @@ jobs:
       - name: Zip Windows build
         run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath spacesound-windows.zip
       - name: Upload Windows artifact
-        uses: softprops/action-gh-release@v2
+        uses: actions/upload-artifact@v4
         with:
-          tag_name: ${{ github.ref_name }}
-          files: |
-            spacesound-windows.zip
+          name: windows-artifacts
+          path: |
             build/windows/installer/SpaceSound-Setup.exe
+            spacesound-windows.zip
 
   build-android:
     runs-on: ubuntu-latest
@@ -59,10 +59,10 @@ jobs:
       - run: flutter pub get
       - run: flutter build apk --release
       - name: Upload Android artifact
-        uses: softprops/action-gh-release@v2
+        uses: actions/upload-artifact@v4
         with:
-          tag_name: ${{ github.ref_name }}
-          files: build/app/outputs/flutter-apk/app-release.apk
+          name: android-artifacts
+          path: build/app/outputs/flutter-apk/app-release.apk
 
   build-ios:
     # The arm64 macos-latest pool often has no free runner and the job never
@@ -84,7 +84,29 @@ jobs:
           cd build/ios
           zip -r spacesound-ios.ipa Payload
       - name: Upload iOS artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-artifacts
+          path: spacesound-ios.ipa
+
+  release:
+    needs: [build-windows, build-android, build-ios]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download all release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: '*'
+          merge-multiple: true
+          path: release-files
+      - name: Create GitHub Release and attach all artifacts
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
-          files: spacesound-ios.ipa
+          files: |
+            release-files/SpaceSound-Setup.exe
+            release-files/spacesound-windows.zip
+            release-files/app-release.apk
+            release-files/spacesound-ios.ipa

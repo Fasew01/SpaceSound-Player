@@ -5,6 +5,7 @@ import 'package:spacesound/core/i18n/generated/app_localizations.dart';
 import 'package:spacesound/features/player/playback_controller.dart';
 import 'package:spacesound/shared/motion/spring_motion.dart';
 import 'package:spacesound/shared/widgets/cover_art.dart';
+import 'package:spacesound/shared/widgets/track_context_menu.dart';
 import 'package:spacesound/shared/widgets/empty_state.dart';
 
 /// Playback queue: reorder is not supported yet, but tracks can be removed.
@@ -77,13 +78,24 @@ class QueueScreen extends ConsumerWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
-                    trailing: SpringTap(
-                      scale: 0.88,
-                      child: IconButton(
-                        tooltip: l10n.queueRemove,
-                        icon: const Icon(Icons.close),
-                        onPressed: () => notifier.removeFromQueue(index),
-                      ),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SpringTap(
+                          scale: 0.88,
+                          child: IconButton(
+                            tooltip: l10n.queueRemove,
+                            icon: const Icon(Icons.close),
+                            onPressed: () => notifier.removeFromQueue(index),
+                          ),
+                        ),
+                        TrackContextMenu(
+                          track: track,
+                          onAddToQueue: () => notifier.enqueue(track),
+                          onAddToPlaylist: () =>
+                              addTrackToPlaylist(context, track),
+                        ),
+                      ],
                     ),
                     onTap: () {
                       notifier.playAt(index);

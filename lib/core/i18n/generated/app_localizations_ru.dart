@@ -158,7 +158,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get languageEn => 'English';
 
   @override
-  String get libraryLikes => 'Лайки';
+  String get libraryLikes => 'Мне нравится';
 
   @override
   String get libraryHistory => 'История';
@@ -377,4 +377,39 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get genreRnb => 'R&B';
+
+  @override
+  String get plCreate => 'Создать плейлист';
+
+  @override
+  String get plAddTo => 'Добавить в плейлист';
+
+  @override
+  String get plNewTitle => 'Новый плейлист';
+
+  @override
+  String get plNameHint => 'Название плейлиста';
+
+  @override
+  String get plRename => 'Переименовать плейлист';
+
+  @override
+  String get plDelete => 'Удалить плейлист';
+
+  @override
+  String get plListenAll => 'Слушать всё';
+
+  @override
+  String get plEmpty => 'Плейлисты пока пусты';
+
+  @override
+  String plTracks(Object count) {
+    return '$count треков';
+  }
+
+  @override
+  String get plCreateAction => 'Создать';
+
+  @override
+  String get plCancel => 'Отмена';
 }

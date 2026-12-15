@@ -392,7 +392,7 @@ abstract class AppLocalizations {
   /// No description provided for @libraryLikes.
   ///
   /// In ru, this message translates to:
-  /// **'Лайки'**
+  /// **'Мне нравится'**
   String get libraryLikes;
 
   /// No description provided for @libraryHistory.
@@ -826,6 +826,72 @@ abstract class AppLocalizations {
   /// In ru, this message translates to:
   /// **'R&B'**
   String get genreRnb;
+
+  /// No description provided for @plCreate.
+  ///
+  /// In ru, this message translates to:
+  /// **'Создать плейлист'**
+  String get plCreate;
+
+  /// No description provided for @plAddTo.
+  ///
+  /// In ru, this message translates to:
+  /// **'Добавить в плейлист'**
+  String get plAddTo;
+
+  /// No description provided for @plNewTitle.
+  ///
+  /// In ru, this message translates to:
+  /// **'Новый плейлист'**
+  String get plNewTitle;
+
+  /// No description provided for @plNameHint.
+  ///
+  /// In ru, this message translates to:
+  /// **'Название плейлиста'**
+  String get plNameHint;
+
+  /// No description provided for @plRename.
+  ///
+  /// In ru, this message translates to:
+  /// **'Переименовать плейлист'**
+  String get plRename;
+
+  /// No description provided for @plDelete.
+  ///
+  /// In ru, this message translates to:
+  /// **'Удалить плейлист'**
+  String get plDelete;
+
+  /// No description provided for @plListenAll.
+  ///
+  /// In ru, this message translates to:
+  /// **'Слушать всё'**
+  String get plListenAll;
+
+  /// No description provided for @plEmpty.
+  ///
+  /// In ru, this message translates to:
+  /// **'Плейлисты пока пусты'**
+  String get plEmpty;
+
+  /// No description provided for @plTracks.
+  ///
+  /// In ru, this message translates to:
+  /// **'{count} треков'**
+  String plTracks(Object count);
+
+  /// No description provided for @plCreateAction.
+  ///
+  /// In ru, this message translates to:
+  /// **'Создать'**
+  String get plCreateAction;
+
+  /// No description provided for @plCancel.
+  ///
+  /// In ru, this message translates to:
+  /// **'Отмена'**
+  String get plCancel;
 }
 
 class _AppLocalizationsDelegate

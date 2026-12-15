@@ -127,3 +127,152 @@ final class QueueRepository {
   /// Empties the saved queue.
   Future<void> clear() => _db.delete(_db.queueItems).go();
 }
+
+/// A user playlist with its tracks.
+class Playlist {
+  /// Creates a playlist.
+  const Playlist({
+    required this.id,
+    required this.name,
+    required this.createdAt,
+    required this.tracks,
+  });
+
+  /// Playlist id.
+  final int id;
+
+  /// Playlist name.
+  final String name;
+
+  /// When the playlist was created.
+  final DateTime createdAt;
+
+  /// Tracks in play order.
+  final List<SourceTrack> tracks;
+}
+
+/// User playlists: create, rename, delete and manage tracks.
+///
+/// Tracks are stored like in the queue: only ids are kept, never stream URLs.
+final class PlaylistRepository {
+  /// Creates the repository.
+  PlaylistRepository(this._db);
+
+  final AppDatabase _db;
+
+  /// Creates a playlist with [name] and returns its id.
+  Future<int> create(String name) async {
+    return _db
+        .into(_db.userPlaylists)
+        .insert(
+          UserPlaylistsCompanion.insert(name: name, createdAt: DateTime.now()),
+        );
+  }
+
+  /// Renames the playlist [id].
+  Future<void> rename(int id, String name) async {
+    await (_db.update(_db.userPlaylists)..where((row) => row.id.equals(id)))
+        .write(UserPlaylistsCompanion(name: Value(name)));
+  }
+
+  /// Deletes the playlist and its tracks.
+  Future<void> remove(int id) async {
+    await _db.transaction(() async {
+      await (_db.delete(
+        _db.playlistTracks,
+      )..where((row) => row.playlistId.equals(id))).go();
+      await (_db.delete(
+        _db.userPlaylists,
+      )..where((row) => row.id.equals(id))).go();
+    });
+  }
+
+  /// `true` when [track] is already in the playlist.
+  Future<bool> contains(int playlistId, SourceTrack track) async {
+    final tracks = await tracksOf(playlistId);
+    for (final t in tracks) {
+      if (t.source == track.source && t.id == track.id) return true;
+    }
+    return false;
+  }
+
+  /// Adds [track] to the end of the playlist unless it is already there.
+  Future<void> addTrack(int playlistId, SourceTrack track) async {
+    if (await contains(playlistId, track)) return;
+    final tracks = await tracksOf(playlistId);
+    await _db
+        .into(_db.playlistTracks)
+        .insert(
+          PlaylistTracksCompanion.insert(
+            playlistId: playlistId,
+            position: tracks.length,
+            source: track.source,
+            sourceId: track.id,
+            title: track.title,
+            artist: track.artist,
+            artworkUrl: Value(track.artworkUrl),
+          ),
+        );
+  }
+
+  /// Removes [track] from the playlist.
+  Future<void> removeTrack(int playlistId, SourceTrack track) async {
+    await (_db.delete(_db.playlistTracks)..where(
+          (row) =>
+              row.playlistId.equals(playlistId) &
+              row.source.equals(track.source) &
+              row.sourceId.equals(track.id),
+        ))
+        .go();
+  }
+
+  /// Playlist with its tracks.
+  Future<Playlist> get(int id) async {
+    final rows = await (_db.select(
+      _db.userPlaylists,
+    )..where((row) => row.id.equals(id))).get();
+    if (rows.isEmpty) throw StateError('Playlist $id not found');
+    return Playlist(
+      id: rows.first.id,
+      name: rows.first.name,
+      createdAt: rows.first.createdAt,
+      tracks: await tracksOf(id),
+    );
+  }
+
+  /// All playlists, newest first.
+  Future<List<Playlist>> all() async {
+    final rows = await (_db.select(
+      _db.userPlaylists,
+    )..orderBy([(table) => OrderingTerm.desc(table.id)])).get();
+    final result = <Playlist>[];
+    for (final row in rows) {
+      result.add(
+        Playlist(
+          id: row.id,
+          name: row.name,
+          createdAt: row.createdAt,
+          tracks: await tracksOf(row.id),
+        ),
+      );
+    }
+    return result;
+  }
+
+  /// Tracks of the playlist in play order.
+  Future<List<SourceTrack>> tracksOf(int playlistId) async {
+    final rows = await (_db.select(
+      _db.playlistTracks,
+    )..where((row) => row.playlistId.equals(playlistId))).get();
+    return [
+      for (final row in rows)
+        SourceTrack(
+          source: row.source,
+          id: row.sourceId,
+          title: row.title,
+          artist: row.artist,
+          artworkUrl: row.artworkUrl,
+        ),
+    ];
+  }
+}

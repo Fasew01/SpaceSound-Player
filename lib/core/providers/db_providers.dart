@@ -23,6 +23,11 @@ final queueRepositoryProvider = Provider<QueueRepository>(
   (ref) => QueueRepository(ref.watch(databaseProvider)),
 );
 
+/// User playlist storage.
+final playlistRepositoryProvider = Provider<PlaylistRepository>(
+  (ref) => PlaylistRepository(ref.watch(databaseProvider)),
+);
+
 /// Recent playback events, newest first.
 final recentHistoryProvider = FutureProvider<List<HistoryEntry>>(
   (ref) => ref.watch(historyRepositoryProvider).recent(),
@@ -31,6 +36,11 @@ final recentHistoryProvider = FutureProvider<List<HistoryEntry>>(
 /// Liked tracks, newest first.
 final likesProvider = FutureProvider<List<Like>>(
   (ref) => ref.watch(likesRepositoryProvider).all(),
+);
+
+/// User playlists, newest first.
+final playlistsProvider = FutureProvider<List<Playlist>>(
+  (ref) => ref.watch(playlistRepositoryProvider).all(),
 );
 
 /// Likes with artwork for the library list.

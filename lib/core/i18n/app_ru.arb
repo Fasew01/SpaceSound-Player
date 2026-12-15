@@ -55,7 +55,7 @@
   "languageSystem": "Система",
   "languageRu": "Русский",
   "languageEn": "English",
-  "libraryLikes": "Лайки",
+  "libraryLikes": "Мне нравится",
   "libraryHistory": "История",
   "settingsSource": "Источник музыки",
   "settingsSourceAuto": "Авто",
@@ -134,5 +134,16 @@
   "genreMetal": "Метал",
   "genreLofi": "Лоу-фай",
   "genreClassical": "Классика / Саундтреки",
-  "genreRnb": "R&B"
+  "genreRnb": "R&B",
+  "plCreate": "Создать плейлист",
+  "plAddTo": "Добавить в плейлист",
+  "plNewTitle": "Новый плейлист",
+  "plNameHint": "Название плейлиста",
+  "plRename": "Переименовать плейлист",
+  "plDelete": "Удалить плейлист",
+  "plListenAll": "Слушать всё",
+  "plEmpty": "Плейлисты пока пусты",
+  "plTracks": "{count} треков",
+  "plCreateAction": "Создать",
+  "plCancel": "Отмена"
 }

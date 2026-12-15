@@ -49,7 +49,7 @@
   "languageSystem": "System",
   "languageRu": "Русский",
   "languageEn": "English",
-  "libraryLikes": "Likes",
+  "libraryLikes": "Liked",
   "libraryHistory": "History",
   "settingsSource": "Music source",
   "settingsSourceAuto": "Auto",
@@ -128,5 +128,16 @@
   "genreMetal": "Metal",
   "genreLofi": "Lo-fi",
   "genreClassical": "Classical / Soundtracks",
-  "genreRnb": "R&B"
+  "genreRnb": "R&B",
+  "plCreate": "Create playlist",
+  "plAddTo": "Add to playlist",
+  "plNewTitle": "New playlist",
+  "plNameHint": "Playlist name",
+  "plRename": "Rename playlist",
+  "plDelete": "Delete playlist",
+  "plListenAll": "Play all",
+  "plEmpty": "No playlists yet",
+  "plTracks": "{count} tracks",
+  "plCreateAction": "Create",
+  "plCancel": "Cancel"
 }

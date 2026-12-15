@@ -5,7 +5,7 @@
 SpaceSound — кроссплатформенный open-source музыкальный клиент-агрегатор публичных источников.
 Одна кодовая база на Flutter: Windows, Android и iOS (установка через sideload).
 
-> **Статус:** v1.5.6 — рабочая сборка для Windows, Android и iOS (sideload).
+> **Статус:** v1.6.0 — рабочая сборка для Windows, Android и iOS (sideload).
 > Живой тест на Windows SoundCloud пройден: воспроизведение, пауза, смена
 > треков, лайк и волна. Актуальное состояние — в [`docs/PROGRESS.md`](docs/PROGRESS.md).
 

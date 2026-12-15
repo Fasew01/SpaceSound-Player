@@ -124,6 +124,17 @@ void main() {
     expect(find.text('Сейчас играет'), findsOneWidget);
     expect(engine.loaded.single.sourceId, '42');
   });
+
+  testWidgets('library tab shows the tile grid', (tester) async {
+    await _pumpApp(tester);
+
+    await tester.tap(find.text('Медиатека'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Мне нравится'), findsOneWidget);
+    expect(find.text('История'), findsOneWidget);
+    expect(find.text('+ Создать плейлист'), findsOneWidget);
+  });
 }
 
 ThemeData _theme(WidgetTester tester) =>

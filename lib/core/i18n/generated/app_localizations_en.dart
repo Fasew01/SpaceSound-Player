@@ -160,7 +160,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get languageEn => 'English';
 
   @override
-  String get libraryLikes => 'Likes';
+  String get libraryLikes => 'Liked';
 
   @override
   String get libraryHistory => 'History';
@@ -379,4 +379,39 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get genreRnb => 'R&B';
+
+  @override
+  String get plCreate => 'Create playlist';
+
+  @override
+  String get plAddTo => 'Add to playlist';
+
+  @override
+  String get plNewTitle => 'New playlist';
+
+  @override
+  String get plNameHint => 'Playlist name';
+
+  @override
+  String get plRename => 'Rename playlist';
+
+  @override
+  String get plDelete => 'Delete playlist';
+
+  @override
+  String get plListenAll => 'Play all';
+
+  @override
+  String get plEmpty => 'No playlists yet';
+
+  @override
+  String plTracks(Object count) {
+    return '$count tracks';
+  }
+
+  @override
+  String get plCreateAction => 'Create';
+
+  @override
+  String get plCancel => 'Cancel';
 }

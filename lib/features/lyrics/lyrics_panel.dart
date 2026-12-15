@@ -2,12 +2,12 @@ import 'dart:async';
 import 'dart:ui';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart' hide RepeatMode;
 import 'package:spacesound/core/i18n/generated/app_localizations.dart';
 import 'package:spacesound/features/lyrics/lrc_parser.dart';
 import 'package:spacesound/features/lyrics/lyrics_providers.dart';
 import 'package:spacesound/features/player/playback_controller.dart';
+import 'package:spacesound/features/player/presentation/player_screen.dart';
 import 'package:spacesound/shared/motion/spring_motion.dart';
 import 'package:spacesound/shared/widgets/cover_art.dart';
 import 'package:spacesound/shared/widgets/cover_backdrop.dart';
@@ -99,6 +99,7 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
               padding: const EdgeInsets.all(16),
               child: Text(
                 value.plain ?? '',
+                softWrap: true,
                 style: theme.textTheme.bodyLarge?.copyWith(
                   fontSize: 20,
                   height: 1.6,
@@ -175,6 +176,8 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
     final notifier = ref.read(playbackProvider.notifier);
 
     final content = SafeArea(
+      top: true,
+      bottom: true,
       key: ValueKey(track.id),
       child: Column(
         children: [
@@ -308,7 +311,7 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
                     IconButton(
                       tooltip: l10n.queueTitle,
                       icon: const Icon(Icons.queue_music),
-                      onPressed: () => context.push('/queue'),
+                      onPressed: () => openQueueSheet(context),
                     ),
                     PopupMenuButton<SleepTimer>(
                       tooltip: 'Sleep timer',
@@ -428,6 +431,7 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
               ),
               padding: EdgeInsets.symmetric(
                 vertical: constraints.maxHeight * 0.42,
+                horizontal: constraints.maxWidth < 600 ? 16 : 0,
               ),
               itemCount: lines.length,
               itemBuilder: (context, i) {
@@ -474,7 +478,10 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
                   onTap: () =>
                       ref.read(playbackProvider.notifier).seek(lines[i].time),
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 22),
+                    padding: EdgeInsets.symmetric(
+                      vertical: 22,
+                      horizontal: constraints.maxWidth < 600 ? 16 : 0,
+                    ),
                     child: Align(
                       alignment: karaoke
                           ? Alignment.center
@@ -511,6 +518,7 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
                                 style: style,
                                 child: Text(
                                   lines[i].text.isEmpty ? '♪' : lines[i].text,
+                                  softWrap: true,
                                   textAlign: karaoke
                                       ? TextAlign.center
                                       : TextAlign.start,

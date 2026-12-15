@@ -3,7 +3,7 @@
 
 [Setup]
 AppName=SpaceSound
-AppVersion=1.5.6
+AppVersion=1.6.0
 DefaultDirName={autopf}\SpaceSound
 DefaultGroupName=SpaceSound
 OutputDir=..\..\build\windows\installer
@@ -20,5 +20,5 @@ Source: "..\..\build\windows\x64\runner\Release\*"; DestDir: "{app}"; Flags: ign
 Source: "..\..\LICENSE"; DestDir: "{app}"
 
 [Icons]
-Name: "{commondesktop}\SpaceSound.lnk"; Flags: ignore_readonly
-Name: "{autoprograms}\SpaceSound\SpaceSound.lnk"; Flags: ignore_readonly
+Name: "{group}\SpaceSound"; Filename: "{app}\SpaceSound.exe"
+Name: "{autodesktop}\SpaceSound"; Filename: "{app}\SpaceSound.exe"; Tasks: desktopicon

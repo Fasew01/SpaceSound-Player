@@ -1,19 +1,58 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:spacesound/features/library/presentation/library_playscreens.dart';
 import 'package:spacesound/features/library/presentation/library_screen.dart';
+import 'package:spacesound/features/library/presentation/playlist_detail_screen.dart';
 import 'package:spacesound/features/my_space/presentation/my_space_screen.dart';
 import 'package:spacesound/features/onboarding/presentation/onboarding_screen.dart';
 import 'package:spacesound/features/player/presentation/player_screen.dart';
 import 'package:spacesound/features/player/presentation/queue_screen.dart';
-import 'package:spacesound/features/settings/presentation/backup_screen.dart';
 import 'package:spacesound/features/search/presentation/search_screen.dart';
+import 'package:spacesound/features/settings/presentation/backup_screen.dart';
 import 'package:spacesound/features/settings/presentation/diagnostics_screen.dart';
 import 'package:spacesound/features/settings/presentation/settings_screen.dart';
 import 'package:spacesound/shared/widgets/app_shell.dart';
 
 /// Root navigator key used for global back navigation (Esc / mouse back).
 final rootNavigatorKey = GlobalKey<NavigatorState>();
+
+/// Duration of the smooth transition between the main tabs.
+const Duration _tabTransitionDuration = Duration(milliseconds: 260);
+
+/// CustomTransitionPage for the main tabs: a fade plus a light slide
+/// over 240-280 ms with an ease-out cubic curve.
+CustomTransitionPage _tabTransitionPage(GoRouterState state, Widget child) {
+  return CustomTransitionPage(
+    key: state.pageKey,
+    child: child,
+    transitionDuration: _tabTransitionDuration,
+    reverseTransitionDuration: _tabTransitionDuration,
+    transitionsBuilder: (context, animation, secondaryAnimation, child) {
+      const curve = Curves.easeOutCubic;
+      final primary = CurvedAnimation(parent: animation, curve: curve);
+      final secondary = CurvedAnimation(
+        parent: secondaryAnimation,
+        curve: curve,
+      );
+      return Stack(
+        children: [
+          FadeTransition(opacity: secondary, child: const SizedBox.expand()),
+          SlideTransition(
+            position: Tween<Offset>(
+              begin: const Offset(0, 24),
+              end: Offset.zero,
+            ).animate(primary),
+            child: FadeTransition(
+              opacity: Tween<double>(begin: 0.0, end: 1.0).animate(primary),
+              child: child,
+            ),
+          ),
+        ],
+      );
+    },
+  );
+}
 
 /// Global router with the four main tabs (section 8.2).
 final routerProvider = Provider<GoRouter>((ref) {
@@ -30,7 +69,8 @@ final routerProvider = Provider<GoRouter>((ref) {
               GoRoute(
                 path: '/',
                 name: 'my-space',
-                builder: (context, state) => const MySpaceScreen(),
+                pageBuilder: (context, state) =>
+                    _tabTransitionPage(state, const MySpaceScreen()),
               ),
             ],
           ),
@@ -39,7 +79,8 @@ final routerProvider = Provider<GoRouter>((ref) {
               GoRoute(
                 path: '/search',
                 name: 'search',
-                builder: (context, state) => const SearchScreen(),
+                pageBuilder: (context, state) =>
+                    _tabTransitionPage(state, const SearchScreen()),
               ),
             ],
           ),
@@ -48,7 +89,27 @@ final routerProvider = Provider<GoRouter>((ref) {
               GoRoute(
                 path: '/library',
                 name: 'library',
-                builder: (context, state) => const LibraryScreen(),
+                pageBuilder: (context, state) =>
+                    _tabTransitionPage(state, const LibraryScreen()),
+                routes: [
+                  GoRoute(
+                    path: 'likes',
+                    name: 'libraryLikes',
+                    builder: (context, state) => const LibraryLikesView(),
+                  ),
+                  GoRoute(
+                    path: 'history',
+                    name: 'libraryHistory',
+                    builder: (context, state) => const LibraryHistoryView(),
+                  ),
+                  GoRoute(
+                    path: 'playlists/:id',
+                    name: 'playlistDetail',
+                    builder: (context, state) => PlaylistDetailScreen(
+                      playlistId: int.parse(state.pathParameters['id']!),
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
@@ -57,7 +118,8 @@ final routerProvider = Provider<GoRouter>((ref) {
               GoRoute(
                 path: '/settings',
                 name: 'settings',
-                builder: (context, state) => const SettingsScreen(),
+                pageBuilder: (context, state) =>
+                    _tabTransitionPage(state, const SettingsScreen()),
                 routes: [
                   GoRoute(
                     path: 'diagnostics',

@@ -7,6 +7,7 @@ import 'package:spacesound/features/search/presentation/search_providers.dart';
 import 'package:spacesound/features/sources/models/source_track.dart';
 import 'package:spacesound/shared/motion/spring_motion.dart';
 import 'package:spacesound/shared/widgets/cover_art.dart';
+import 'package:spacesound/shared/widgets/track_context_menu.dart';
 import 'package:spacesound/shared/widgets/empty_state.dart';
 import 'package:spacesound/shared/widgets/screen_body.dart';
 
@@ -104,14 +105,25 @@ class _Results extends ConsumerWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
-            trailing: SpringTap(
-              scale: 0.88,
-              child: IconButton(
-                tooltip: l10n.playerAddToQueue,
-                icon: const Icon(Icons.playlist_add),
-                onPressed: () =>
-                    ref.read(playbackProvider.notifier).enqueue(track),
-              ),
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SpringTap(
+                  scale: 0.88,
+                  child: IconButton(
+                    tooltip: l10n.playerAddToQueue,
+                    icon: const Icon(Icons.playlist_add),
+                    onPressed: () =>
+                        ref.read(playbackProvider.notifier).enqueue(track),
+                  ),
+                ),
+                TrackContextMenu(
+                  track: track,
+                  onAddToQueue: () =>
+                      ref.read(playbackProvider.notifier).enqueue(track),
+                  onAddToPlaylist: () => addTrackToPlaylist(context, track),
+                ),
+              ],
             ),
             onTap: () {
               ref.read(playbackProvider.notifier).playAll(tracks, index: index);
