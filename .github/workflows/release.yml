@@ -72,9 +72,10 @@ jobs:
           path: build/app/outputs/flutter-apk/app-release.apk
 
   build-ios:
-    # The arm64 macos-latest pool often has no free runner and the job never
-    # starts (v1.4.1 run 49295803477). The Intel pool is much less busy.
-    runs-on: macos-15-intel
+    # Both hosted macOS pools can be busy. macos-15-intel failed to acquire a
+    # runner twice on v1.6.1 (runs 49630961512 attempts 1 and 2), so use the
+    # arm64 macos-15 pool, which built the iOS spike run 49117850263.
+    runs-on: macos-15
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
