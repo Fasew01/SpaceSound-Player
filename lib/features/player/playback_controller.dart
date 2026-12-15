@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:spacesound/core/audio/audio_engine.dart';
+import 'package:spacesound/core/config/network_limits.dart';
 import 'package:spacesound/core/providers/audio_providers.dart';
 import 'package:spacesound/core/providers/db_providers.dart';
 import 'package:spacesound/features/sources/models/source_track.dart';
@@ -464,7 +465,7 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
     final engine = await _ensureEngine();
     await engine.stop();
     try {
-      await engine.load(track.ref);
+      await engine.load(track.ref).timeout(NetworkLimits.streamLoadTimeout);
       await engine.play();
       state = state.copyWith(playing: true);
       _syncPlaybackState(playing: true);

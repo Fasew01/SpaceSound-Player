@@ -138,7 +138,7 @@ class PlaylistDetailScreen extends ConsumerWidget {
           ),
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: Text(AppLocalizations.of(dialogContext).plCreateAction),
+            child: Text(AppLocalizations.of(dialogContext).plDeleteAction),
           ),
         ],
       ),

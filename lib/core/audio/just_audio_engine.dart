@@ -1,5 +1,6 @@
 import 'package:just_audio/just_audio.dart' as ja;
 import 'package:spacesound/core/audio/audio_engine.dart';
+import 'package:spacesound/core/config/network_limits.dart';
 
 /// Turns a track reference into a playable stream URL.
 typedef StreamUriResolver = Future<Uri> Function(TrackRef ref);
@@ -18,7 +19,7 @@ final class JustAudioEngine implements AudioEngine {
   final ja.AudioPlayer _player = ja.AudioPlayer();
   bool _initialized = false;
   int _operationId = 0;
-  static const Duration _timeout = Duration(seconds: 8);
+  static const Duration _timeout = NetworkLimits.streamLoadTimeout;
 
   @override
   Future<void> init() async {

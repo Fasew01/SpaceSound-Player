@@ -28,7 +28,7 @@ final class MediaKitAudioEngine implements AudioEngine {
   bool _completed = false;
   ProcessingState _lastState = ProcessingState.idle;
 
-  static const Duration _timeout = Duration(seconds: 8);
+  static const Duration _timeout = NetworkLimits.streamLoadTimeout;
 
   /// libmpv sends its own User-Agent; SoundCloud needs a browser one.
   static const Map<String, String> _httpHeaders = {

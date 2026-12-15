@@ -105,6 +105,18 @@ void main() {
     expect(engine.loaded.last.sourceId, '2');
   });
 
+  test('skips a track with a dead stream and starts the next one', () async {
+    engine.failLoadIds.add('1');
+    final controller = container.read(playbackProvider.notifier);
+
+    await controller.playAll(_tracks);
+
+    final state = container.read(playbackProvider);
+    expect(state.current?.title, 'Second');
+    expect(state.playing, isTrue);
+    expect(engine.loaded.single.sourceId, '2');
+  });
+
   test('shutdown disposes the audio engine', () async {
     final controller = container.read(playbackProvider.notifier);
 

@@ -17,6 +17,7 @@ final class FakeAudioEngine implements AudioEngine {
   final StreamController<void> completed = StreamController.broadcast();
 
   final List<TrackRef> loaded = <TrackRef>[];
+  final Set<String> failLoadIds = <String>{};
   bool disposed = false;
 
   @override
@@ -44,6 +45,9 @@ final class FakeAudioEngine implements AudioEngine {
 
   @override
   Future<void> load(TrackRef ref, {Duration? startAt}) async {
+    if (failLoadIds.contains(ref.sourceId)) {
+      throw StateError('dead stream ${ref.sourceId}');
+    }
     loaded.add(ref);
     duration.add(const Duration(seconds: 205));
   }

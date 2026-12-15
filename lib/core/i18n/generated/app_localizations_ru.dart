@@ -41,6 +41,9 @@ class AppLocalizationsRu extends AppLocalizations {
   String get mySpaceEnd => 'Больше новых треков нет';
 
   @override
+  String get moodAny => 'Обычное';
+
+  @override
   String get moodCalm => 'Спокойно';
 
   @override
@@ -239,10 +242,19 @@ class AppLocalizationsRu extends AppLocalizations {
   String get diagSoundCloudAudio => 'SoundCloud: поток';
 
   @override
+  String get diagYoutubeMusic => 'YouTube Music (InnerTube)';
+
+  @override
   String get diagYoutube => 'YouTube и зеркала';
 
   @override
   String get diagLrcLib => 'LrcLib: тексты';
+
+  @override
+  String get diagGenius => 'Genius: тексты';
+
+  @override
+  String get diagRecommendationSources => 'Приоритет подбора';
 
   @override
   String get diagProxy => 'Прокси';
@@ -409,6 +421,9 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get plCreateAction => 'Создать';
+
+  @override
+  String get plDeleteAction => 'Удалить';
 
   @override
   String get plCancel => 'Отмена';

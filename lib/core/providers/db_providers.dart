@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:spacesound/core/db/app_database.dart';
 import 'package:spacesound/core/db/library_repository.dart';
 import 'package:spacesound/core/providers/network_providers.dart';
+import 'package:spacesound/features/sources/models/source_track.dart';
 
 /// Local database. Must be overridden in `main()`.
 final databaseProvider = Provider<AppDatabase>(
@@ -39,9 +40,35 @@ final likesProvider = FutureProvider<List<Like>>(
 );
 
 /// User playlists, newest first.
-final playlistsProvider = FutureProvider<List<Playlist>>(
-  (ref) => ref.watch(playlistRepositoryProvider).all(),
-);
+///
+/// An [AsyncNotifier] keeps the grid in sync: a new playlist enters the state
+/// directly after `create`, so its tile draws on the next frame without a
+/// screen reload. Other screens still refresh it with `ref.invalidate`.
+final playlistsProvider =
+    AsyncNotifierProvider<PlaylistsController, List<Playlist>>(
+      PlaylistsController.new,
+    );
+
+/// Builds and updates the user playlist list.
+final class PlaylistsController extends AsyncNotifier<List<Playlist>> {
+  @override
+  Future<List<Playlist>> build() => ref.watch(playlistRepositoryProvider).all();
+
+  /// Creates a playlist with [name] and adds its tile to the list at once.
+  Future<int> create(String name) async {
+    final repository = ref.read(playlistRepositoryProvider);
+    final id = await repository.create(name);
+    final created = Playlist(
+      id: id,
+      name: name,
+      createdAt: DateTime.now(),
+      tracks: const <SourceTrack>[],
+    );
+    final current = state.value ?? const <Playlist>[];
+    state = AsyncData(<Playlist>[created, ...current]);
+    return id;
+  }
+}
 
 /// Likes with artwork for the library list.
 ///

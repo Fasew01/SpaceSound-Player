@@ -35,10 +35,10 @@ class LibraryScreen extends ConsumerWidget {
       title: l10n.navLibrary,
       child: GridView.builder(
         gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-          maxCrossAxisExtent: wide ? 300 : 180,
-          mainAxisSpacing: 12,
-          crossAxisSpacing: 12,
-          childAspectRatio: 0.85,
+          maxCrossAxisExtent: wide ? 260 : 180,
+          mainAxisSpacing: 14,
+          crossAxisSpacing: 14,
+          childAspectRatio: 0.92,
         ),
         itemCount: tiles.length,
         itemBuilder: (context, index) => _LibraryTileCard(tile: tiles[index]),
@@ -77,10 +77,12 @@ void _openTile(BuildContext context, _LibraryTile tile) {
 /// Opens a dialog that creates a playlist with the given name.
 Future<void> _createPlaylist(BuildContext context) async {
   final container = ProviderScope.containerOf(context, listen: false);
-  final repository = container.read(playlistRepositoryProvider);
+  final playlists = container.read(playlistsProvider.notifier);
   final name = await promptPlaylistName(context);
   if (name == null || name.trim().isEmpty) return;
-  await repository.create(name.trim());
+  // The controller inserts the new playlist into the watched state directly,
+  // so the tile appears on the next frame without a reload.
+  await playlists.create(name.trim());
 }
 
 /// One tile of the library grid.
@@ -96,16 +98,74 @@ class _LibraryTileCard extends StatelessWidget {
       child: switch (tile.kind) {
         _TileKind.likes => _LikesTileCard(count: tile.count),
         _TileKind.history => _SimpleTileCard(
-          icon: Icons.history,
+          icon: Icons.history_rounded,
           label: AppLocalizations.of(context).libraryHistory,
           count: tile.count,
+          colors: const [Color(0xFF1F3A5F), Color(0xFF0B1E33)],
         ),
         _TileKind.create => _SimpleTileCard(
-          icon: Icons.add,
+          icon: Icons.add_rounded,
           label: '+ ${AppLocalizations.of(context).plCreate}',
+          colors: const [Color(0xFF2A2F45), Color(0xFF141826)],
         ),
         _TileKind.playlist => _PlaylistTileCard(playlist: tile.playlist),
       },
+    );
+  }
+}
+
+/// Shared card shell: rounded surface, cover preview on top, title and count
+/// below with equal padding.
+class _TileShell extends StatelessWidget {
+  const _TileShell({required this.preview, required this.title, this.subtitle});
+
+  final Widget preview;
+  final String title;
+  final String? subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(20),
+      child: ColoredBox(
+        color: theme.colorScheme.surfaceContainerHigh,
+        child: Padding(
+          padding: const EdgeInsets.all(10),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(14),
+                  child: preview,
+                ),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.1,
+                ),
+              ),
+              if (subtitle != null) ...[
+                const SizedBox(height: 2),
+                Text(
+                  subtitle!,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
@@ -119,35 +179,19 @@ class _LikesTileCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    return Container(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [Color(0xFF7C4DFF), Color(0xFF3F51B5)],
+    return _TileShell(
+      title: l10n.libraryLikes,
+      subtitle: '$count',
+      preview: Container(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [Color(0xFF8C5CFF), Color(0xFF3F51B5)],
+          ),
         ),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const Icon(Icons.favorite, color: Colors.white, size: 28),
-            const SizedBox(height: 8),
-            Text(
-              l10n.libraryLikes,
-              style: const TextStyle(
-                color: Colors.white,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              '$count',
-              style: TextStyle(color: Colors.white.withValues(alpha: 0.85)),
-            ),
-          ],
+        child: const Center(
+          child: Icon(Icons.favorite_rounded, color: Colors.white, size: 44),
         ),
       ),
     );
@@ -156,29 +200,38 @@ class _LikesTileCard extends StatelessWidget {
 
 /// Simple card with an icon, a label and a track count.
 class _SimpleTileCard extends StatelessWidget {
-  const _SimpleTileCard({required this.icon, required this.label, this.count});
+  const _SimpleTileCard({
+    required this.icon,
+    required this.label,
+    this.count,
+    this.colors = const [Color(0xFF23324D), Color(0xFF101827)],
+  });
 
   final IconData icon;
   final String label;
   final int? count;
+  final List<Color> colors;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surfaceContainerHigh,
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(icon, size: 28),
-          const SizedBox(height: 8),
-          Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
-          if (count != null) ...[const SizedBox(height: 4), Text('$count')],
-        ],
+    return _TileShell(
+      title: label,
+      subtitle: count?.toString(),
+      preview: Container(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: colors,
+          ),
+        ),
+        child: Center(
+          child: Icon(
+            icon,
+            size: 42,
+            color: Theme.of(context).colorScheme.primary,
+          ),
+        ),
       ),
     );
   }
@@ -194,26 +247,45 @@ class _PlaylistTileCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final tracks = playlist?.tracks ?? const <SourceTrack>[];
     final coverUrl = tracks.isNotEmpty ? tracks.first.artworkUrl : null;
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surfaceContainerHigh,
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          CoverArt(url: coverUrl, size: 64, radius: 12),
-          const SizedBox(height: 8),
-          Text(
-            playlist?.name ?? '',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: Theme.of(context).textTheme.titleSmall,
-          ),
-          Text('${tracks.length}'),
-        ],
-      ),
+    return _TileShell(
+      title: playlist?.name ?? '',
+      subtitle: '${tracks.length}',
+      preview: coverUrl == null || coverUrl.isEmpty
+          ? Container(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [
+                    Theme.of(context).colorScheme.primaryContainer,
+                    Theme.of(context).colorScheme.surfaceContainer,
+                  ],
+                ),
+              ),
+              child: Icon(
+                Icons.queue_music_rounded,
+                size: 44,
+                color: Theme.of(context).colorScheme.primary,
+              ),
+            )
+          : Stack(
+              fit: StackFit.expand,
+              children: [
+                CoverArt(url: coverUrl, radius: 0),
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Colors.transparent,
+                        Colors.black.withValues(alpha: 0.35),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
     );
   }
 }

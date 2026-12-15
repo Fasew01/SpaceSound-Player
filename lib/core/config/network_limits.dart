@@ -6,6 +6,12 @@ abstract final class NetworkLimits {
   /// Worst case from request to sound or error.
   static const Duration totalBudget = Duration(seconds: 8);
 
+  /// Timeout for resolving a stream URL from one source (2.5 s).
+  static const Duration streamResolveTimeout = Duration(milliseconds: 2500);
+
+  /// Timeout for loading a resolved stream in the audio engine (3 s).
+  static const Duration streamLoadTimeout = Duration(seconds: 3);
+
   /// Retries per request after the first attempt.
   static const int retries = 2;
 

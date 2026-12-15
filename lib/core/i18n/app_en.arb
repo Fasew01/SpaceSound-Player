@@ -10,6 +10,7 @@
   "mySpaceEmptyBody": "Like a track or play something — the selection builds itself.",
   "mySpaceLoadMore": "Load more",
   "mySpaceEnd": "No more new tracks",
+  "moodAny": "Normal",
   "moodCalm": "Calm",
   "moodEnergy": "Energy",
   "moodFocus": "Focus",
@@ -76,8 +77,11 @@
   "diagLogs": "Logs",
   "diagSoundCloud": "SoundCloud: search",
   "diagSoundCloudAudio": "SoundCloud: stream",
+  "diagYoutubeMusic": "YouTube Music (InnerTube)",
   "diagYoutube": "YouTube and mirrors",
   "diagLrcLib": "LrcLib: lyrics",
+  "diagGenius": "Genius: lyrics",
+  "diagRecommendationSources": "Recommendation source order",
   "diagProxy": "Proxy",
   "diagProxyCurrent": "Now: {label}",
   "@diagProxyCurrent": {
@@ -139,5 +143,6 @@
   "plEmpty": "No playlists yet",
   "plTracks": "{count} tracks",
   "plCreateAction": "Create",
+  "plDeleteAction": "Delete",
   "plCancel": "Cancel"
 }

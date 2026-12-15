@@ -268,6 +268,7 @@ class _MySpaceScreenState extends ConsumerState<MySpaceScreen>
                               Builder(
                                 builder: (context) {
                                   final hasFilter =
+                                      current.mood != Mood.any ||
                                       current.vocal != VocalFilter.any ||
                                       current.language != LanguageFilter.any ||
                                       current.familiarity !=
@@ -277,6 +278,7 @@ class _MySpaceScreenState extends ConsumerState<MySpaceScreen>
                                   }
                                   return TextButton(
                                     onPressed: () => notifier.setFilters(
+                                      mood: Mood.any,
                                       vocal: VocalFilter.any,
                                       language: LanguageFilter.any,
                                       familiarity: Familiarity.balance,
@@ -296,6 +298,7 @@ class _MySpaceScreenState extends ConsumerState<MySpaceScreen>
                             title: l10n.mySpaceFilterMood,
                             children: Mood.values.map((m) {
                               final label = switch (m) {
+                                Mood.any => l10n.moodAny,
                                 Mood.calm => l10n.moodCalm,
                                 Mood.energy => l10n.moodEnergy,
                                 Mood.sad => l10n.mySpaceSad,
@@ -432,6 +435,8 @@ class _MySpaceScreenState extends ConsumerState<MySpaceScreen>
 
 Color _accentColor(Mood mood) {
   switch (mood) {
+    case Mood.any:
+      return const Color(0xFF8AB4F8);
     case Mood.calm:
     case Mood.focus:
       return const Color(0xFF00E5FF);
@@ -667,6 +672,8 @@ class _CosmicPainter extends CustomPainter {
 
   (Color, Color) _palette(Mood mood) {
     switch (mood) {
+      case Mood.any:
+        return (const Color(0xFF8AB4F8), const Color(0xFF5C6BC0));
       case Mood.calm:
       case Mood.focus:
         return (const Color(0xFF00E5FF), const Color(0xFF26C6DA));

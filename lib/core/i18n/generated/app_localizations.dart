@@ -155,6 +155,12 @@ abstract class AppLocalizations {
   /// **'Больше новых треков нет'**
   String get mySpaceEnd;
 
+  /// No description provided for @moodAny.
+  ///
+  /// In ru, this message translates to:
+  /// **'Обычное'**
+  String get moodAny;
+
   /// No description provided for @moodCalm.
   ///
   /// In ru, this message translates to:
@@ -551,6 +557,12 @@ abstract class AppLocalizations {
   /// **'SoundCloud: поток'**
   String get diagSoundCloudAudio;
 
+  /// No description provided for @diagYoutubeMusic.
+  ///
+  /// In ru, this message translates to:
+  /// **'YouTube Music (InnerTube)'**
+  String get diagYoutubeMusic;
+
   /// No description provided for @diagYoutube.
   ///
   /// In ru, this message translates to:
@@ -562,6 +574,18 @@ abstract class AppLocalizations {
   /// In ru, this message translates to:
   /// **'LrcLib: тексты'**
   String get diagLrcLib;
+
+  /// No description provided for @diagGenius.
+  ///
+  /// In ru, this message translates to:
+  /// **'Genius: тексты'**
+  String get diagGenius;
+
+  /// No description provided for @diagRecommendationSources.
+  ///
+  /// In ru, this message translates to:
+  /// **'Приоритет подбора'**
+  String get diagRecommendationSources;
 
   /// No description provided for @diagProxy.
   ///
@@ -886,6 +910,12 @@ abstract class AppLocalizations {
   /// In ru, this message translates to:
   /// **'Создать'**
   String get plCreateAction;
+
+  /// No description provided for @plDeleteAction.
+  ///
+  /// In ru, this message translates to:
+  /// **'Удалить'**
+  String get plDeleteAction;
 
   /// No description provided for @plCancel.
   ///

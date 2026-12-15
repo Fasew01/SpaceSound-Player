@@ -16,6 +16,7 @@ final class SourceTrack {
     this.tags = const <String>[],
     this.description,
     this.playCount,
+    this.isOfficial = false,
   });
 
   /// Source name, for example `soundcloud`.
@@ -53,6 +54,9 @@ final class SourceTrack {
 
   /// Play count as the source reports it, when known.
   final int? playCount;
+
+  /// `true` for official studio tracks (YouTube Music `MUSIC_VIDEO_TYPE_ATV`).
+  final bool isOfficial;
 
   /// Everything that can describe the sound: title, artist, album, genre,
   /// tags and description in one lower-case string.

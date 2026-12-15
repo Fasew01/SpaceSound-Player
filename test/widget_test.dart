@@ -10,6 +10,7 @@ import 'package:spacesound/core/providers/settings_providers.dart';
 import 'package:spacesound/core/providers/audio_providers.dart';
 import 'package:spacesound/core/providers/network_providers.dart';
 import 'package:spacesound/core/storage/settings_repository.dart';
+import 'package:spacesound/features/my_space/presentation/recommendation_sources.dart';
 import 'package:spacesound/features/sources/models/source_track.dart';
 import 'package:spacesound/features/sources/music_source.dart';
 
@@ -35,6 +36,14 @@ Future<void> _pumpApp(
         databaseProvider.overrideWithValue(database),
         soundCloudSourceProvider.overrideWith(
           (ref) async => source ?? FakeMusicSource(const []),
+        ),
+        recommendationSourcesProvider.overrideWith(
+          (ref) async => RecommendationSources([
+            RecommendationSourceEntry(
+              kind: RecommendationSourceKind.soundcloud,
+              source: source ?? FakeMusicSource(const []),
+            ),
+          ]),
         ),
         ...overrides.cast(),
       ],
@@ -134,6 +143,46 @@ void main() {
     expect(find.text('Мне нравится'), findsOneWidget);
     expect(find.text('История'), findsOneWidget);
     expect(find.text('+ Создать плейлист'), findsOneWidget);
+  });
+
+  testWidgets('a new playlist appears in the library grid at once', (
+    tester,
+  ) async {
+    await _pumpApp(tester);
+    await tester.tap(find.text('Медиатека'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Мои треки'), findsNothing);
+    await tester.tap(find.text('+ Создать плейлист'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Мои треки');
+    await tester.tap(find.text('Создать'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Мои треки'), findsOneWidget);
+  });
+
+  testWidgets('delete playlist dialog shows the Delete action', (tester) async {
+    await _pumpApp(tester);
+    await tester.tap(find.text('Медиатека'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('+ Создать плейлист'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Удалить меня');
+    await tester.tap(find.text('Создать'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Удалить меня'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.delete));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Удалить'), findsOneWidget);
+    expect(find.text('Создать'), findsNothing);
+
+    await tester.tap(find.text('Удалить'));
+    await tester.pumpAndSettle();
+    expect(find.text('Удалить меня'), findsNothing);
   });
 }
 

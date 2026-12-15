@@ -16,6 +16,7 @@
   "mySpaceEmptyBody": "Лайкните трек или включите музыку — подборка соберётся сама.",
   "mySpaceLoadMore": "Загрузить ещё",
   "mySpaceEnd": "Больше новых треков нет",
+  "moodAny": "Обычное",
   "moodCalm": "Спокойно",
   "moodEnergy": "Энергия",
   "moodFocus": "Фокус",
@@ -82,8 +83,11 @@
   "diagLogs": "Логи",
   "diagSoundCloud": "SoundCloud: поиск",
   "diagSoundCloudAudio": "SoundCloud: поток",
+  "diagYoutubeMusic": "YouTube Music (InnerTube)",
   "diagYoutube": "YouTube и зеркала",
   "diagLrcLib": "LrcLib: тексты",
+  "diagGenius": "Genius: тексты",
+  "diagRecommendationSources": "Приоритет подбора",
   "diagProxy": "Прокси",
   "diagProxyCurrent": "Сейчас: {label}",
   "@diagProxyCurrent": {
@@ -145,5 +149,6 @@
   "plEmpty": "Плейлисты пока пусты",
   "plTracks": "{count} треков",
   "plCreateAction": "Создать",
+  "plDeleteAction": "Удалить",
   "plCancel": "Отмена"
 }

@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 import 'package:spacesound/features/lyrics/lrc_parser.dart';
+import 'package:spacesound/features/lyrics/lyrics_source.dart';
 
 /// Client for `lrclib.net`: finds synced lyrics for a track (spec 8.5).
 final class LrcLibClient {
@@ -18,6 +19,7 @@ final class LrcLibClient {
     required String artist,
     Duration? duration,
   }) async {
+    Lyrics? plainFallback;
     final exact = await _get('/get', {
       'artist_name': artist,
       'track_name': title,
@@ -25,16 +27,20 @@ final class LrcLibClient {
         'duration': '${duration.inSeconds}',
     });
     final found = _parse(exact);
-    if (found != null) return found;
+    if (found != null && found.isSynced) return found;
+    if (found != null) plainFallback = found;
 
     final byNames = await _get('/search', {
       'track_name': title,
       'artist_name': artist,
     }, search: true);
     final names = _best(byNames, title, duration, relaxed: false);
-    if (names != null) return names;
+    if (names != null) {
+      if (names.isSynced) return names;
+      plainFallback ??= names;
+    }
 
-    return null;
+    return plainFallback;
   }
 
   /// Smart lookup for reuploads: cleans tags, splits `artist - title`,
@@ -45,27 +51,37 @@ final class LrcLibClient {
     required String artist,
     Duration? duration,
   }) async {
+    Lyrics? plainFallback;
     for (final candidate in _candidates(title, artist)) {
       final found = await fetch(
         title: candidate.title,
         artist: candidate.artist,
         duration: duration,
       );
-      if (found != null) return found;
+      if (found == null) continue;
+      if (found.isSynced) return found;
+      plainFallback ??= found;
     }
 
     final cleaned = _clean(title);
     final byText = await _get(r'/search', {'q': cleaned}, search: true);
     final searched = _best(byText, cleaned, duration, relaxed: true);
-    if (searched != null) return searched;
+    if (searched != null) {
+      if (searched.isSynced) return searched;
+      plainFallback ??= searched;
+    }
 
     // LrcLib did not find anything — try the exact artist + clean title.
     final exact = await _get('/search', {
       'q': '$artist $cleaned',
     }, search: true);
     final exactSearched = _best(exact, cleaned, duration, relaxed: true);
-    if (exactSearched != null) return exactSearched;
+    if (exactSearched != null) {
+      if (exactSearched.isSynced) return exactSearched;
+      plainFallback ??= exactSearched;
+    }
 
+    if (plainFallback != null) return plainFallback;
     return _lyricsOvh(artist: artist, title: cleaned);
   }
 
@@ -165,10 +181,14 @@ final class LrcLibClient {
   }) {
     if (data is! List) return null;
     final wanted = _titleKey(title);
-    Lyrics? strict;
-    Lyrics? loose;
+    Lyrics? strictSynced;
+    Lyrics? looseSynced;
+    Lyrics? strictPlain;
+    Lyrics? loosePlain;
     var strictDistance = 1 << 30;
     var looseDistance = 1 << 30;
+    var strictPlainDistance = 1 << 30;
+    var loosePlainDistance = 1 << 30;
     for (final item in data) {
       if (item is! Map<String, dynamic>) continue;
       final foundTitle = item['trackName'];
@@ -184,16 +204,29 @@ final class LrcLibClient {
       final distance = duration != null && seconds != null
           ? (seconds - duration.inSeconds).abs()
           : 0;
-      if (distance <= 15 && distance < strictDistance) {
-        strict = parsed;
-        strictDistance = distance;
-      }
-      if (distance < looseDistance) {
-        loose = parsed;
-        looseDistance = distance;
+      if (parsed.isSynced) {
+        if (distance <= 15 && distance < strictDistance) {
+          strictSynced = parsed;
+          strictDistance = distance;
+        }
+        if (distance < looseDistance) {
+          looseSynced = parsed;
+          looseDistance = distance;
+        }
+      } else {
+        if (distance <= 15 && distance < strictPlainDistance) {
+          strictPlain = parsed;
+          strictPlainDistance = distance;
+        }
+        if (distance < loosePlainDistance) {
+          loosePlain = parsed;
+          loosePlainDistance = distance;
+        }
       }
     }
-    return strict ?? loose;
+    // Synced lines always win over plain text, even when the plain hit is
+    // closer in duration.
+    return strictSynced ?? looseSynced ?? strictPlain ?? loosePlain;
   }
 
   List<({String title, String artist})> _candidates(
@@ -231,14 +264,21 @@ final class LrcLibClient {
     );
     v = v.replaceAll(
       RegExp(
-        r'\s*\([^)]*(?:official|audio|lyrics|slowed|video|visualizer|explicit|hd|4k)[^)]*\)',
+        r'\s*\([^)]*(?:official|audio|lyrics|slowed|video|visualizer|explicit|hd|4k|remix|rmx|mashup|bootleg|reverb|sped up|nightcore)[^)]*\)',
         caseSensitive: false,
       ),
       '',
     );
     v = v.replaceAll(
       RegExp(
-        r'\s*\[[^\]]*(?:official|audio|lyrics|slowed|video|visualizer|explicit|hd|4k)[^\]]*\]',
+        r'\s*\[[^\]]*(?:official|audio|lyrics|slowed|video|visualizer|explicit|hd|4k|remix|rmx|mashup|bootleg|reverb|sped up|nightcore)[^\]]*\]',
+        caseSensitive: false,
+      ),
+      '',
+    );
+    v = v.replaceAll(
+      RegExp(
+        r'\s*-\s*(?:remix|rmx|mashup|bootleg|slowed|reverb|sped up|nightcore)(?:\s+version|\s+edit)?\s*$',
         caseSensitive: false,
       ),
       '',
@@ -259,4 +299,25 @@ final class LrcLibClient {
       .replaceAll(RegExp(r'\(.*?\)|\[.*\]'), ' ')
       .replaceAll(RegExp(r'[^a-z0-9]+'), '')
       .trim();
+}
+
+/// LRCLIB provider adapter for the lyrics cascade.
+final class LrcLibLyricsSource implements LyricsSource {
+  /// Creates the adapter.
+  const LrcLibLyricsSource(this._client);
+
+  final LrcLibClient _client;
+
+  @override
+  String get id => 'lrclib';
+
+  @override
+  bool get providesSynced => true;
+
+  @override
+  Future<Lyrics?> fetchLyrics({
+    required String title,
+    required String artist,
+    Duration? duration,
+  }) => _client.fetchSmart(title: title, artist: artist, duration: duration);
 }

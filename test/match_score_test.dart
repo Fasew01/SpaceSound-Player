@@ -84,6 +84,42 @@ void main() {
       );
     });
 
+    test('Russian keeps Latin-named Russian artists and Russian context', () {
+      final knownArtist = _track(
+        title: 'Breathe',
+        artist: 'Miyagi & Andy Panda',
+      );
+      expect(
+        languageAllowed(knownArtist, LanguageFilter.ru, VocalFilter.any),
+        isTrue,
+      );
+      final unknown = _track(title: 'Breathe', artist: 'Unknown Act');
+      expect(
+        languageAllowed(
+          unknown,
+          LanguageFilter.ru,
+          VocalFilter.any,
+          russianContext: true,
+        ),
+        isTrue,
+      );
+      const withDescription = SourceTrack(
+        source: 'youtube',
+        id: 'ru2',
+        title: 'Breathe',
+        artist: 'Pharaoh',
+        description: 'Русский рэп',
+      );
+      expect(
+        languageAllowed(withDescription, LanguageFilter.ru, VocalFilter.any),
+        isTrue,
+      );
+      expect(
+        languageAllowed(unknown, LanguageFilter.ru, VocalFilter.any),
+        isFalse,
+      );
+    });
+
     test('foreign drops Russian pop', () {
       expect(
         languageAllowed(
@@ -238,6 +274,55 @@ void main() {
         mood: Mood.calm,
       );
       expect(calm, greaterThan(loud));
+    });
+
+    test('instrumental tracks lose points when likes have no piano', () {
+      final normal = _track(
+        title: 'Normal Song',
+        artist: 'Someone',
+        genre: 'pop',
+      );
+      final instrumental = _track(
+        title: 'Chill Piano',
+        artist: 'Someone',
+        genre: 'ambient',
+        tags: const ['piano', 'study beats'],
+      );
+      int score(SourceTrack track, {required bool likedHasInstrumental}) =>
+          matchScore(
+            track: track,
+            likedArtists: const {},
+            historyArtists: const {},
+            likedTitles: const {},
+            mood: Mood.any,
+            likedHasInstrumental: likedHasInstrumental,
+          );
+      expect(
+        score(normal, likedHasInstrumental: false),
+        greaterThan(score(instrumental, likedHasInstrumental: false)),
+      );
+      expect(
+        score(instrumental, likedHasInstrumental: true),
+        greaterThan(score(instrumental, likedHasInstrumental: false)),
+      );
+    });
+
+    test('neutral mood does not penalise tracks without mood words', () {
+      final neutral = matchScore(
+        track: _track(title: 'Normal Song', artist: 'Someone'),
+        likedArtists: const {},
+        historyArtists: const {},
+        likedTitles: const {},
+        mood: Mood.any,
+      );
+      final calm = matchScore(
+        track: _track(title: 'Normal Song', artist: 'Someone'),
+        likedArtists: const {},
+        historyArtists: const {},
+        likedTitles: const {},
+        mood: Mood.calm,
+      );
+      expect(neutral, greaterThan(calm));
     });
 
     test('title words from likes add points', () {

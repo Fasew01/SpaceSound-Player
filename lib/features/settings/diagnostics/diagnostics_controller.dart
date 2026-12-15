@@ -9,14 +9,17 @@ import 'package:spacesound/core/network/route_racer.dart';
 import 'package:spacesound/core/providers/app_providers.dart';
 import 'package:spacesound/core/providers/network_providers.dart';
 import 'package:spacesound/core/providers/settings_providers.dart';
+import 'package:spacesound/features/lyrics/lyrics_providers.dart';
 
 /// What the diagnostics screen checks.
 enum DiagCheck {
   soundCloud,
   soundCloudAudio,
   audius,
+  youtubeMusic,
   youtubeMirrors,
   lrcLib,
+  genius,
   proxy,
 }
 
@@ -135,6 +138,17 @@ final class DiagnosticsController
             '${client.cachedNodes.length} nodes, search failed',
           );
         }
+      case DiagCheck.youtubeMusic:
+        final source = ref.read(youtubeMusicSourceProvider);
+        final tracks = await source.searchTracks('Daft Punk', limit: 5);
+        if (tracks.isEmpty) {
+          return const _Probe(CheckStatus.warn, '0 tracks');
+        }
+        final official = tracks.where((t) => t.isOfficial).length;
+        return _Probe(
+          CheckStatus.ok,
+          '${tracks.length} tracks, $official official',
+        );
       case DiagCheck.youtubeMirrors:
         try {
           final source = await ref.read(youtubeSourceProvider.future);
@@ -173,6 +187,17 @@ final class DiagnosticsController
           CheckStatus.ok,
           synced ? 'synced lyrics' : 'plain lyrics',
         );
+      case DiagCheck.genius:
+        final provider = ref.read(geniusLyricsProvider);
+        final lyrics = await provider.fetchLyrics(
+          title: 'Get Lucky',
+          artist: 'Daft Punk',
+        );
+        if (lyrics == null || lyrics.isEmpty) {
+          return const _Probe(CheckStatus.warn, 'no lyrics');
+        }
+        final length = (lyrics.plain ?? '').length;
+        return _Probe(CheckStatus.ok, 'plain lyrics, $length chars');
       case DiagCheck.proxy:
         final config = ref.read(proxyProvider);
         if (!config.isEnabled) {

@@ -20,6 +20,7 @@ import 'package:spacesound/features/sources/soundcloud/soundcloud_source.dart';
 import 'package:spacesound/features/sources/youtube/mirror_repository.dart';
 import 'package:spacesound/features/sources/youtube/piped_source.dart';
 import 'package:spacesound/features/sources/youtube/invidious_source.dart';
+import 'package:spacesound/features/sources/youtube/youtube_music_source.dart';
 import 'package:spacesound/features/sources/fallback_source.dart';
 
 /// Shared HTTP client for the whole network layer.
@@ -103,11 +104,17 @@ final invidiousSourceProvider = FutureProvider<MusicSource>((ref) async {
   );
 });
 
-/// Combined YouTube source (Piped + Invidious).
+/// YouTube Music source over InnerTube (search, charts, play counts).
+final youtubeMusicSourceProvider = Provider<YouTubeMusicSource>(
+  (ref) => YouTubeMusicSource(dio: ref.watch(dioProvider)),
+);
+
+/// Combined YouTube source (InnerTube search + Piped/Invidious streams).
 final youtubeSourceProvider = FutureProvider<MusicSource>((ref) async {
+  final ytMusic = ref.watch(youtubeMusicSourceProvider);
   final piped = await ref.watch(pipedSourceProvider.future);
   final invidious = await ref.watch(invidiousSourceProvider.future);
-  return FallbackMusicSource([piped, invidious]);
+  return FallbackMusicSource([ytMusic, piped, invidious]);
 });
 
 /// Music source chosen by the source priority setting.

@@ -24,15 +24,21 @@ jobs:
       - name: Install Inno Setup
         run: choco install innosetup -y
       - run: iscc windows/installer/spacesound.iss
-      - name: Zip Windows build
-        run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath spacesound-windows.zip
+      - name: Stage Windows release files
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath dist/spacesound-windows.zip
+          Copy-Item build/windows/installer/SpaceSound-Setup.exe dist/SpaceSound-Setup.exe
+          Get-ChildItem dist | Format-Table Name, Length
       - name: Upload Windows artifact
         uses: actions/upload-artifact@v4
         with:
           name: windows-artifacts
+          if-no-files-found: error
           path: |
-            build/windows/installer/SpaceSound-Setup.exe
-            spacesound-windows.zip
+            dist/SpaceSound-Setup.exe
+            dist/spacesound-windows.zip
 
   build-android:
     runs-on: ubuntu-latest
@@ -62,6 +68,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: android-artifacts
+          if-no-files-found: error
           path: build/app/outputs/flutter-apk/app-release.apk
 
   build-ios:
@@ -82,11 +89,13 @@ jobs:
           mkdir -p build/ios/Payload
           cp -R build/ios/iphoneos/Runner.app build/ios/Payload/
           cd build/ios
-          zip -r spacesound-ios.ipa Payload
+          zip -r "$GITHUB_WORKSPACE/spacesound-ios.ipa" Payload
+          ls -la "$GITHUB_WORKSPACE/spacesound-ios.ipa"
       - name: Upload iOS artifact
         uses: actions/upload-artifact@v4
         with:
           name: ios-artifacts
+          if-no-files-found: error
           path: spacesound-ios.ipa
 
   release:
@@ -101,10 +110,17 @@ jobs:
           pattern: '*'
           merge-multiple: true
           path: release-files
+      - name: Verify release files
+        run: |
+          ls -la release-files
+          for f in SpaceSound-Setup.exe spacesound-windows.zip app-release.apk spacesound-ios.ipa; do
+            test -s "release-files/$f" || { echo "Missing release file: $f"; exit 1; }
+          done
       - name: Create GitHub Release and attach all artifacts
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
+          fail_on_unmatched_files: true
           files: |
             release-files/SpaceSound-Setup.exe
             release-files/spacesound-windows.zip

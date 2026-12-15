@@ -1,9 +1,13 @@
 import 'dart:math' show max;
 
+import 'package:spacesound/features/sources/models/play_count.dart';
 import 'package:spacesound/features/sources/models/source_track.dart';
 
 /// Mood of the My Space selection (spec 8.3).
 enum Mood {
+  /// Neutral mode: no mood words in queries and no mood bias in the score.
+  any(genre: '', boost: [], avoid: []),
+
   /// Quiet, slow music.
   calm(
     genre: 'ambient chill piano',
@@ -106,12 +110,32 @@ String trackKey(SourceTrack track) =>
     '${track.source}|${normalizeText(track.title)}|'
     '${normalizeText(track.artist)}';
 
+final RegExp _junkTitle = RegExp(
+  r'\b(?:10\s*(?:hours?|часов)|full\s+album|full\s+альбом|loop\s*10|hour\s+loop)\b',
+  caseSensitive: false,
+);
+
+/// `true` when a track passes the popularity gate (`>= 1000` plays).
+///
+/// A source that does not report plays (for example SoundCloud search) is not
+/// rejected; only a known count below the threshold is dropped.
+bool passesPopularity(
+  SourceTrack track, {
+  int minPlays = minRecommendPlayCount,
+}) {
+  final plays = track.playCount;
+  if (plays == null) return true;
+  return plays >= minPlays;
+}
+
 /// `true` when a track may enter the recommendation queue (spec 4.7).
 ///
 /// Clips under 45 seconds are teasers, not music. Long sets are dropped above
-/// 12 minutes, except in Focus where a long ambient piece is normal.
+/// 12 minutes, except in Focus where a long ambient piece is normal. Loops and
+/// full-album reuploads are dropped as junk.
 bool isRecommendable(SourceTrack track, Mood mood) {
   if (track.isPreview || track.isCompilation) return false;
+  if (_junkTitle.hasMatch(track.title)) return false;
   final duration = track.duration;
   if (duration == null) return true;
   if (duration < const Duration(seconds: 45)) return false;
@@ -202,9 +226,18 @@ bool passesWaveFilters(
   required Mood mood,
   required VocalFilter vocal,
   required LanguageFilter language,
+  bool russianContext = false,
 }) {
   if (!isRecommendable(track, mood)) return false;
-  if (!languageAllowed(track, language, vocal)) return false;
+  if (!passesPopularity(track)) return false;
+  if (!languageAllowed(
+    track,
+    language,
+    vocal,
+    russianContext: russianContext,
+  )) {
+    return false;
+  }
   if (!vocalAllowed(track, vocal)) return false;
   if (!moodAllowed(track, mood)) return false;
   return true;
@@ -215,18 +248,62 @@ final RegExp _cjk = RegExp(r'[\u3040-\u30FF\u4E00-\u9FFF\uAC00-\uD7AF]');
 final RegExp _cyrillic = RegExp(r'[а-яёА-ЯЁ]');
 final RegExp _latin = RegExp(r'[a-z]');
 
+/// `true` when [value] contains at least one Cyrillic letter.
+bool containsCyrillic(String value) => _cyrillic.hasMatch(value);
+
+/// Russian-speaking artists whose names are usually written in Latin.
+const List<String> _knownRussianLatinArtists = [
+  'miyagi',
+  'andy panda',
+  'gone fludd',
+  'pharaoh',
+  'kizaru',
+  'markul',
+  'og buda',
+  'big baby tape',
+  'lizer',
+  'face',
+  'morgenshtern',
+  'basta',
+  't-fest',
+  'skriptonit',
+];
+
+/// `true` when the artist is a known Russian-speaking act with a Latin name.
+bool looksRussianArtist(String artist) {
+  final normalized = normalizeText(artist);
+  if (normalized.isEmpty) return false;
+  for (final name in _knownRussianLatinArtists) {
+    if (normalized.contains(name)) return true;
+  }
+  return false;
+}
+
+/// `true` when the track counts as Russian for the Russian language filter.
+///
+/// Cyrillic anywhere in the metadata (title, artist, album, genre, tags,
+/// description) is enough. A track found by a Russian query or in the RU
+/// chart also counts, even when the artist writes the name in Latin.
+bool isRussianTrack(SourceTrack track, {bool russianContext = false}) {
+  if (russianContext) return true;
+  if (_cyrillic.hasMatch(track.searchableText)) return true;
+  return looksRussianArtist(track.artist);
+}
+
 /// Hard language gate for the My Space wave.
 ///
 /// The filter is not a score hint here: a track that does not fit the chosen
 /// language never enters the queue. A Russian wave drops every track with CJK
-/// letters and asks for Cyrillic in the title or artist (instrumental tracks
-/// may have a Latin title, but never CJK). A foreign wave drops tracks where
-/// Cyrillic letters dominate Latin ones.
+/// letters and accepts a track when Cyrillic is in its metadata, when it comes
+/// from a Russian query or chart, or when the artist is a known Russian act
+/// with a Latin name. Only clearly foreign tracks are dropped. A foreign wave
+/// drops tracks where Cyrillic letters dominate Latin ones.
 bool languageAllowed(
   SourceTrack track,
   LanguageFilter language,
-  VocalFilter vocal,
-) {
+  VocalFilter vocal, {
+  bool russianContext = false,
+}) {
   final haystack = '${track.title} ${track.artist}';
   final hasCjk = _cjk.hasMatch(haystack);
   final cyrillic = _cyrillic.allMatches(haystack).length;
@@ -234,7 +311,8 @@ bool languageAllowed(
   switch (language) {
     case LanguageFilter.ru:
       if (hasCjk) return false;
-      return cyrillic > 0;
+      if (cyrillic > 0) return true;
+      return isRussianTrack(track, russianContext: russianContext);
     case LanguageFilter.foreign:
       return cyrillic <= latin;
     case LanguageFilter.any:
@@ -259,6 +337,8 @@ int matchScore({
   Map<String, DateTime>? likedDates,
   DateTime? now,
   int duplicateCount = 0,
+  String? previousArtist,
+  bool likedHasInstrumental = false,
 }) {
   var score = 0;
   final artist = normalizeText(track.artist);
@@ -269,6 +349,26 @@ int matchScore({
 
   // The same song re-uploaded by other people must not fill the wave.
   score -= duplicateCount * 4;
+
+  // Official studio tracks beat reuploads and video clips.
+  if (track.isOfficial) score += 2;
+
+  // Popular tracks are stronger candidates; unknown counts stay neutral.
+  final plays = track.playCount;
+  if (plays != null) {
+    if (plays >= 1000000) {
+      score += 2;
+    } else if (plays >= 100000) {
+      score += 1;
+    }
+  }
+
+  // Two tracks by the same artist in a row make the wave feel repetitive.
+  if (previousArtist != null &&
+      previousArtist.isNotEmpty &&
+      artist == previousArtist) {
+    score -= 2;
+  }
 
   if (likedArtists.contains(artist)) {
     score += 4;
@@ -314,8 +414,21 @@ int matchScore({
     if (haystack.contains(word)) boostHits++;
   }
   score += boostHits.clamp(0, 3);
-  // A track that names no mood word at all is a weak fit.
-  if (boostHits == 0) score -= 2;
+  // A track that names no mood word at all is a weak fit. Neutral mode has
+  // no mood words, so it must not lose points for that.
+  if (mood != Mood.any && boostHits == 0) score -= 2;
+
+  // Anti-instrumental penalty: when the likes have no piano/ambient music,
+  // quiet instrumental tracks must not crowd out normal songs. Explicit
+  // Calm and Focus moods still want them, so they are exempt.
+  if (!likedHasInstrumental && mood != Mood.calm && mood != Mood.focus) {
+    for (final word in _instrumentalPenaltyWords) {
+      if (haystack.contains(word)) {
+        score -= 4;
+        break;
+      }
+    }
+  }
 
   for (final word in mood.avoid) {
     if (haystack.contains(word)) score -= 3;
@@ -345,10 +458,10 @@ int matchScore({
   }
 
   // Language filter.
-  final hasCyrillic = RegExp(r'[а-яА-Я]').hasMatch(haystack);
+  final hasCyrillic = containsCyrillic(haystack);
   switch (language) {
     case LanguageFilter.ru:
-      if (hasCyrillic) score += 2;
+      if (hasCyrillic || looksRussianArtist(track.artist)) score += 2;
     case LanguageFilter.foreign:
       if (!hasCyrillic) score += 2;
     case LanguageFilter.any:
@@ -384,6 +497,15 @@ int matchScore({
 
   return score;
 }
+
+/// Instrumental words that get a score penalty when the likes have none.
+const List<String> _instrumentalPenaltyWords = [
+  'piano',
+  'ambient',
+  'instrumental',
+  'study beats',
+  'sleep',
+];
 
 /// Keywords associated with an onboarding genre key.
 const Map<String, List<String>> _genreKeywords = {

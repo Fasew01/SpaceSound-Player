@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:spacesound/core/i18n/generated/app_localizations.dart';
 import 'package:spacesound/core/network/proxy_config.dart';
 import 'package:spacesound/core/providers/settings_providers.dart';
+import 'package:spacesound/features/my_space/presentation/recommendation_sources.dart';
 import 'package:spacesound/features/settings/diagnostics/diagnostics_controller.dart';
 
 /// Live diagnostics screen (spec 8.9): sources, mirrors and proxy.
@@ -19,6 +20,10 @@ class DiagnosticsScreen extends ConsumerWidget {
     final checks = ref.watch(diagnosticsProvider);
     final version = ref.watch(appVersionProvider).value ?? '...';
     final logs = ref.watch(logInfoProvider).value;
+    final priority = ref.watch(settingsProvider).sourcePriority;
+    final order = recommendationSourceOrder(priority)
+        .map(_sourceLabel)
+        .join(' → ');
 
     return Scaffold(
       appBar: AppBar(title: Text(l10n.settingsDiagnostics)),
@@ -59,6 +64,11 @@ class DiagnosticsScreen extends ConsumerWidget {
                   ),
                   isThreeLine: true,
                 ),
+                ListTile(
+                  leading: const Icon(Icons.queue_music),
+                  title: Text(l10n.diagRecommendationSources),
+                  subtitle: Text(order),
+                ),
               ],
             ),
           ),
@@ -77,12 +87,22 @@ class DiagnosticsScreen extends ConsumerWidget {
 
   static String _size(int bytes) => '${(bytes / 1024).toStringAsFixed(1)} KB';
 
+  static String _sourceLabel(RecommendationSourceKind kind) => switch (kind) {
+    RecommendationSourceKind.youtubeMusic => 'YouTube Music (InnerTube)',
+    RecommendationSourceKind.soundcloud => 'SoundCloud',
+  };
+
   Future<void> _copyReport(BuildContext context, WidgetRef ref) async {
     final l10n = AppLocalizations.of(context);
     final checks = ref.read(diagnosticsProvider);
     final logs = ref.read(logInfoProvider).value;
+    final priority = ref.read(settingsProvider).sourcePriority;
+    final order = recommendationSourceOrder(priority)
+        .map(_sourceLabel)
+        .join(' -> ');
     final report = StringBuffer('SpaceSound diagnostics\n')
       ..writeln('proxy: ${ref.read(proxyProvider).label}')
+      ..writeln('recommendation sources: $order')
       ..writeln('logs: ${logs?.path ?? '?'}')
       ..writeln('log size: ${logs == null ? '?' : _size(logs.bytes)}');
     for (final check in DiagCheck.values) {
@@ -136,8 +156,10 @@ class _CheckTile extends ConsumerWidget {
     DiagCheck.soundCloud => l10n.diagSoundCloud,
     DiagCheck.soundCloudAudio => l10n.diagSoundCloudAudio,
     DiagCheck.audius => 'Audius',
+    DiagCheck.youtubeMusic => l10n.diagYoutubeMusic,
     DiagCheck.youtubeMirrors => 'YouTube-зеркала',
     DiagCheck.lrcLib => l10n.diagLrcLib,
+    DiagCheck.genius => l10n.diagGenius,
     DiagCheck.proxy => l10n.diagProxy,
   };
 }

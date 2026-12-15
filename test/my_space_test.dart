@@ -10,6 +10,7 @@ import 'package:spacesound/core/providers/audio_providers.dart';
 import 'package:spacesound/core/providers/network_providers.dart';
 import 'package:spacesound/features/my_space/domain/match_score.dart';
 import 'package:spacesound/features/my_space/presentation/my_space_controller.dart';
+import 'package:spacesound/features/my_space/presentation/recommendation_sources.dart';
 import 'package:spacesound/features/player/playback_controller.dart';
 import 'package:spacesound/features/sources/music_source.dart';
 import 'package:spacesound/features/sources/models/source_track.dart';
@@ -58,6 +59,14 @@ void main() {
       overrides: [
         databaseProvider.overrideWithValue(db),
         soundCloudSourceProvider.overrideWith((ref) async => source),
+        recommendationSourcesProvider.overrideWith(
+          (ref) async => RecommendationSources([
+            RecommendationSourceEntry(
+              kind: RecommendationSourceKind.soundcloud,
+              source: source,
+            ),
+          ]),
+        ),
       ],
     );
   });
@@ -106,14 +115,120 @@ void main() {
     expect(container.read(mySpaceProvider).mood, Mood.energy);
   });
 
-  test('falls back to the mood genre without likes and history', () async {
+  test('default mood is neutral and never asks for chill piano', () async {
+    final controller = container.read(mySpaceProvider.notifier);
+    expect(container.read(mySpaceProvider).mood, Mood.any);
+
+    await controller.loadMore();
+
+    final queries = controller.currentQueries;
+    expect(queries, isNotEmpty);
+    for (final query in queries) {
+      final lower = query.toLowerCase();
+      expect(lower, isNot(contains('chill')));
+      expect(lower, isNot(contains('piano')));
+      expect(lower, isNot(contains('ambient')));
+      expect(lower, isNot(contains('lo-fi')));
+      expect(lower, isNot(contains('lofi')));
+    }
+  });
+
+  test('balance builds at least 60% of queries from liked tracks', () async {
+    await LikesRepository(db).toggle(
+      const SourceTrack(
+        source: 'soundcloud',
+        id: '99',
+        title: 'Get Lucky',
+        artist: 'Daft Punk',
+        duration: Duration(seconds: 200),
+      ),
+    );
     final controller = container.read(mySpaceProvider.notifier);
     await controller.loadMore();
 
+    final queries = controller.currentQueries;
+    final taste = queries
+        .where(
+          (query) =>
+              query.toLowerCase().contains('daft punk') ||
+              query.toLowerCase().contains('get lucky'),
+        )
+        .length;
+    expect(taste / queries.length, greaterThanOrEqualTo(0.6));
     expect(
-      container.read(mySpaceProvider.notifier).currentQueries,
-      anyElement(contains('ambient')),
+      queries.any(
+        (query) =>
+            query.contains('piano') ||
+            query.contains('chill') ||
+            query.contains('ambient'),
+      ),
+      isFalse,
     );
+  });
+
+  test(
+    'russian filter keeps Latin-named tracks from Russian queries',
+    () async {
+      final ruSource = FakeMusicSource(const [
+        SourceTrack(
+          source: 'youtube',
+          id: 'ru1',
+          title: 'Breathe',
+          artist: 'Pharaoh',
+          duration: Duration(seconds: 180),
+        ),
+      ]);
+      final localContainer = ProviderContainer(
+        overrides: [
+          databaseProvider.overrideWithValue(db),
+          recommendationSourcesProvider.overrideWith(
+            (ref) async => RecommendationSources([
+              RecommendationSourceEntry(
+                kind: RecommendationSourceKind.youtubeMusic,
+                source: ruSource,
+              ),
+            ]),
+          ),
+        ],
+      );
+      addTearDown(localContainer.dispose);
+
+      await localContainer
+          .read(mySpaceProvider.notifier)
+          .setFilters(language: LanguageFilter.ru);
+
+      expect(
+        localContainer.read(mySpaceProvider).tracks.map((track) => track.id),
+        contains('ru1'),
+      );
+    },
+  );
+
+  test('changing a filter auto-plays the first new track', () async {
+    final audioEngine = FakeAudioEngine();
+    final localContainer = ProviderContainer(
+      overrides: [
+        databaseProvider.overrideWithValue(db),
+        audioEngineProvider.overrideWithValue(audioEngine),
+        recommendationSourcesProvider.overrideWith(
+          (ref) async => RecommendationSources([
+            RecommendationSourceEntry(
+              kind: RecommendationSourceKind.youtubeMusic,
+              source: InfiniteFakeMusicSource(),
+            ),
+          ]),
+        ),
+      ],
+    );
+    addTearDown(localContainer.dispose);
+
+    await localContainer
+        .read(mySpaceProvider.notifier)
+        .setFilters(mood: Mood.energy);
+
+    final playback = localContainer.read(playbackProvider);
+    expect(playback.current, isNotNull);
+    expect(playback.playing, isTrue);
   });
 
   test('wave auto-loads when next is pressed repeatedly', () async {
@@ -124,6 +239,14 @@ void main() {
         databaseProvider.overrideWithValue(db),
         soundCloudSourceProvider.overrideWith((ref) async => source),
         audioEngineProvider.overrideWithValue(audioEngine),
+        recommendationSourcesProvider.overrideWith(
+          (ref) async => RecommendationSources([
+            RecommendationSourceEntry(
+              kind: RecommendationSourceKind.soundcloud,
+              source: source,
+            ),
+          ]),
+        ),
       ],
     );
     addTearDown(() async {

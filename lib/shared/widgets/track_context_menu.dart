@@ -58,6 +58,7 @@ Future<void> addTrackToPlaylist(BuildContext context, SourceTrack track) async {
     if (name == null || name.trim().isEmpty) return;
     final id = await repository.create(name.trim());
     await repository.addTrack(id, track);
+    container.invalidate(playlistsProvider);
     return;
   }
   if (!context.mounted) return;
@@ -93,4 +94,5 @@ Future<void> addTrackToPlaylist(BuildContext context, SourceTrack track) async {
   if (choice == null || choice < 0) return;
   final playlist = playlists.firstWhere((p) => p.id == choice);
   await repository.addTrack(playlist.id, track);
+  container.invalidate(playlistsProvider);
 }
