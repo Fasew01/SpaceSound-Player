@@ -101,27 +101,31 @@ jobs:
 
   release:
     needs: [build-windows, build-android, build-ios]
+    # Publish Windows and Android as soon as they are ready, even if the macOS
+    # queue left build-ios cancelled. A later build-ios rerun adds the .ipa to
+    # the same release.
+    if: ${{ always() && (needs.build-windows.result == 'success' || needs.build-android.result == 'success' || needs.build-ios.result == 'success') }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - name: Download all release artifacts
         uses: actions/download-artifact@v4
+        continue-on-error: true
         with:
           pattern: '*'
           merge-multiple: true
           path: release-files
       - name: Verify release files
         run: |
+          mkdir -p release-files
           ls -la release-files
-          for f in SpaceSound-Setup.exe spacesound-windows.zip app-release.apk spacesound-ios.ipa; do
-            test -s "release-files/$f" || { echo "Missing release file: $f"; exit 1; }
-          done
+          test -n "$(ls -A release-files)"
       - name: Create GitHub Release and attach all artifacts
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
-          fail_on_unmatched_files: true
+          fail_on_unmatched_files: false
           files: |
             release-files/SpaceSound-Setup.exe
             release-files/spacesound-windows.zip

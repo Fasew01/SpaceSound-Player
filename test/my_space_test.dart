@@ -181,6 +181,7 @@ void main() {
       final localContainer = ProviderContainer(
         overrides: [
           databaseProvider.overrideWithValue(db),
+          audioEngineProvider.overrideWithValue(FakeAudioEngine()),
           recommendationSourcesProvider.overrideWith(
             (ref) async => RecommendationSources([
               RecommendationSourceEntry(
