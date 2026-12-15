@@ -60,6 +60,7 @@ Future<void> addTrackToPlaylist(BuildContext context, SourceTrack track) async {
     await repository.addTrack(id, track);
     return;
   }
+  if (!context.mounted) return;
   final choice = await showDialog<int>(
     context: context,
     builder: (dialogContext) {

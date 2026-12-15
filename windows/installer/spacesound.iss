@@ -21,4 +21,4 @@ Source: "..\..\LICENSE"; DestDir: "{app}"
 
 [Icons]
 Name: "{group}\SpaceSound"; Filename: "{app}\SpaceSound.exe"
-Name: "{autodesktop}\SpaceSound"; Filename: "{app}\SpaceSound.exe"; Tasks: desktopicon
+Name: "{autodesktop}\SpaceSound"; Filename: "{app}\SpaceSound.exe"
