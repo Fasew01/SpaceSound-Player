@@ -72,10 +72,10 @@ jobs:
           path: build/app/outputs/flutter-apk/app-release.apk
 
   build-ios:
-    # Both hosted macOS pools can be busy. macos-15-intel failed to acquire a
-    # runner twice on v1.6.1 (runs 49630961512 attempts 1 and 2), so use the
-    # arm64 macos-15 pool, which built the iOS spike run 49117850263.
-    runs-on: macos-15
+    # macos-15-intel built v1.6.0 (run 49530398549). Both hosted macOS pools can
+    # be busy at peak hours; if a run fails with "job was not acquired by
+    # Runner of type hosted", rerun the failed job.
+    runs-on: macos-15-intel
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
