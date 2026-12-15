@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:ui';
 
-import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart' hide RepeatMode;
@@ -39,7 +38,9 @@ class LyricsPanel extends ConsumerStatefulWidget {
 
 class _LyricsPanelState extends ConsumerState<LyricsPanel> {
   final ScrollController _controller = ScrollController();
-  final GlobalKey _activeKey = GlobalKey();
+  final Map<int, GlobalObjectKey> _lineKeys = {};
+  double _avgLineHeight = 0;
+  double _lastViewportHeight = 0;
   int _highlighted = -1;
   double? _dragSeconds;
   bool _isUserScrolling = false;
@@ -404,8 +405,6 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
     }
 
     final base = theme.textTheme.titleMedium ?? const TextStyle();
-    final softVisual = _isUserScrolling || index < 0;
-
     return NotificationListener<UserScrollNotification>(
       onNotification: (notification) {
         _enterManualScroll();
@@ -420,6 +419,8 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
             final double baseFontSize = constraints.maxWidth >= 600
                 ? 27.0
                 : 23.0;
+            _lastViewportHeight = constraints.maxHeight;
+            _avgLineHeight = 1.35 * baseFontSize;
             return ListView.builder(
               controller: _controller,
               physics: const BouncingScrollPhysics(
@@ -430,10 +431,6 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
               ),
               itemCount: lines.length,
               itemBuilder: (context, i) {
-                final offset = index < 0 ? (i == 0 ? 0 : i) : (i - index);
-                final intro = index < 0;
-                final bool isCurrent = !softVisual && !intro && offset == 0;
-
                 final baseStyle = base.copyWith(
                   fontSize: baseFontSize,
                   height: 1.35,
@@ -473,7 +470,7 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
                     : (dist == 1 ? 0.94 : 0.88);
 
                 return GestureDetector(
-                  key: isCurrent ? _activeKey : null,
+                  key: _keyFor(i),
                   onTap: () =>
                       ref.read(playbackProvider.notifier).seek(lines[i].time),
                   child: Padding(
@@ -548,27 +545,34 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
     });
   }
 
+  GlobalObjectKey _keyFor(int index) =>
+      _lineKeys.putIfAbsent(index, () => GlobalObjectKey('lyric_line_$index'));
+
   void _scrollTo(int index, {required bool karaoke}) {
     if (index < 0) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_controller.hasClients) return;
-      final context = _activeKey.currentContext;
-      if (context == null) return;
-      final box = context.findRenderObject();
-      if (box is! RenderBox || !box.attached) return;
-      final viewport = RenderAbstractViewport.of(box);
-      final target = viewport
-          .getOffsetToReveal(box, karaoke ? 0.42 : 0.35)
-          .offset;
-      _controller.animateTo(
-        target.clamp(
-          _controller.position.minScrollExtent,
-          _controller.position.maxScrollExtent,
-        ),
+    final ctx = _keyFor(index).currentContext;
+    if (ctx != null) {
+      Scrollable.ensureVisible(
+        ctx,
+        alignment: 0.5,
         duration: const Duration(milliseconds: 750),
         curve: Curves.easeInOutCubic,
       );
-    });
+      return;
+    }
+    final double avgLineHeight = _avgLineHeight;
+    final double viewportHeight = _lastViewportHeight;
+    if (avgLineHeight <= 0 || viewportHeight <= 0) return;
+    final double target =
+        index * avgLineHeight + avgLineHeight / 2 - viewportHeight / 2;
+    _controller.animateTo(
+      target.clamp(
+        _controller.position.minScrollExtent,
+        _controller.position.maxScrollExtent,
+      ),
+      duration: const Duration(milliseconds: 750),
+      curve: Curves.easeInOutCubic,
+    );
   }
 
   static String _format(Duration value) {
