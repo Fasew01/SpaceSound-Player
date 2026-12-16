@@ -1,16 +1,14 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-13T00:00:00Z",
+  "updated_at": "2026-12-16T00:00:00Z",
   "piped": [
-    "https://pipedapi.kavin.rocks",
-    "https://pipedapi.adminforge.de",
     "https://api.piped.private.coffee",
-    "https://pipedapi.reallyaweso.me"
+    "https://pipedapi.ducks.party"
   ],
   "invidious": [
     "https://yewtu.be",
     "https://invidious.nerdvpn.de",
-    "https://inv.nadeko.net",
-    "https://iv.melmac.space"
+    "https://invidious.f5.si",
+    "https://inv.nadeko.net"
   ]
 }

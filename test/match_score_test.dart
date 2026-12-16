@@ -47,6 +47,86 @@ void main() {
     });
   });
 
+  group('non-music filter', () {
+    test('drops podcasts, episodes and non-music clips', () {
+      const episode = SourceTrack(
+        source: 'youtube',
+        id: 'e1',
+        title: 'The most toxic episode: why RZT is wrong',
+        artist: 'Episode',
+        duration: Duration(seconds: 3600),
+        playCount: 50000,
+      );
+      const mcdonalds = SourceTrack(
+        source: 'youtube',
+        id: 'e2',
+        title: "Егор Крид - ЧЁТКИЙ ЗАКАЗ В МАКДАКЕ | McDonald's Rap",
+        artist: 'Егор Крид',
+        duration: Duration(seconds: 180),
+        playCount: 5000000,
+      );
+      const song = SourceTrack(
+        source: 'youtube',
+        id: 'ok',
+        title: 'РИСКИ',
+        artist: 'Дора',
+        duration: Duration(seconds: 163),
+        playCount: 1000000,
+      );
+      expect(isNonMusicTrack(episode), isTrue);
+      expect(isNonMusicTrack(mcdonalds), isTrue);
+      expect(isNonMusicTrack(song), isFalse);
+      for (final track in [episode, mcdonalds]) {
+        expect(
+          passesWaveFilters(
+            track,
+            mood: Mood.any,
+            vocal: VocalFilter.any,
+            language: LanguageFilter.any,
+          ),
+          isFalse,
+        );
+      }
+      expect(
+        passesWaveFilters(
+          song,
+          mood: Mood.any,
+          vocal: VocalFilter.any,
+          language: LanguageFilter.any,
+        ),
+        isTrue,
+      );
+    });
+
+    test('official studio tracks score above ordinary clips', () {
+      const official = SourceTrack(
+        source: 'youtube',
+        id: 'a',
+        title: 'Song',
+        artist: 'Artist',
+        duration: Duration(seconds: 180),
+        playCount: 1000000,
+        isOfficial: true,
+      );
+      const clip = SourceTrack(
+        source: 'youtube',
+        id: 'b',
+        title: 'Song',
+        artist: 'Artist',
+        duration: Duration(seconds: 180),
+        playCount: 1000000,
+      );
+      int score(SourceTrack track) => matchScore(
+        track: track,
+        likedArtists: const {},
+        historyArtists: const {},
+        likedTitles: const {},
+        mood: Mood.any,
+      );
+      expect(score(official), greaterThan(score(clip)));
+    });
+  });
+
   group('hard wave filters', () {
     test('Russian drops CJK and tracks without Cyrillic', () {
       expect(

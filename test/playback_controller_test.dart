@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:spacesound/core/audio/audio_engine.dart';
 import 'package:spacesound/core/db/app_database.dart';
 import 'package:spacesound/core/db/library_repository.dart';
 import 'package:spacesound/core/providers/audio_providers.dart';
@@ -115,6 +118,36 @@ void main() {
     expect(state.current?.title, 'Second');
     expect(state.playing, isTrue);
     expect(engine.loaded.single.sourceId, '2');
+  });
+
+  test('prefetches the next queue track in the background', () async {
+    final prefetched = <TrackRef>[];
+    final gate = Completer<void>();
+    final local = ProviderContainer(
+      overrides: [
+        audioEngineProvider.overrideWithValue(engine),
+        databaseProvider.overrideWithValue(db),
+        streamPrefetcherProvider.overrideWith(
+          (ref) => (track) async {
+            prefetched.add(track);
+            await gate.future;
+          },
+        ),
+      ],
+    );
+    addTearDown(local.dispose);
+
+    final controller = local.read(playbackProvider.notifier);
+    await controller.playAll(_tracks);
+
+    // The prefetch starts right after the current track begins and does not
+    // block playback or the next switch.
+    expect(prefetched.single.sourceId, '2');
+    await controller.next();
+    expect(local.read(playbackProvider).current?.id, '2');
+
+    gate.complete();
+    await Future<void>.delayed(Duration.zero);
   });
 
   test('shutdown disposes the audio engine', () async {

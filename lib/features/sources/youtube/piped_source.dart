@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:spacesound/core/audio/audio_engine.dart';
 import 'package:spacesound/features/sources/models/source_track.dart';
 import 'package:spacesound/features/sources/music_source.dart';
+import 'package:spacesound/features/sources/stream_probe.dart';
 
 /// Music source backed by the public Piped API.
 ///
@@ -20,6 +23,9 @@ final class PipedSource implements MusicSource {
 
   /// Mirror instances to try.
   final List<Uri> instances;
+
+  /// Fastest working instance from the last resolve, tried first next time.
+  Uri? _preferred;
 
   @override
   Future<List<SourceTrack>> searchTracks(
@@ -91,17 +97,46 @@ final class PipedSource implements MusicSource {
 
   @override
   Future<Uri> resolveStream(TrackRef ref) async {
+    if (instances.isEmpty) {
+      throw StateError('Piped: no instances configured');
+    }
+    // Race all mirrors at once; the first valid stream wins. The winner is
+    // cached and tried first on the next resolve.
+    final ordered = <Uri>[
+      if (_preferred != null && instances.contains(_preferred)) _preferred!,
+      ...instances.where((uri) => uri != _preferred),
+    ];
+    final completer = Completer<Uri>();
     Object? lastError;
-    for (final base in instances) {
+    var pending = ordered.length;
+
+    Future<void> attempt(Uri base) async {
       try {
         final uri = await _resolveOne(base, ref.sourceId);
-        if (uri != null) return uri;
+        if (uri == null) {
+          throw StateError('Piped returned no audio for ${ref.sourceId}');
+        }
+        if (!await StreamProbe.isPlayable(dio, uri)) {
+          throw StateError('Piped stream is not playable');
+        }
+        _preferred = base;
+        if (!completer.isCompleted) completer.complete(uri);
       } catch (error) {
-        lastError = error;
+        lastError ??= error;
+        pending--;
+        if (pending == 0 && !completer.isCompleted) {
+          completer.completeError(
+            lastError ??
+                StateError('Piped: no instance could resolve ${ref.sourceId}'),
+          );
+        }
       }
     }
-    throw lastError ??
-        StateError('Piped: no instance could resolve ${ref.sourceId}');
+
+    for (final base in ordered) {
+      unawaited(attempt(base));
+    }
+    return completer.future;
   }
 
   Future<Uri?> _resolveOne(Uri base, String videoId) async {

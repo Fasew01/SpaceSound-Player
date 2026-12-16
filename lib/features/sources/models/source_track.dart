@@ -81,7 +81,13 @@ final class SourceTrack {
   }
 
   /// Reference stored in the queue and the database.
-  TrackRef get ref => TrackRef(source: source, sourceId: id);
+  TrackRef get ref => TrackRef(
+    source: source,
+    sourceId: id,
+    title: title,
+    artist: artist,
+    duration: duration,
+  );
 
   @override
   String toString() => '$title — $artist ($source:$id)';

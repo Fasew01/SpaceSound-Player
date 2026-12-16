@@ -2,13 +2,32 @@
 /// live for minutes and are resolved right before playback (section 4.6).
 final class TrackRef {
   /// Creates a track reference from a source name and its own track id.
-  const TrackRef({required this.source, required this.sourceId});
+  ///
+  /// [title], [artist] and [duration] are optional metadata. They let the
+  /// resolver find the same track in another source (SoundCloud cross-match)
+  /// when the original source cannot provide a stream.
+  const TrackRef({
+    required this.source,
+    required this.sourceId,
+    this.title,
+    this.artist,
+    this.duration,
+  });
 
   /// Source name, for example `youtube` or `soundcloud`.
   final String source;
 
   /// Track id inside that source.
   final String sourceId;
+
+  /// Track title, when known.
+  final String? title;
+
+  /// Track artist, when known.
+  final String? artist;
+
+  /// Track length, when known.
+  final Duration? duration;
 
   @override
   String toString() => '$source:$sourceId';

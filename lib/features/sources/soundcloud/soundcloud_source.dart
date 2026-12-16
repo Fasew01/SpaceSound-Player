@@ -10,13 +10,16 @@ import 'package:spacesound/features/sources/soundcloud/soundcloud_client.dart';
 /// SoundCloud source: search and stream resolution for the player.
 final class SoundCloudSource implements MusicSource {
   /// Creates the source. [proxy] bridges HLS streams through Dart.
-  const SoundCloudSource({required this.client, required this.proxy});
+  const SoundCloudSource({required this.client, required this.proxy, this.log});
 
   /// SoundCloud API client.
   final SoundCloudClient client;
 
   /// Local HLS bridge.
   final HlsProxy proxy;
+
+  /// Optional log sink for stream diagnostics.
+  final void Function(String message)? log;
 
   @override
   Future<List<SourceTrack>> searchTracks(
@@ -56,8 +59,15 @@ final class SoundCloudSource implements MusicSource {
           // Windows: libmpv cannot parse SoundCloud HLS playlists, so the
           // bridge joins the segments into one local MP4 file.
           if (Platform.isWindows) {
+            final stopwatch = Stopwatch()..start();
             final local = await proxy.prepareProgressive(playable);
-            if (local != null) return local;
+            if (local != null) {
+              log?.call(
+                'soundcloud: local file ready in '
+                '${stopwatch.elapsedMilliseconds} ms for ${ref.sourceId}',
+              );
+              return local;
+            }
             throw StateError('SoundCloud HLS track has no segments');
           }
           return proxy.bridge(playable);

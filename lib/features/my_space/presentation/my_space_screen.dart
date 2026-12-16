@@ -260,32 +260,34 @@ class _MySpaceScreenState extends ConsumerState<MySpaceScreen>
                         children: [
                           Row(
                             children: [
-                              Text(
-                                l10n.mySpaceTune,
-                                style: Theme.of(context).textTheme.titleLarge,
+                              Expanded(
+                                child: Text(
+                                  l10n.mySpaceTune,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: Theme.of(context).textTheme.titleLarge,
+                                ),
                               ),
-                              const Spacer(),
-                              Builder(
-                                builder: (context) {
-                                  final hasFilter =
-                                      current.mood != Mood.any ||
-                                      current.vocal != VocalFilter.any ||
-                                      current.language != LanguageFilter.any ||
-                                      current.familiarity !=
-                                          Familiarity.balance;
-                                  if (!hasFilter) {
-                                    return const SizedBox.shrink();
-                                  }
-                                  return TextButton(
-                                    onPressed: () => notifier.setFilters(
-                                      mood: Mood.any,
-                                      vocal: VocalFilter.any,
-                                      language: LanguageFilter.any,
-                                      familiarity: Familiarity.balance,
-                                    ),
-                                    child: Text(l10n.mySpaceReset),
-                                  );
-                                },
+                              // Always in the tree: no conditional swap can
+                              // race the animation and hide the button while
+                              // filters are active.
+                              Visibility(
+                                visible: current.hasActiveFilters,
+                                maintainSize: true,
+                                maintainAnimation: true,
+                                maintainState: true,
+                                child: TextButton(
+                                  key: const ValueKey('my_space_reset_button'),
+                                  onPressed: current.hasActiveFilters
+                                      ? () => notifier.setFilters(
+                                          mood: Mood.any,
+                                          vocal: VocalFilter.any,
+                                          language: LanguageFilter.any,
+                                          familiarity: Familiarity.balance,
+                                        )
+                                      : null,
+                                  child: Text(l10n.mySpaceReset),
+                                ),
                               ),
                               IconButton(
                                 icon: const Icon(Icons.close_rounded),

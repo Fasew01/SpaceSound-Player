@@ -3,7 +3,7 @@
 
 [Setup]
 AppName=SpaceSound
-AppVersion=1.6.1
+AppVersion=1.6.2
 DefaultDirName={autopf}\SpaceSound
 DefaultGroupName=SpaceSound
 OutputDir=..\..\build\windows\installer

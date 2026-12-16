@@ -1,4 +1,4 @@
-import 'dart:math' show max;
+import 'dart:math' as math show max;
 
 import 'package:spacesound/features/sources/models/play_count.dart';
 import 'package:spacesound/features/sources/models/source_track.dart';
@@ -115,6 +115,78 @@ final RegExp _junkTitle = RegExp(
   caseSensitive: false,
 );
 
+const Set<String> _nonMusicWords = {
+  'episode',
+  'episodes',
+  'podcast',
+  'podcasts',
+  'подкаст',
+  'подкасты',
+  'подкаста',
+  'выпуск',
+  'выпуски',
+  'выпуска',
+  'эпизод',
+  'эпизоды',
+  'интервью',
+  'обзор',
+  'обзоры',
+  'реакция',
+  'реакции',
+  'reaction',
+  'reactions',
+  'стрим',
+  'стримы',
+  'stream',
+  'streams',
+  'streaming',
+  'gameplay',
+  'скетч',
+  'скетчи',
+  'sketch',
+  'sketches',
+  'vlog',
+  'vlogs',
+  'влог',
+  'влоги',
+  'вебинар',
+  'вебинары',
+  'лекция',
+  'лекции',
+};
+
+bool _hasNonMusicToken(String text) {
+  final normalized = normalizeText(text);
+  if (normalized.isEmpty) return false;
+  if (normalized.contains('заказ в макдаке') || normalized.contains('макдак')) {
+    return true;
+  }
+  for (final token in normalized.split(' ')) {
+    if (_nonMusicWords.contains(token)) return true;
+    if (token.startsWith('подкаст') ||
+        token.startsWith('эпизод') ||
+        token.startsWith('реакц') ||
+        token.startsWith('стрим') ||
+        token.startsWith('скетч') ||
+        token.startsWith('влог') ||
+        token.startsWith('вебинар')) {
+      return true;
+    }
+    // `выпускной` is a song word, not a show episode.
+    if (token.startsWith('выпуск') && !token.startsWith('выпускн')) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/// `true` for podcasts, show episodes, interviews, sketches and streams.
+///
+/// These are not music and must never enter the My Space wave.
+bool isNonMusicTrack(SourceTrack track) {
+  return _hasNonMusicToken(track.title) || _hasNonMusicToken(track.artist);
+}
+
 /// `true` when a track passes the popularity gate (`>= 1000` plays).
 ///
 /// A source that does not report plays (for example SoundCloud search) is not
@@ -135,6 +207,7 @@ bool passesPopularity(
 /// full-album reuploads are dropped as junk.
 bool isRecommendable(SourceTrack track, Mood mood) {
   if (track.isPreview || track.isCompilation) return false;
+  if (isNonMusicTrack(track)) return false;
   if (_junkTitle.hasMatch(track.title)) return false;
   final duration = track.duration;
   if (duration == null) return true;
@@ -350,15 +423,22 @@ int matchScore({
   // The same song re-uploaded by other people must not fill the wave.
   score -= duplicateCount * 4;
 
-  // Official studio tracks beat reuploads and video clips.
-  if (track.isOfficial) score += 2;
+  // Official studio tracks (ATV / Songs category) beat reuploads and clips.
+  if (track.isOfficial) score += 6;
 
-  // Popular tracks are stronger candidates; unknown counts stay neutral.
+  // Popular tracks are much stronger candidates; unknown counts stay neutral.
+  // Tracks under 1 000 plays never pass the hard gate in passesWaveFilters.
   final plays = track.playCount;
   if (plays != null) {
-    if (plays >= 1000000) {
-      score += 2;
+    if (plays >= 10000000) {
+      score += 10;
+    } else if (plays >= 1000000) {
+      score += 7;
     } else if (plays >= 100000) {
+      score += 4;
+    } else if (plays >= 10000) {
+      score += 2;
+    } else if (plays >= 1000) {
       score += 1;
     }
   }
@@ -484,7 +564,7 @@ int matchScore({
   }
 
   // Favorite genres from onboarding: strong bonus on start, fading with likes.
-  final genreWeight = max(0.0, 1.0 - likesCount / 25.0);
+  final genreWeight = math.max(0.0, 1.0 - likesCount / 25.0);
   if (genreWeight > 0 && favoriteGenres.isNotEmpty) {
     final haystackLower = haystack.toLowerCase();
     for (final genre in favoriteGenres) {
@@ -496,6 +576,30 @@ int matchScore({
   }
 
   return score;
+}
+
+/// Diversity window: at most one track of an artist in this many tracks.
+const int artistDiversityWindow = 5;
+
+/// `true` when [artist] may follow [recentArtists] without breaking the
+/// artist cap.
+///
+/// No artist appears twice in a row, and in any [window] consecutive tracks
+/// an artist appears at most once. Pass `window: 6` for a tighter ~16% cap.
+bool canAddArtist(
+  List<String> recentArtists,
+  String artist, {
+  int window = artistDiversityWindow,
+}) {
+  final key = normalizeText(artist);
+  if (key.isEmpty) return true;
+  if (window < 2) return true;
+  if (recentArtists.isNotEmpty && recentArtists.last == key) return false;
+  final start = math.max(0, recentArtists.length - (window - 1));
+  for (var i = start; i < recentArtists.length; i++) {
+    if (recentArtists[i] == key) return false;
+  }
+  return true;
 }
 
 /// Instrumental words that get a score penalty when the likes have none.

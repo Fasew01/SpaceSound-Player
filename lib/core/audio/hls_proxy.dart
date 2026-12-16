@@ -181,6 +181,7 @@ final class HlsProxy {
 
   /// Downloads the whole track and joins it into one MP4 file.
   Future<Uri?> _download(String key, Uri playlist, File target) async {
+    final stopwatch = Stopwatch()..start();
     final body = await _fetchPlaylist(playlist);
     if (body.text.trim().isEmpty) {
       throw StateError('SoundCloud returned an empty HLS playlist');
@@ -192,8 +193,8 @@ final class HlsProxy {
     final segments = playlistSegments(body.text, base: body.base);
     if (segments.isEmpty) return null;
     final init = playlistInitSegment(body.text, base: body.base);
+    final playlistMs = stopwatch.elapsedMilliseconds;
     final part = File('${target.path}.part');
-    final stopwatch = Stopwatch()..start();
     final sink = part.openWrite();
     try {
       if (init != null) {
@@ -202,7 +203,9 @@ final class HlsProxy {
       var written = 0;
       var submitted = 0;
       final pending = <int, Future<List<int>>>{};
-      const window = 6;
+      // A wider window keeps more segment downloads in flight; local 40-150 KB
+      // segments arrive faster and the merge time drops.
+      const window = 12;
       while (written < segments.length) {
         while (submitted < segments.length && pending.length < window) {
           pending[submitted] = _fetchBytes(segments[submitted]);
@@ -216,8 +219,9 @@ final class HlsProxy {
       if (await target.exists()) await target.delete();
       await part.rename(target.path);
       _log?.call(
-        'hls bridge: merged ${segments.length} segments '
-        '(${await target.length()} bytes) in ${stopwatch.elapsedMilliseconds} ms',
+        'hls bridge: playlist ready in $playlistMs ms (${segments.length} '
+        'segments), merged (${await target.length()} bytes) in '
+        '${stopwatch.elapsedMilliseconds} ms total',
       );
       await _trimCache(keep: target);
       return target.uri;

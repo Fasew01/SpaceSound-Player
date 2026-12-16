@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:spacesound/core/db/app_database.dart';
 import 'package:spacesound/core/providers/db_providers.dart';
 import 'package:spacesound/core/providers/settings_providers.dart';
+import 'package:spacesound/core/storage/settings_repository.dart';
 import 'package:spacesound/features/my_space/domain/cold_start.dart';
 import 'package:spacesound/features/my_space/domain/match_score.dart';
 import 'package:spacesound/features/my_space/presentation/recommendation_sources.dart';
@@ -54,6 +55,13 @@ final class MySpaceState {
   /// Last error text.
   final String? error;
 
+  /// `true` when at least one filter differs from its default value.
+  bool get hasActiveFilters =>
+      mood != Mood.any ||
+      vocal != VocalFilter.any ||
+      language != LanguageFilter.any ||
+      familiarity != Familiarity.balance;
+
   /// Copy with changed fields.
   MySpaceState copyWith({
     Mood? mood,
@@ -84,6 +92,8 @@ final class MySpaceController extends Notifier<MySpaceState> {
   static const int _pageSize = 20;
   static const int _seedLimit = 6;
   static const int _cycles = 5;
+  static const int _ruStartupTracks = 13;
+  static const double _ruStartupShare = 0.66;
 
   /// Tracks kept ready ahead of the current one. The same number the player
   /// uses for the sliding window.
@@ -94,8 +104,17 @@ final class MySpaceController extends Notifier<MySpaceState> {
   final Set<String> _sessionPlayed = <String>{};
   List<RecommendationSourceEntry> _sources = const [];
   final List<SourceTrack> _seedTracks = <SourceTrack>[];
-  String? _lastScoredArtist;
   bool _likedHasInstrumental = false;
+
+  /// Candidate pool scored and waiting to enter the feed.
+  final List<_Candidate> _buffer = <_Candidate>[];
+
+  /// Artist keys of the last emitted tracks, for the diversity cap.
+  final List<String> _recentArtists = <String>[];
+  final Map<String, int> _emittedArtistCounts = <String, int>{};
+  int _emittedCount = 0;
+  int _emittedRussianCount = 0;
+  bool _ruStartupPriority = false;
 
   /// How many times a normalized title already entered this wave. Re-uploads
   /// of the same song lose points and stop after two copies.
@@ -252,22 +271,28 @@ final class MySpaceController extends Notifier<MySpaceState> {
         throw StateError('No recommendation source available');
       }
       if (_queries.isEmpty) await _buildPlan();
-      var added = _consumeSeedTracks();
+      _consumeSeedTracks();
+      final selected = <SourceTrack>[];
       var attempts = 0;
-      while (added < 12 && attempts < 20 && (!_isDone || _hasUnusedSeeds)) {
+      while (selected.length < 12 &&
+          attempts < 24 &&
+          (!_isDone || _hasUnusedSeeds || _buffer.isNotEmpty)) {
         attempts++;
-        added += _consumeSeedTracks();
-        if (added >= 12) break;
-        added += await _fetchPage(sources);
+        if (_hasUnusedSeeds) _consumeSeedTracks();
+        selected.addAll(_takeDiverse(12 - selected.length));
+        if (selected.length >= 12 || _isDone) break;
+        await _fetchPage(sources);
         _cursor++;
       }
-      final tracks = [if (!firstPage) ...state.tracks, ..._buffer];
-      _buffer.clear();
+      if (selected.length < 12) {
+        selected.addAll(_takeDiverse(12 - selected.length));
+      }
+      final tracks = [if (!firstPage) ...state.tracks, ...selected];
       state = state.copyWith(
         tracks: List<SourceTrack>.unmodifiable(tracks),
         loading: false,
         loadingMore: false,
-        exhausted: _isDone && added == 0,
+        exhausted: _isDone && selected.isEmpty && _buffer.isEmpty,
         clearError: true,
       );
     } catch (error) {
@@ -288,22 +313,17 @@ final class MySpaceController extends Notifier<MySpaceState> {
     final sources = await _ensureSources();
     if (sources.isEmpty) return const <SourceTrack>[];
     if (_queries.isEmpty) await _buildPlan();
+    if (_hasUnusedSeeds) _consumeSeedTracks();
     final out = <SourceTrack>[];
-    final seeds = _consumeSeedTracks();
-    if (seeds > 0) {
-      out.addAll(_buffer);
-      _buffer.clear();
-    }
     var attempts = 0;
-    while (out.length < count &&
-        attempts < 10 &&
-        _cursor < _queries.length * _cycles) {
+    while (out.length < count && attempts < 14) {
       attempts++;
+      out.addAll(_takeDiverse(count - out.length));
+      if (out.length >= count || _cursor >= _queries.length * _cycles) break;
       await _fetchPage(sources);
       _cursor++;
-      out.addAll(_buffer);
-      _buffer.clear();
     }
+    if (out.length < count) out.addAll(_takeDiverse(count - out.length));
     return out.take(count).toList(growable: false);
   }
 
@@ -321,8 +341,6 @@ final class MySpaceController extends Notifier<MySpaceState> {
       // A network error must not replace the queue or surface as a crash.
     }
   }
-
-  final List<SourceTrack> _buffer = <SourceTrack>[];
 
   bool get _isDone => _cursor >= _queries.length * _cycles;
 
@@ -342,7 +360,8 @@ final class MySpaceController extends Notifier<MySpaceState> {
 
   /// Filters, deduplicates and scores [found] tracks into the buffer.
   int _addScored(List<SourceTrack> found, {bool russianContext = false}) {
-    final scored = <({SourceTrack track, int score})>[];
+    final scored = <_Candidate>[];
+    final startupRu = _ruStartupPriority && _emittedCount < _ruStartupTracks;
     for (final track in found) {
       if (!passesWaveFilters(
         track,
@@ -373,32 +392,105 @@ final class MySpaceController extends Notifier<MySpaceState> {
       _seen.add(key);
       _sessionPlayed.add(key);
       _titleCounts.update(titleKey, (value) => value + 1, ifAbsent: () => 1);
-      scored.add((
+      final russianCandidate = isRussianTrack(
+        track,
+        russianContext: russianContext,
+      );
+      var score = matchScore(
         track: track,
-        score: matchScore(
-          track: track,
-          likedArtists: _likedArtists,
-          historyArtists: _historyArtists,
-          likedTitles: _likedTitles,
-          mood: state.mood,
-          vocal: state.vocal,
-          language: state.language,
-          familiarity: state.familiarity,
-          favoriteGenres: _favoriteGenres,
-          likesCount: _likesCount,
-          likedDates: _likedDates,
-          duplicateCount: duplicateCount,
-          previousArtist: _lastScoredArtist,
-          likedHasInstrumental: _likedHasInstrumental,
-        ),
-      ));
+        likedArtists: _likedArtists,
+        historyArtists: _historyArtists,
+        likedTitles: _likedTitles,
+        mood: state.mood,
+        vocal: state.vocal,
+        language: state.language,
+        familiarity: state.familiarity,
+        favoriteGenres: _favoriteGenres,
+        likesCount: _likesCount,
+        likedDates: _likedDates,
+        duplicateCount: duplicateCount,
+        previousArtist: _recentArtists.isEmpty ? null : _recentArtists.last,
+        likedHasInstrumental: _likedHasInstrumental,
+      );
+      if (startupRu && russianCandidate) score += 3;
+      scored.add(
+        _Candidate(track: track, score: score, isRussian: russianCandidate),
+      );
     }
     scored.sort((a, b) => b.score.compareTo(a.score));
-    if (scored.isNotEmpty) {
-      _lastScoredArtist = normalizeText(scored.first.track.artist);
-    }
-    _buffer.addAll(scored.map((entry) => entry.track));
+    _buffer.addAll(scored);
     return scored.length;
+  }
+
+  /// Picks up to [max] buffered tracks, keeping the artist cap and the RU
+  /// startup quota.
+  List<SourceTrack> _takeDiverse(int max) {
+    final picked = <SourceTrack>[];
+    while (picked.length < max && _buffer.isNotEmpty) {
+      final startup = _ruStartupPriority && _emittedCount < _ruStartupTracks;
+      final requiredRu = startup
+          ? ((_emittedCount + 1) * _ruStartupShare).round()
+          : 0;
+      final needRu = startup && _emittedRussianCount < requiredRu;
+      final preferForeign = startup && !needRu;
+      var chosenIndex = -1;
+      final maxPasses = startup && !_isDone ? 1 : 2;
+      for (var pass = 0; pass < maxPasses && chosenIndex < 0; pass++) {
+        var bestScore = -1 << 30;
+        for (var i = 0; i < _buffer.length; i++) {
+          final candidate = _buffer[i];
+          if (!_canEmit(candidate.track)) continue;
+          if (pass == 0) {
+            if (needRu && !candidate.isRussian) continue;
+            if (preferForeign && candidate.isRussian) continue;
+          }
+          if (candidate.score > bestScore) {
+            bestScore = candidate.score;
+            chosenIndex = i;
+          }
+        }
+      }
+      // Startup mix: when the preferred language is not in the buffer yet,
+      // stop so the caller fetches the next query instead of filling the
+      // start of the wave with one language.
+      if (chosenIndex < 0) break;
+      final chosen = _buffer.removeAt(chosenIndex);
+      _recordEmitted(chosen.track, chosen.isRussian);
+      picked.add(chosen.track);
+    }
+    return picked;
+  }
+
+  /// Artist cap: no two tracks of one artist in a row, and at most one track
+  /// per 5 tracks for any artist (6 for liked artists, about 16%).
+  bool _canEmit(SourceTrack track) {
+    final artist = normalizeText(track.artist);
+    if (artist.isEmpty) return true;
+    final liked = _likedArtists.contains(artist);
+    if (!canAddArtist(_recentArtists, artist, window: liked ? 6 : 5)) {
+      return false;
+    }
+    if (liked) {
+      final count = _emittedArtistCounts[artist] ?? 0;
+      final allowed = math.max(1, ((_emittedCount + 1) * 0.2).floor());
+      if (count >= allowed) return false;
+    }
+    return true;
+  }
+
+  void _recordEmitted(SourceTrack track, bool isRussian) {
+    final artist = normalizeText(track.artist);
+    if (artist.isNotEmpty) {
+      _recentArtists.add(artist);
+      if (_recentArtists.length > 12) _recentArtists.removeAt(0);
+      _emittedArtistCounts.update(
+        artist,
+        (value) => value + 1,
+        ifAbsent: () => 1,
+      );
+    }
+    _emittedCount++;
+    if (isRussian) _emittedRussianCount++;
   }
 
   Future<int> _fetchPage(List<RecommendationSourceEntry> sources) async {
@@ -495,11 +587,19 @@ final class MySpaceController extends Notifier<MySpaceState> {
         _originalName(entry.key, likes, history),
     ];
 
+    // Russian UI with no fixed language filter: the start of the wave leans
+    // on Russian tracks, then blends in foreign hits and the user's taste.
+    _ruStartupPriority =
+        _preferredRuLocale() && state.language == LanguageFilter.any;
+
     // Cold start: no likes and no history. Pull popular chart tracks from
     // YouTube Music and use 3-5 of them as radio seeds.
     if (artists.isEmpty && state.familiarity != Familiarity.discover) {
       await _loadColdStartSeeds(artists);
     }
+    // Radio mixes (RDAMVM...) around liked tracks and chart seeds give
+    // similar artists and songs, not a flood of one liked artist.
+    await _preloadRadio(likes, history);
 
     // Taste queries come directly from liked tracks and favorite artists.
     final tasteQueries = <String>[];
@@ -556,7 +656,7 @@ final class MySpaceController extends Notifier<MySpaceState> {
     // Starting language balance for an empty library only: with likes the
     // artist queries define the taste better than a country label.
     final skewWeight = (1.0 - _likesCount / 25.0).clamp(0.0, 1.0);
-    final systemRu = ui.PlatformDispatcher.instance.locale.languageCode == 'ru';
+    final systemRu = _preferredRuLocale();
     final skewQueries = <String>[];
     if (likes.isEmpty &&
         state.language == LanguageFilter.any &&
@@ -594,11 +694,130 @@ final class MySpaceController extends Notifier<MySpaceState> {
         ...queries.map((q) => '$q русский'),
         ...skewQueries,
       ];
+      _queries = List<String>.from(_queries)..shuffle(math.Random());
+    } else if (_ruStartupPriority) {
+      // Russian UI: keep RU queries first (2 RU to 1 other) so the first
+      // 10-15 tracks are mostly Russian, then foreign hits blend in.
+      final ru = _russianStartupQueries(artists, likes);
+      final foreign = <String>[
+        ...queries,
+        ...skewQueries,
+        'pop hits',
+        'english music',
+        'rock hits',
+      ];
+      final seenForeign = <String>{};
+      foreign.retainWhere((q) => seenForeign.add(q.toLowerCase()));
+      final mixed = <String>[];
+      var ri = 0;
+      var fi = 0;
+      while (ri < ru.length || fi < foreign.length) {
+        for (var k = 0; k < 2 && ri < ru.length; k++) {
+          mixed.add(ru[ri++]);
+        }
+        if (fi < foreign.length) mixed.add(foreign[fi++]);
+      }
+      _queries = mixed;
     } else {
-      _queries = [...queries, ...skewQueries];
+      _queries = [...queries, ...skewQueries]..shuffle(math.Random());
     }
-    _queries = List<String>.from(_queries)..shuffle(math.Random());
     _cursor = 0;
+  }
+
+  /// `true` when the interface language is Russian.
+  bool _preferredRuLocale() {
+    try {
+      final setting = ref.read(settingsProvider).language;
+      if (setting == AppLanguage.ru) return true;
+      if (setting == AppLanguage.en) return false;
+    } catch (_) {
+      // Settings may be unavailable in tests; use the platform locale.
+    }
+    return ui.PlatformDispatcher.instance.locale.languageCode == 'ru';
+  }
+
+  /// Russian queries for the RU-heavy start of the wave.
+  List<String> _russianStartupQueries(List<String> artists, List<Like> likes) {
+    final out = <String>[];
+    final seen = <String>{};
+    void add(String value) {
+      final trimmed = value.trim();
+      if (trimmed.isEmpty) return;
+      if (seen.add(trimmed.toLowerCase())) out.add(trimmed);
+    }
+
+    add('русская музыка');
+    add('русский поп');
+    add('русский рок');
+    add('русский рэп');
+    add('русский инди');
+    if (state.mood != Mood.any) {
+      add('${state.mood.genre} русский');
+    } else {
+      add('русские хиты');
+      add('русская волна');
+    }
+    for (final artist in artists.take(4)) {
+      add('$artist русский');
+    }
+    for (final like in likes.take(4)) {
+      add('${like.artist} русский');
+    }
+    return out;
+  }
+
+  /// Fetches radio mixes for liked tracks and chart seeds when the source
+  /// supports YouTube Music Radio (`RDAMVM...`).
+  Future<void> _preloadRadio(
+    List<Like> likes,
+    List<HistoryEntry> history,
+  ) async {
+    List<RecommendationSourceEntry> sources;
+    try {
+      sources = await _ensureSources();
+    } catch (_) {
+      return;
+    }
+    RecommendationSourceEntry? entry;
+    for (final candidate in sources) {
+      if (candidate.radioLoader != null) {
+        entry = candidate;
+        break;
+      }
+    }
+    final loader = entry?.radioLoader;
+    if (loader == null) return;
+
+    final seedIds = <String>[];
+    void addSeed(String source, String id) {
+      if (source != 'youtube' || id.isEmpty) return;
+      if (!seedIds.contains(id)) seedIds.add(id);
+    }
+
+    for (final like in likes.take(3)) {
+      addSeed(like.source, like.sourceId);
+    }
+    for (final seed in _seedTracks.take(2)) {
+      addSeed(seed.source, seed.id);
+    }
+    for (final item in history.take(2)) {
+      addSeed(item.source, item.sourceId);
+    }
+    if (seedIds.isEmpty) return;
+    var loaded = 0;
+    for (final id in seedIds.take(2)) {
+      try {
+        final tracks = await loader(id).timeout(const Duration(seconds: 4));
+        if (tracks.isEmpty) continue;
+        loaded += _addScored(
+          tracks,
+          russianContext: state.language == LanguageFilter.ru,
+        );
+        if (loaded >= 20) break;
+      } catch (_) {
+        // Radio is an enhancement; search still builds the wave.
+      }
+    }
   }
 
   Future<void> _loadColdStartSeeds(List<String> artists) async {
@@ -687,7 +906,11 @@ final class MySpaceController extends Notifier<MySpaceState> {
     _seedTracks.clear();
     _queries = const <String>[];
     _cursor = 0;
-    _lastScoredArtist = null;
+    _recentArtists.clear();
+    _emittedArtistCounts.clear();
+    _emittedCount = 0;
+    _emittedRussianCount = 0;
+    _ruStartupPriority = false;
   }
 
   /// Words that mean the user likes piano/ambient/instrumental music.
@@ -734,3 +957,15 @@ final waveAutoRefillProvider = Provider<void>((ref) {
     );
   });
 });
+
+final class _Candidate {
+  const _Candidate({
+    required this.track,
+    required this.score,
+    required this.isRussian,
+  });
+
+  final SourceTrack track;
+  final int score;
+  final bool isRussian;
+}

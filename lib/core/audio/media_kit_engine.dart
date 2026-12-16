@@ -5,6 +5,7 @@ import 'package:spacesound/core/audio/audio_engine.dart';
 import 'package:spacesound/core/audio/just_audio_engine.dart'
     show StreamUriResolver;
 import 'package:spacesound/core/config/network_limits.dart';
+import 'package:spacesound/core/network/proxy_config.dart';
 
 /// [AudioEngine] on top of `media_kit` (libmpv).
 ///
@@ -13,10 +14,17 @@ import 'package:spacesound/core/config/network_limits.dart';
 /// so a slow or broken stream cannot hang the UI thread.
 final class MediaKitAudioEngine implements AudioEngine {
   /// Creates the engine. [resolveStream] must return a fresh stream URL.
-  MediaKitAudioEngine({required this.resolveStream});
+  MediaKitAudioEngine({required this.resolveStream, this.proxy, this.log});
 
   /// Turns a track reference into a fresh stream URL.
   final StreamUriResolver resolveStream;
+
+  /// Optional user proxy. libmpv opens its own connections, so the proxy is
+  /// passed to it as the `http-proxy` property.
+  final ProxyConfig? proxy;
+
+  /// Optional log sink for stream diagnostics.
+  final void Function(String message)? log;
 
   static Player? _sharedPlayer;
   Player? _player;
@@ -30,12 +38,20 @@ final class MediaKitAudioEngine implements AudioEngine {
 
   static const Duration _timeout = NetworkLimits.streamLoadTimeout;
 
-  /// libmpv sends its own User-Agent; SoundCloud needs a browser one.
-  static const Map<String, String> _httpHeaders = {
-    'User-Agent': NetworkLimits.browserUserAgent,
-    'Referer': 'https://soundcloud.com/',
-    'Accept': '*/*',
-  };
+  /// Browser headers. The SoundCloud referer is sent only to SoundCloud
+  /// hosts, never to googlevideo.com or mirror domains.
+  static Map<String, String> _httpHeadersFor(Uri uri) {
+    final host = uri.host.toLowerCase();
+    final soundCloud =
+        host.contains('soundcloud') ||
+        host.contains('sndcdn') ||
+        uri.scheme == 'file';
+    return {
+      'User-Agent': NetworkLimits.browserUserAgent,
+      'Accept': '*/*',
+      if (soundCloud) 'Referer': 'https://soundcloud.com/',
+    };
+  }
 
   final StreamController<ProcessingState> _stateController =
       StreamController<ProcessingState>.broadcast();
@@ -57,6 +73,18 @@ final class MediaKitAudioEngine implements AudioEngine {
     if (native is NativePlayer) {
       await native.setProperty('demuxer-max-bytes', '${20 * 1024 * 1024}');
       await native.setProperty('demuxer-max-back-bytes', '${20 * 1024 * 1024}');
+      final configured = proxy;
+      if (configured != null && configured.isEnabled) {
+        final scheme = configured.kind == ProxyKind.socks5 ? 'socks5' : 'http';
+        try {
+          await native.setProperty(
+            'http-proxy',
+            '$scheme://${configured.host}:${configured.port}',
+          );
+        } catch (_) {
+          // A proxy that libmpv rejects must not block playback.
+        }
+      }
     }
     _subscriptions.addAll(<StreamSubscription<Object?>>[
       player.stream.buffering.listen((buffering) {
@@ -109,15 +137,30 @@ final class MediaKitAudioEngine implements AudioEngine {
     _completed = false;
     _emitState();
 
+    final resolveWatch = Stopwatch()..start();
     final uri = await resolveStream(ref);
     if (op != _operationId) throw const LoadCancelledException();
+    log?.call(
+      'media_kit resolved ${ref.source}:${ref.sourceId} in '
+      '${resolveWatch.elapsedMilliseconds} ms -> '
+      '${uri.scheme}://${uri.host}${uri.path}',
+    );
 
     final player = _player;
     if (player == null) throw const LoadCancelledException();
     try {
+      final openWatch = Stopwatch()..start();
+      log?.call('media_kit open ${uri.host}${uri.path}');
       await player
-          .open(Media(uri.toString(), httpHeaders: _httpHeaders), play: false)
+          .open(
+            Media(uri.toString(), httpHeaders: _httpHeadersFor(uri)),
+            play: false,
+          )
           .timeout(_timeout);
+      log?.call(
+        'media_kit opened ${ref.source}:${ref.sourceId} in '
+        '${openWatch.elapsedMilliseconds} ms',
+      );
       if (op != _operationId) throw const LoadCancelledException();
       if (startAt != null && startAt > Duration.zero) {
         await player.seek(startAt).timeout(_timeout);

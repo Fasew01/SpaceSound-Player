@@ -55,6 +55,7 @@ final class SoundCloudClient {
     int offset = 0,
     CancelToken? cancelToken,
   }) async {
+    final stopwatch = Stopwatch()..start();
     final json = await _apiGet(
       '/search/tracks',
       query: {'q': query, 'limit': '$limit', 'offset': '$offset'},
@@ -62,12 +63,17 @@ final class SoundCloudClient {
     );
     final collection = json['collection'];
     if (collection is! List) return const <SourceTrack>[];
-    return [
+    final tracks = [
       for (final raw in collection)
         if (raw is Map<String, dynamic>)
           if (SoundCloudTrack.tryParse(raw) case final track?)
             track.toSourceTrack(),
     ];
+    log?.call(
+      'soundcloud: search "$query" ${tracks.length} hits in '
+      '${stopwatch.elapsedMilliseconds} ms',
+    );
+    return tracks;
   }
 
   /// Resolves a public playlist or track URL into tracks.
@@ -106,6 +112,7 @@ final class SoundCloudClient {
     TrackRef ref, {
     bool preferProgressive = false,
   }) async {
+    final stopwatch = Stopwatch()..start();
     final track = await fetchTrack(ref.sourceId);
     var candidates = track.streams();
     if (preferProgressive) {
@@ -126,7 +133,13 @@ final class SoundCloudClient {
         if (url is! String || url.isEmpty) {
           throw StateError('SoundCloud returned no stream URL');
         }
-        return Uri.parse(url);
+        final uri = Uri.parse(url);
+        log?.call(
+          'soundcloud: playable ${ref.sourceId} '
+          '${transcoding.protocol}/${transcoding.preset} in '
+          '${stopwatch.elapsedMilliseconds} ms -> ${uri.host}',
+        );
+        return uri;
       } catch (error) {
         lastError = error;
       }

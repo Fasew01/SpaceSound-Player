@@ -6,11 +6,25 @@ abstract final class NetworkLimits {
   /// Worst case from request to sound or error.
   static const Duration totalBudget = Duration(seconds: 8);
 
-  /// Timeout for resolving a stream URL from one source (2.5 s).
-  static const Duration streamResolveTimeout = Duration(milliseconds: 2500);
+  /// Timeout for resolving a stream URL from one general source.
+  static const Duration streamResolveTimeout = Duration(seconds: 8);
 
-  /// Timeout for loading a resolved stream in the audio engine (3 s).
-  static const Duration streamLoadTimeout = Duration(seconds: 3);
+  /// Timeout for creating or loading one source provider.
+  static const Duration sourceInitTimeout = Duration(seconds: 8);
+
+  /// Timeout for one YouTube source attempt (direct, Piped, Invidious).
+  static const Duration youtubeSourceTimeout = Duration(seconds: 5);
+
+  /// Timeout for the SoundCloud match fallback, including HLS merge on Windows.
+  static const Duration soundCloudResolveTimeout = Duration(seconds: 30);
+
+  /// How long a prefetched stream URL stays valid in the resolve cache.
+  static const Duration streamCacheTtl = Duration(minutes: 10);
+
+  /// Timeout for loading a resolved stream in the audio engine.
+  ///
+  /// Covers the full fallback chain: YouTube, mirrors and SoundCloud match.
+  static const Duration streamLoadTimeout = Duration(seconds: 55);
 
   /// Retries per request after the first attempt.
   static const int retries = 2;

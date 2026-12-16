@@ -13,13 +13,11 @@ import 'package:media_kit/media_kit.dart';
 import 'package:spacesound/app.dart';
 import 'package:spacesound/core/audio/media_handler.dart';
 import 'package:spacesound/core/cache/cover_cache.dart';
-import 'package:spacesound/core/config/network_limits.dart';
 import 'package:spacesound/core/db/app_database.dart';
 import 'package:spacesound/core/providers/app_providers.dart';
 import 'package:spacesound/core/providers/audio_providers.dart';
 import 'package:spacesound/core/providers/db_providers.dart';
 import 'package:spacesound/core/providers/network_providers.dart';
-import 'package:spacesound/features/sources/music_source.dart';
 import 'package:spacesound/core/providers/settings_providers.dart';
 import 'package:spacesound/core/storage/settings_repository.dart';
 import 'package:spacesound/core/theme/app_theme.dart';
@@ -81,48 +79,13 @@ class _SpaceSoundBootstrapState extends State<SpaceSoundBootstrap> {
           loggerProvider.overrideWithValue(appLogger),
           databaseProvider.overrideWithValue(database),
           settingsRepositoryProvider.overrideWithValue(settings),
-          // Stream URLs come from the source chain (SoundCloud -> Audius).
+          // Full chain with a prefetch cache: direct YouTube -> parallel
+          // mirrors/SoundCloud match -> next-track pre-resolve.
           streamResolverProvider.overrideWith(
-            (ref) => (track) async {
-              final priority = ref.read(settingsProvider).sourcePriority;
-              // Resolve lazily: try the first source first and only touch the
-              // backups when it fails, so playback never waits on slow nodes.
-              final getters = <Future<MusicSource> Function()>[];
-              Future<MusicSource> sc() =>
-                  ref.read(soundCloudSourceProvider.future);
-              Future<MusicSource> au() => ref.read(audiusSourceProvider.future);
-              Future<MusicSource> yt() =>
-                  ref.read(youtubeSourceProvider.future);
-              if (track.source == 'youtube') {
-                // The YouTube chain uses InnerTube search plus mirror streams.
-                getters.addAll([yt, sc]);
-              } else {
-                switch (priority) {
-                  case SourcePriority.audiusFirst:
-                    getters.addAll([au, sc, yt]);
-                  case SourcePriority.soundcloudOnly:
-                    getters.add(sc);
-                  case SourcePriority.youtubeFirst:
-                    getters.addAll([yt, au, sc]);
-                  case SourcePriority.auto:
-                    getters.addAll([sc, au, yt]);
-                }
-              }
-              Object? lastError;
-              for (final get in getters) {
-                try {
-                  final source = await get().timeout(
-                    NetworkLimits.streamResolveTimeout,
-                  );
-                  return await source
-                      .resolveStream(track)
-                      .timeout(NetworkLimits.streamResolveTimeout);
-                } catch (error) {
-                  lastError = error;
-                }
-              }
-              throw lastError ?? StateError('No audio source available');
-            },
+            (ref) => ref.read(resolvedStreamCacheProvider).resolveForPlayback,
+          ),
+          streamPrefetcherProvider.overrideWith(
+            (ref) => ref.read(resolvedStreamCacheProvider).prefetch,
           ),
         ],
       );

@@ -21,6 +21,17 @@ final class JustAudioEngine implements AudioEngine {
   int _operationId = 0;
   static const Duration _timeout = NetworkLimits.streamLoadTimeout;
 
+  /// Browser headers. The SoundCloud referer is sent only to SoundCloud.
+  static Map<String, String> _httpHeadersFor(Uri uri) {
+    final host = uri.host.toLowerCase();
+    final soundCloud = host.contains('soundcloud') || host.contains('sndcdn');
+    return {
+      'User-Agent': NetworkLimits.browserUserAgent,
+      'Accept': '*/*',
+      if (soundCloud) 'Referer': 'https://soundcloud.com/',
+    };
+  }
+
   @override
   Future<void> init() async {
     if (_initialized) return;
@@ -42,7 +53,10 @@ final class JustAudioEngine implements AudioEngine {
       throw const LoadCancelledException();
     }
     await _player
-        .setUrl(uri.toString(), initialPosition: startAt)
+        .setAudioSource(
+          ja.AudioSource.uri(uri, headers: _httpHeadersFor(uri)),
+          initialPosition: startAt,
+        )
         .timeout(_timeout);
     if (op != _operationId) {
       throw const LoadCancelledException();

@@ -42,6 +42,8 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
   double _avgLineHeight = 0;
   double _lastViewportHeight = 0;
   int _highlighted = -1;
+  int _lastSeekSerial = 0;
+  bool _forceScroll = false;
   double? _dragSeconds;
   bool _isUserScrolling = false;
   Timer? _scrollIdleTimer;
@@ -67,6 +69,7 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
     if (_lastTrackId != currentTrack.id) {
       _lastTrackId = currentTrack.id;
       _highlighted = -1;
+      _forceScroll = false;
       _isUserScrolling = false;
       _scrollIdleTimer?.cancel();
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -80,6 +83,19 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
     final position = ref.watch(
       playbackProvider.select((state) => state.position),
     );
+    final seekSerial = ref.watch(
+      playbackProvider.select((state) => state.seekSerial),
+    );
+    if (seekSerial != _lastSeekSerial) {
+      _lastSeekSerial = seekSerial;
+      // A manual seek overrides the manual-scroll pause and forces the line
+      // for the new position to be highlighted and centered at once.
+      _isUserScrolling = false;
+      _scrollIdleTimer?.cancel();
+      _scrollIdleTimer = null;
+      _highlighted = -1;
+      _forceScroll = true;
+    }
     final theme = Theme.of(context);
     final state = ref.watch(playbackProvider);
 
@@ -398,11 +414,21 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
     final karaoke = widget.embedded || widget.fullscreen;
     _karaokeMode = karaoke;
     final index = LrcParser.currentIndex(lines, position);
-    if (index != _highlighted) {
+    final force = _forceScroll;
+    if (index != _highlighted || force) {
       _highlighted = index;
-      if (!_isUserScrolling && index >= 0) {
+      if ((force || !_isUserScrolling) && index >= 0) {
+        _forceScroll = false;
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          _scrollTo(index, karaoke: karaoke);
+          if (mounted) {
+            _scrollTo(
+              index,
+              karaoke: karaoke,
+              duration: force
+                  ? const Duration(milliseconds: 350)
+                  : const Duration(milliseconds: 750),
+            );
+          }
         });
       }
     }
@@ -423,7 +449,7 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
                 ? 27.0
                 : 23.0;
             _lastViewportHeight = constraints.maxHeight;
-            _avgLineHeight = 1.35 * baseFontSize;
+            _avgLineHeight = 1.35 * baseFontSize + 44;
             return ListView.builder(
               controller: _controller,
               physics: const BouncingScrollPhysics(
@@ -556,14 +582,18 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
   GlobalObjectKey _keyFor(int index) =>
       _lineKeys.putIfAbsent(index, () => GlobalObjectKey('lyric_line_$index'));
 
-  void _scrollTo(int index, {required bool karaoke}) {
+  void _scrollTo(
+    int index, {
+    required bool karaoke,
+    Duration duration = const Duration(milliseconds: 750),
+  }) {
     if (index < 0) return;
     final ctx = _keyFor(index).currentContext;
     if (ctx != null) {
       Scrollable.ensureVisible(
         ctx,
         alignment: 0.5,
-        duration: const Duration(milliseconds: 750),
+        duration: duration,
         curve: Curves.easeInOutCubic,
       );
       return;
@@ -573,12 +603,13 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
     if (avgLineHeight <= 0 || viewportHeight <= 0) return;
     final double target =
         index * avgLineHeight + avgLineHeight / 2 - viewportHeight / 2;
+    if (!_controller.hasClients) return;
     _controller.animateTo(
       target.clamp(
         _controller.position.minScrollExtent,
         _controller.position.maxScrollExtent,
       ),
-      duration: const Duration(milliseconds: 750),
+      duration: duration,
       curve: Curves.easeInOutCubic,
     );
   }

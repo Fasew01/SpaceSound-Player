@@ -1,9 +1,12 @@
 import 'package:dio/dio.dart';
 import 'package:spacesound/core/audio/audio_engine.dart';
 import 'package:spacesound/core/config/network_limits.dart';
+import 'package:spacesound/features/my_space/domain/match_score.dart'
+    show isNonMusicTrack;
 import 'package:spacesound/features/sources/models/play_count.dart';
 import 'package:spacesound/features/sources/models/source_track.dart';
 import 'package:spacesound/features/sources/music_source.dart';
+import 'package:spacesound/features/sources/stream_probe.dart';
 
 /// YouTube Music client over the public InnerTube API.
 ///
@@ -22,6 +25,49 @@ final class YouTubeMusicSource implements MusicSource {
   static const String _apiKey = 'AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8';
   static const String _clientVersion = '1.20240401.00.00';
   static const String _base = 'https://music.youtube.com/youtubei/v1';
+  static const String _playerBase = 'https://www.youtube.com/youtubei/v1';
+
+  /// InnerTube clients that return direct audio URLs without a PO token.
+  static const List<_InnerTubeClient> _streamClients = [
+    _InnerTubeClient(
+      name: 'ANDROID_VR',
+      version: '1.60.19',
+      clientNumber: '28',
+      userAgent:
+          'com.google.android.apps.youtube.vr.oculus/1.60.19 '
+          '(Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip',
+      extraClient: {
+        'androidSdkVersion': 32,
+        'osName': 'Android',
+        'osVersion': '12L',
+        'deviceMake': 'Oculus',
+        'deviceModel': 'Quest 3',
+      },
+    ),
+    _InnerTubeClient(
+      name: 'IOS',
+      version: '19.45.4',
+      clientNumber: '5',
+      userAgent:
+          'com.google.ios.youtube/19.45.4 '
+          '(iPhone16,2; U; CPU iOS 17_5_1 like Mac OS X;)',
+      extraClient: {
+        'deviceMake': 'Apple',
+        'deviceModel': 'iPhone16,2',
+        'osName': 'iPhone',
+        'osVersion': '17.5.1.21F90',
+      },
+    ),
+    _InnerTubeClient(
+      name: 'TVHTML5_SIMPLY_EMBEDDED_PLAYER',
+      version: '2.0',
+      clientNumber: '85',
+      userAgent: NetworkLimits.browserUserAgent,
+      extraClient: {
+        'thirdParty': {'embedUrl': 'https://www.youtube.com/'},
+      },
+    ),
+  ];
 
   /// HTTP client.
   final Dio dio;
@@ -90,12 +136,150 @@ final class YouTubeMusicSource implements MusicSource {
     return const <SourceTrack>[];
   }
 
-  /// Streams are resolved by the Piped/Invidious source in the same chain.
+  /// Fetches a YouTube Music Radio (`RDAMVM...`) mix for [videoId].
+  ///
+  /// Radio tracks are similar artists and songs around one seed, which is the
+  /// core of the My Space recommendations.
+  Future<List<SourceTrack>> fetchRadio(
+    String videoId, {
+    String? playlistId,
+  }) async {
+    final json = await _post('next', {
+      'videoId': videoId,
+      'playlistId': playlistId ?? 'RDAMVM$videoId',
+    }, gl: region);
+    if (json == null) return const <SourceTrack>[];
+    return YtMusicParser.parseTracks(json);
+  }
+
+  /// Resolves a direct audio stream through the InnerTube `player` API.
+  ///
+  /// Tries mobile and TV clients in turn. For each client the best
+  /// `audio/mp4` (m4a) format wins; `audio/webm` is the backup. Every
+  /// candidate URL is checked with [StreamProbe] before it is returned.
   @override
   Future<Uri> resolveStream(TrackRef ref) async {
-    throw UnsupportedError(
-      'YouTube Music stream is resolved by the YouTube source chain',
-    );
+    Object? lastError;
+    for (final client in _streamClients) {
+      try {
+        final json = await _player(ref.sourceId, client);
+        if (json == null) continue;
+        final status = _playabilityStatus(json);
+        if (status != null && status != 'OK') {
+          lastError = StateError('YouTube player status $status');
+          continue;
+        }
+        for (final uri in parseAudioStreamUris(json)) {
+          if (await StreamProbe.isPlayable(dio, uri)) return uri;
+        }
+      } catch (error) {
+        lastError = error;
+      }
+    }
+    throw lastError ??
+        StateError('YouTube stream unavailable for ${ref.sourceId}');
+  }
+
+  /// Collects playable audio URLs from a `player` response, best first.
+  static List<Uri> parseAudioStreamUris(dynamic json) {
+    if (json is! Map) return const <Uri>[];
+    final streaming = json['streamingData'];
+    if (streaming is! Map) return const <Uri>[];
+    final adaptive = streaming['adaptiveFormats'];
+    final candidates = <Map<String, dynamic>>[];
+    if (adaptive is List) {
+      for (final entry in adaptive) {
+        if (entry is! Map) continue;
+        final map = entry.cast<String, dynamic>();
+        final mime = (map['mimeType'] ?? '').toString().toLowerCase();
+        if (!mime.startsWith('audio/')) continue;
+        final url = map['url']?.toString() ?? '';
+        if (url.isEmpty) continue;
+        final uri = Uri.tryParse(url);
+        if (uri == null) continue;
+        if (!StreamProbe.isFresh(uri)) continue;
+        candidates.add(map);
+      }
+    }
+    candidates.sort((a, b) {
+      final prefA = _containerPref(_containerOf(a));
+      final prefB = _containerPref(_containerOf(b));
+      if (prefA != prefB) return prefA.compareTo(prefB);
+      final bitA = (a['bitrate'] as num?)?.toInt() ?? 0;
+      final bitB = (b['bitrate'] as num?)?.toInt() ?? 0;
+      return bitB.compareTo(bitA);
+    });
+    return [for (final map in candidates) ?Uri.tryParse(map['url'].toString())];
+  }
+
+  static String _containerOf(Map<String, dynamic> stream) {
+    final mime = (stream['mimeType'] ?? '').toString().toLowerCase();
+    if (mime.contains('mp4') || mime.contains('m4a')) return 'm4a';
+    if (mime.contains('webm') || mime.contains('opus')) return 'webm';
+    return mime;
+  }
+
+  static int _containerPref(String container) {
+    switch (container) {
+      case 'm4a':
+        return 0;
+      case 'webm':
+        return 1;
+      default:
+        return 2;
+    }
+  }
+
+  static String? _playabilityStatus(Map<dynamic, dynamic> json) {
+    final status = json['playabilityStatus'];
+    if (status is Map) return status['status']?.toString();
+    return null;
+  }
+
+  Future<Map<String, dynamic>?> _player(
+    String videoId,
+    _InnerTubeClient client,
+  ) async {
+    try {
+      final response = await dio.post<dynamic>(
+        '$_playerBase/player?key=$_apiKey&prettyPrint=false',
+        data: {
+          'videoId': videoId,
+          'contentCheckOk': true,
+          'racyCheckOk': true,
+          'context': {
+            'client': {
+              'clientName': client.name,
+              'clientVersion': client.version,
+              'hl': language,
+              'gl': region,
+              ...client.extraClient,
+            },
+          },
+        },
+        options: Options(
+          responseType: ResponseType.json,
+          sendTimeout: const Duration(seconds: 5),
+          receiveTimeout: const Duration(seconds: 6),
+          headers: {
+            'Content-Type': 'application/json',
+            'User-Agent': client.userAgent,
+            'X-YouTube-Client-Name': client.clientNumber,
+            'X-YouTube-Client-Version': client.version,
+            'Origin': 'https://www.youtube.com',
+            'Accept-Language': language,
+          },
+          validateStatus: (status) => status != null && status < 500,
+        ),
+      );
+      if (response.statusCode != 200) return null;
+      final data = response.data;
+      if (data is Map<String, dynamic>) return data;
+      if (data is Map) return data.cast<String, dynamic>();
+      return null;
+    } on DioException {
+      return null;
+    }
   }
 
   Future<Map<String, dynamic>?> _post(
@@ -170,12 +354,19 @@ abstract final class YtMusicParser {
       );
       if (track != null && seen.add(track.id)) out.add(track);
     }
+    if (node['playlistPanelVideoRenderer'] is Map) {
+      final track = _parsePlaylistPanel(
+        (node['playlistPanelVideoRenderer'] as Map).cast<String, dynamic>(),
+      );
+      if (track != null && seen.add(track.id)) out.add(track);
+    }
     for (final value in node.values) {
       _collect(value, out, seen);
     }
   }
 
   static SourceTrack? _parseResponsive(Map<String, dynamic> renderer) {
+    if (_isPodcastRenderer(renderer)) return null;
     final flex = renderer['flexColumns'];
     if (flex is! List || flex.isEmpty) return null;
     final title = _columnText(flex.first);
@@ -213,8 +404,9 @@ abstract final class YtMusicParser {
         parsePlayCount(
           '${renderer['videoInfo'] ?? ''} ${renderer['lengthText'] ?? ''}',
         );
-    final official = _isAtv(renderer);
-    return SourceTrack(
+    final official =
+        _isAtv(renderer) || _isSongsCategory(renderer, runs, subtitle);
+    final track = SourceTrack(
       source: 'youtube',
       id: videoId,
       title: title,
@@ -224,15 +416,17 @@ abstract final class YtMusicParser {
       playCount: plays,
       isOfficial: official,
     );
+    return isNonMusicTrack(track) ? null : track;
   }
 
   static SourceTrack? _parseTwoRow(Map<String, dynamic> renderer) {
+    if (_isPodcastRenderer(renderer)) return null;
     final title = _runsText(renderer['title']);
     if (title.isEmpty) return null;
     final videoId = _videoId(renderer);
     if (videoId == null) return null;
     final subtitle = _runsText(renderer['subtitle']);
-    return SourceTrack(
+    final track = SourceTrack(
       source: 'youtube',
       id: videoId,
       title: title,
@@ -242,6 +436,80 @@ abstract final class YtMusicParser {
       playCount: parsePlayCount(subtitle),
       isOfficial: _isAtv(renderer),
     );
+    return isNonMusicTrack(track) ? null : track;
+  }
+
+  /// Parses a queue/radio item (`playlistPanelVideoRenderer`).
+  static SourceTrack? _parsePlaylistPanel(Map<String, dynamic> renderer) {
+    if (_isPodcastRenderer(renderer)) return null;
+    final title = _runsText(renderer['title']);
+    if (title.isEmpty) return null;
+    final rawId = renderer['videoId'];
+    final videoId = rawId is String && rawId.isNotEmpty
+        ? rawId
+        : _videoId(renderer);
+    if (videoId == null) return null;
+    final byline =
+        '${_runsText(renderer['longBylineText'])} '
+        '${_runsText(renderer['shortBylineText'])}';
+    final length = _runsText(renderer['lengthText']);
+    final duration = _durationPattern.firstMatch(length);
+    final track = SourceTrack(
+      source: 'youtube',
+      id: videoId,
+      title: title,
+      artist: _artistFromParts([byline]),
+      duration: duration == null ? null : _parseDuration(duration.group(0)!),
+      artworkUrl: _thumbnail(renderer),
+      playCount: parsePlayCount(_runsText(renderer['shortViewCountText'])),
+      isOfficial: _isAtv(renderer),
+    );
+    return isNonMusicTrack(track) ? null : track;
+  }
+
+  static bool _isPodcastRenderer(Map<String, dynamic> renderer) {
+    final type = _findString(renderer, 'musicVideoType');
+    if (type == 'MUSIC_VIDEO_TYPE_PODCAST_EPISODE') return true;
+    return renderer.toString().contains('MUSIC_VIDEO_TYPE_PODCAST_EPISODE');
+  }
+
+  /// `true` when YTM marks the result as a song (`Songs` category).
+  static bool _isSongsCategory(
+    Map<String, dynamic> renderer,
+    List<String> runs,
+    String subtitle,
+  ) {
+    final raw = renderer.toString();
+    if (raw.contains('"category":"Songs"') ||
+        raw.contains('"category": "Songs"') ||
+        raw.contains('"category":"Песни"')) {
+      return true;
+    }
+    final lowerSubtitle = subtitle.toLowerCase();
+    if (lowerSubtitle.startsWith('song') || lowerSubtitle.startsWith('песня')) {
+      return true;
+    }
+    for (final run in runs) {
+      for (final piece in run.split(RegExp(r'[•·|]'))) {
+        final value = piece.trim().toLowerCase();
+        if (value == 'song' ||
+            value == 'songs' ||
+            value == 'песня' ||
+            value == 'песни') {
+          return true;
+        }
+      }
+    }
+    for (final piece in subtitle.split(RegExp(r'[•·|]'))) {
+      final value = piece.trim().toLowerCase();
+      if (value == 'song' ||
+          value == 'songs' ||
+          value == 'песня' ||
+          value == 'песни') {
+        return true;
+      }
+    }
+    return false;
   }
 
   static String _columnText(dynamic column) {
@@ -371,6 +639,16 @@ abstract final class YtMusicParser {
   }
 
   static String? _thumbnail(Map<String, dynamic> renderer) {
+    final thumb = renderer['thumbnail'];
+    if (thumb is Map && thumb['thumbnails'] is List) {
+      final list = thumb['thumbnails'] as List;
+      if (list.isNotEmpty) {
+        final last = list.last;
+        if (last is Map && last['url'] is String) {
+          return (last['url'] as String).replaceFirst(r'w60', r'w544');
+        }
+      }
+    }
     final stack = <dynamic>[renderer];
     while (stack.isNotEmpty) {
       final node = stack.removeLast();
@@ -389,4 +667,20 @@ abstract final class YtMusicParser {
     }
     return null;
   }
+}
+
+final class _InnerTubeClient {
+  const _InnerTubeClient({
+    required this.name,
+    required this.version,
+    required this.clientNumber,
+    required this.userAgent,
+    this.extraClient = const <String, Object>{},
+  });
+
+  final String name;
+  final String version;
+  final String clientNumber;
+  final String userAgent;
+  final Map<String, Object> extraClient;
 }

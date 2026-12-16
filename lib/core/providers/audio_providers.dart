@@ -5,6 +5,8 @@ import 'package:spacesound/core/audio/audio_engine.dart';
 import 'package:spacesound/core/audio/just_audio_engine.dart';
 import 'package:spacesound/core/audio/media_handler.dart';
 import 'package:spacesound/core/audio/media_kit_engine.dart';
+import 'package:spacesound/core/providers/app_providers.dart';
+import 'package:spacesound/core/providers/settings_providers.dart';
 
 /// Resolves a stream URL for a track. The source layer (step 6) overrides it.
 final streamResolverProvider = Provider<StreamUriResolver>(
@@ -14,14 +16,34 @@ final streamResolverProvider = Provider<StreamUriResolver>(
       ),
 );
 
+/// Background pre-resolve of the next queue track.
+///
+/// Overridden in `main()` with `ResolvedStreamCache.prefetch`. The default is
+/// a no-op so unit tests need no network layer.
+final streamPrefetcherProvider = Provider<Future<void> Function(TrackRef)>(
+  (ref) => (track) async {},
+);
+
 /// The only place that picks the audio engine (section 3.2).
 ///
 /// Windows uses `media_kit`: the WinRT `just_audio_windows` plugin blocks the
 /// UI thread when the stream URL changes. Android and iOS use `just_audio`.
 final audioEngineProvider = Provider<AudioEngine>((ref) {
   final resolveStream = ref.watch(streamResolverProvider);
+  void log(String message) {
+    try {
+      ref.read(loggerProvider).info(message);
+    } catch (_) {
+      // Logger may be absent in tests.
+    }
+  }
+
   final AudioEngine engine = Platform.isWindows
-      ? MediaKitAudioEngine(resolveStream: resolveStream)
+      ? MediaKitAudioEngine(
+          resolveStream: resolveStream,
+          proxy: ref.watch(proxyProvider),
+          log: log,
+        )
       : JustAudioEngine(resolveStream: resolveStream);
   ref.onDispose(engine.dispose);
   return engine;

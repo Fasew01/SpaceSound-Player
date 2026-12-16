@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,6 +10,9 @@ import 'package:spacesound/core/providers/db_providers.dart';
 import 'package:spacesound/core/audio/audio_engine.dart';
 import 'package:spacesound/core/providers/audio_providers.dart';
 import 'package:spacesound/core/providers/network_providers.dart';
+import 'package:spacesound/core/providers/settings_providers.dart';
+import 'package:spacesound/core/storage/settings_repository.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:spacesound/features/my_space/domain/match_score.dart';
 import 'package:spacesound/features/my_space/presentation/my_space_controller.dart';
 import 'package:spacesound/features/my_space/presentation/recommendation_sources.dart';
@@ -268,6 +273,192 @@ void main() {
     expect(state.current, isNotNull);
     expect(state.queue.length, greaterThan(15));
   });
+  group('artist diversity and RU startup', () {
+    Future<ProviderContainer> containerFor(
+      MusicSource source, {
+      Map<String, Object> prefs = const <String, Object>{},
+    }) async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      SharedPreferences.setMockInitialValues({
+        'settings.onboardingDone': true,
+        ...prefs,
+      });
+      final preferences = await SharedPreferences.getInstance();
+      final container = ProviderContainer(
+        overrides: [
+          databaseProvider.overrideWithValue(db),
+          audioEngineProvider.overrideWithValue(FakeAudioEngine()),
+          settingsRepositoryProvider.overrideWithValue(
+            SettingsRepository(prefs: preferences),
+          ),
+          recommendationSourcesProvider.overrideWith(
+            (ref) async => RecommendationSources([
+              RecommendationSourceEntry(
+                kind: RecommendationSourceKind.soundcloud,
+                source: source,
+              ),
+            ]),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      return container;
+    }
+
+    test('one liked artist cannot flood the wave', () async {
+      final catalog = <SourceTrack>[
+        for (var i = 0; i < 15; i++)
+          SourceTrack(
+            source: 'soundcloud',
+            id: 'dp$i',
+            title: 'DP Song $i',
+            artist: 'Daft Punk',
+            duration: const Duration(seconds: 200),
+            playCount: 5000000,
+          ),
+        for (var i = 0; i < 25; i++)
+          SourceTrack(
+            source: 'soundcloud',
+            id: 'other$i',
+            title: 'Other Song $i',
+            artist: 'Artist $i',
+            duration: const Duration(seconds: 190),
+            playCount: 500000,
+          ),
+      ];
+      await LikesRepository(db).toggle(
+        const SourceTrack(
+          source: 'soundcloud',
+          id: 'liked',
+          title: 'Get Lucky',
+          artist: 'Daft Punk',
+        ),
+      );
+      final source = _CatalogSource(catalog);
+      final local = await containerFor(
+        source,
+        prefs: {'settings.language': 'en'},
+      );
+      final controller = local.read(mySpaceProvider.notifier);
+
+      await controller.loadMore();
+
+      final tracks = local.read(mySpaceProvider).tracks;
+      expect(tracks.length, greaterThanOrEqualTo(8));
+      // No two tracks of one artist in a row.
+      for (var i = 1; i < tracks.length; i++) {
+        expect(
+          normalizeText(tracks[i].artist),
+          isNot(normalizeText(tracks[i - 1].artist)),
+        );
+      }
+      // Any 5 consecutive tracks have distinct artists.
+      for (var i = 0; i + 5 <= tracks.length; i++) {
+        final artists = tracks
+            .sublist(i, i + 5)
+            .map((track) => normalizeText(track.artist))
+            .toSet();
+        expect(artists.length, 5);
+      }
+      final likedCount = tracks
+          .where((track) => normalizeText(track.artist) == 'daft punk')
+          .length;
+      expect(likedCount, lessThanOrEqualTo(3));
+    });
+
+    test('Russian UI starts the wave with mostly Russian tracks', () async {
+      final source = _LocaleAwareSource();
+      final local = await containerFor(
+        source,
+        prefs: {'settings.language': 'ru'},
+      );
+      final controller = local.read(mySpaceProvider.notifier);
+
+      await controller.loadMore();
+
+      final tracks = local.read(mySpaceProvider).tracks;
+      expect(tracks.length, greaterThanOrEqualTo(10));
+      final start = tracks.take(12).toList();
+      final russian = start.where((track) => isRussianTrack(track)).length;
+      final share = russian / start.length;
+      expect(share, greaterThanOrEqualTo(0.6));
+      expect(share, lessThanOrEqualTo(0.85));
+      expect(source.queries.first, contains(RegExp('[а-яА-ЯёЁ]')));
+    });
+
+    test('hasActiveFilters tracks rapid filter changes', () async {
+      final local = await containerFor(_CatalogSource(const []));
+      final controller = local.read(mySpaceProvider.notifier);
+      expect(local.read(mySpaceProvider).hasActiveFilters, isFalse);
+      unawaited(controller.setFilters(mood: Mood.energy));
+      expect(local.read(mySpaceProvider).hasActiveFilters, isTrue);
+      unawaited(controller.setFilters(mood: Mood.calm));
+      unawaited(controller.setFilters(vocal: VocalFilter.remix));
+      expect(local.read(mySpaceProvider).hasActiveFilters, isTrue);
+      unawaited(
+        controller.setFilters(
+          mood: Mood.any,
+          vocal: VocalFilter.any,
+          language: LanguageFilter.any,
+          familiarity: Familiarity.balance,
+        ),
+      );
+      expect(local.read(mySpaceProvider).hasActiveFilters, isFalse);
+    });
+  });
+}
+
+final class _CatalogSource implements MusicSource {
+  _CatalogSource(this.tracks);
+
+  final List<SourceTrack> tracks;
+
+  @override
+  Future<List<SourceTrack>> searchTracks(
+    String query, {
+    int limit = 25,
+    int offset = 0,
+    CancelToken? cancelToken,
+  }) async => tracks.skip(offset).take(limit).toList();
+
+  @override
+  Future<Uri> resolveStream(TrackRef ref) async =>
+      Uri.parse('http://127.0.0.1:1/stream.m3u8');
+}
+
+final class _LocaleAwareSource implements MusicSource {
+  int _counter = 0;
+  final List<String> queries = <String>[];
+
+  @override
+  Future<List<SourceTrack>> searchTracks(
+    String query, {
+    int limit = 25,
+    int offset = 0,
+    CancelToken? cancelToken,
+  }) async {
+    queries.add(query);
+    final russian = RegExp('[а-яА-ЯёЁ]').hasMatch(query);
+    final out = <SourceTrack>[];
+    for (var i = 0; i < 20; i++) {
+      final n = _counter++;
+      out.add(
+        SourceTrack(
+          source: 'youtube',
+          id: '${russian ? 'ru' : 'fr'}$n',
+          title: russian ? 'Песня $n' : 'Song $n',
+          artist: russian ? 'Артист $n' : 'Artist $n',
+          duration: const Duration(seconds: 190),
+          playCount: 500000,
+        ),
+      );
+    }
+    return out;
+  }
+
+  @override
+  Future<Uri> resolveStream(TrackRef ref) async =>
+      Uri.parse('http://127.0.0.1:1/stream.m3u8');
 }
 
 final class InfiniteFakeMusicSource implements MusicSource {

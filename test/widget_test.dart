@@ -134,6 +134,46 @@ void main() {
     expect(engine.loaded.single.sourceId, '42');
   });
 
+  testWidgets('reset button stays visible during rapid filter taps', (
+    tester,
+  ) async {
+    await _pumpApp(tester);
+    await tester.tap(find.byIcon(Icons.tune));
+    await tester.pumpAndSettle();
+
+    const resetKey = ValueKey('my_space_reset_button');
+    Visibility resetVisibility() => tester.widget<Visibility>(
+      find
+          .ancestor(of: find.byKey(resetKey), matching: find.byType(Visibility))
+          .first,
+    );
+    expect(find.byKey(resetKey), findsOneWidget);
+    expect(resetVisibility().visible, isFalse);
+
+    for (final label in const [
+      'Энергия',
+      'Спокойно',
+      'С вокалом',
+      'Ремиксы',
+      'Русский',
+      'Иностранный',
+      'Любимое',
+      'Новое',
+    ]) {
+      await tester.ensureVisible(find.text(label));
+      await tester.tap(find.text(label));
+      await tester.pump(const Duration(milliseconds: 30));
+      expect(resetVisibility().visible, isTrue);
+    }
+
+    await tester.ensureVisible(find.byKey(resetKey));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(resetKey));
+    await tester.pump();
+    expect(resetVisibility().visible, isFalse);
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('library tab shows the tile grid', (tester) async {
     await _pumpApp(tester);
 

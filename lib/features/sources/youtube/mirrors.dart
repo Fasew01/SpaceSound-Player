@@ -17,6 +17,22 @@ final class MirrorsConfig {
     invidious: <Uri>[],
   );
 
+  /// Built-in fallback mirrors, used when `mirrors.json` is unavailable.
+  ///
+  /// Kept in sync with `assets/mirrors.json`.
+  static MirrorsConfig defaults() => MirrorsConfig(
+    piped: [
+      Uri.parse('https://api.piped.private.coffee'),
+      Uri.parse('https://pipedapi.ducks.party'),
+    ],
+    invidious: [
+      Uri.parse('https://yewtu.be'),
+      Uri.parse('https://invidious.nerdvpn.de'),
+      Uri.parse('https://invidious.f5.si'),
+      Uri.parse('https://inv.nadeko.net'),
+    ],
+  );
+
   /// Piped API base addresses.
   final List<Uri> piped;
 

@@ -7,7 +7,8 @@ import 'package:spacesound/core/utils/redacting_log_output.dart';
 
 /// App-wide logger with a rotating log file in the private app directory.
 ///
-/// Release builds keep warnings and above; debug builds keep everything.
+/// Release builds keep info and above (stream timings included); debug builds
+/// keep everything.
 class AppLogger {
   AppLogger._(this._logger, this.logDirectory);
 
@@ -36,7 +37,7 @@ class AppLogger {
 
     final logger = Logger(
       filter: kReleaseMode ? ProductionFilter() : DevelopmentFilter(),
-      level: kReleaseMode ? Level.warning : Level.trace,
+      level: kReleaseMode ? Level.info : Level.trace,
       printer: PrettyPrinter(
         methodCount: 0,
         errorMethodCount: 8,

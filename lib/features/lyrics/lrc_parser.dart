@@ -66,13 +66,20 @@ abstract final class LrcParser {
   }
 
   /// Index of the line that is playing at [position], or `-1`.
+  ///
+  /// Uses binary search over the sorted lines, so forward and backward seeks
+  /// both find the exact line for the current position.
   static int currentIndex(List<LyricsLine> lines, Duration position) {
+    var low = 0;
+    var high = lines.length - 1;
     var index = -1;
-    for (var i = 0; i < lines.length; i++) {
-      if (lines[i].time <= position) {
-        index = i;
+    while (low <= high) {
+      final mid = (low + high) >> 1;
+      if (lines[mid].time <= position) {
+        index = mid;
+        low = mid + 1;
       } else {
-        break;
+        high = mid - 1;
       }
     }
     return index;

@@ -15,6 +15,7 @@ final class RecommendationSourceEntry {
     required this.kind,
     required this.source,
     this.chartLoader,
+    this.radioLoader,
   });
 
   /// Source kind.
@@ -25,6 +26,9 @@ final class RecommendationSourceEntry {
 
   /// Loads chart/home tracks for the cold start, when the source supports it.
   final Future<List<SourceTrack>> Function()? chartLoader;
+
+  /// Loads a YouTube Music Radio mix for a seed video id, when supported.
+  final Future<List<SourceTrack>> Function(String videoId)? radioLoader;
 }
 
 /// Ordered recommendation sources with chart support.
@@ -79,6 +83,7 @@ final recommendationSourcesProvider = FutureProvider<RecommendationSources>((
     kind: RecommendationSourceKind.youtubeMusic,
     source: ytMusic,
     chartLoader: ytMusic.fetchChartsWithFallback,
+    radioLoader: ytMusic.fetchRadio,
   );
   try {
     final soundcloud = await ref.watch(soundCloudSourceProvider.future);

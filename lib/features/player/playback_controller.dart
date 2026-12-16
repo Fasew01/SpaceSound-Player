@@ -5,6 +5,7 @@ import 'package:audio_service/audio_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:spacesound/core/audio/audio_engine.dart';
 import 'package:spacesound/core/config/network_limits.dart';
+import 'package:spacesound/core/providers/app_providers.dart';
 import 'package:spacesound/core/providers/audio_providers.dart';
 import 'package:spacesound/core/providers/db_providers.dart';
 import 'package:spacesound/features/sources/models/source_track.dart';
@@ -34,6 +35,7 @@ final class PlaybackSnapshot {
     this.sleepTimer = SleepTimer.off,
     this.wave = false,
     this.volume = 1.0,
+    this.seekSerial = 0,
   });
 
   /// Tracks in play order.
@@ -75,6 +77,9 @@ final class PlaybackSnapshot {
   /// Player volume from 0.0 to 1.0.
   final double volume;
 
+  /// Increments on every manual seek, so lyrics can reset their scroll state.
+  final int seekSerial;
+
   /// Current track, if any.
   SourceTrack? get current =>
       queue.isEmpty || index >= queue.length ? null : queue[index];
@@ -102,6 +107,7 @@ final class PlaybackSnapshot {
     SleepTimer? sleepTimer,
     bool? wave,
     double? volume,
+    int? seekSerial,
   }) {
     return PlaybackSnapshot(
       queue: queue ?? this.queue,
@@ -117,6 +123,7 @@ final class PlaybackSnapshot {
       sleepTimer: sleepTimer ?? this.sleepTimer,
       wave: wave ?? this.wave,
       volume: volume ?? this.volume,
+      seekSerial: seekSerial ?? this.seekSerial,
     );
   }
 }
@@ -132,6 +139,8 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
   final List<StreamSubscription<Object?>> _subscriptions = [];
   Timer? _sleepTimer;
   Timer? _errorTimer;
+  Stopwatch? _trackWatch;
+  bool _playingLogged = false;
 
   @override
   PlaybackSnapshot build() {
@@ -312,9 +321,21 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
   }
 
   /// Seeks to [position].
+  ///
+  /// The new position is published at once, before the engine call, so the
+  /// progress bar and the lyrics line react without waiting for the engine.
   Future<void> seek(Duration position) async {
-    await _engine?.seek(position);
-    state = state.copyWith(position: position);
+    final total = state.duration;
+    var target = position < Duration.zero ? Duration.zero : position;
+    if (total != null && total > Duration.zero && target > total) {
+      target = total;
+    }
+    state = state.copyWith(position: target, seekSerial: state.seekSerial + 1);
+    _syncPlaybackState(position: target);
+    await _engine?.seek(target);
+    // A slow engine must not overwrite the chosen position with stale ticks.
+    state = state.copyWith(position: target);
+    _syncPlaybackState(position: target);
   }
 
   /// Sets the volume, from 0.0 to 1.0.
@@ -449,11 +470,37 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
     await ref.read(queueRepositoryProvider).save(state.queue);
   }
 
+  void _log(String message) {
+    try {
+      ref.read(loggerProvider).info(message);
+    } catch (_) {
+      // Logger is unavailable in isolated controller tests.
+    }
+  }
+
+  /// Resolves the next queue track in the background while this one plays.
+  void _prefetchNext() {
+    final queue = state.queue;
+    final nextIndex = state.index + 1;
+    if (nextIndex >= queue.length) return;
+    final next = queue[nextIndex];
+    _log(
+      'prefetch next: ${next.source}:${next.id} after '
+      '${state.current?.source}:${state.current?.id}',
+    );
+    unawaited(
+      ref.read(streamPrefetcherProvider)(next.ref).catchError((Object _) {}),
+    );
+  }
+
   Future<void> _loadCurrent() async {
     final track = state.current;
     if (track == null) return;
     // A new track resets stale data: position, like flag and error.
     _cancelErrorTimer();
+    _trackWatch = Stopwatch()..start();
+    _playingLogged = false;
+    _log('track select: ${track.source}:${track.id} "${track.title}"');
     state = state.copyWith(
       processing: ProcessingState.loading,
       duration: track.duration,
@@ -466,9 +513,18 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
     await engine.stop();
     try {
       await engine.load(track.ref).timeout(NetworkLimits.streamLoadTimeout);
+      _log(
+        'track start: ${track.source}:${track.id} load done in '
+        '${_trackWatch?.elapsedMilliseconds ?? 0} ms',
+      );
       await engine.play();
+      _log(
+        'track start: ${track.source}:${track.id} play requested in '
+        '${_trackWatch?.elapsedMilliseconds ?? 0} ms',
+      );
       state = state.copyWith(playing: true);
       _syncPlaybackState(playing: true);
+      _prefetchNext();
     } catch (error) {
       if (error is LoadCancelledException) {
         return;
@@ -601,6 +657,14 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
         engine.playingStream.listen((playing) {
           state = state.copyWith(playing: playing);
           _syncPlaybackState(playing: playing);
+          if (playing && !_playingLogged && _trackWatch != null) {
+            _playingLogged = true;
+            final track = state.current;
+            _log(
+              'track start: ${track?.source}:${track?.id} playing in '
+              '${_trackWatch!.elapsedMilliseconds} ms',
+            );
+          }
         }),
       )
       ..add(
