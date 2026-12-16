@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:spacesound/core/config/network_limits.dart';
@@ -92,7 +94,10 @@ void main() {
     expect(
       await StreamProbe.isPlayable(
         dio,
-        Uri.file(r'C:\Temp\spacesound_streams\track.mp4'),
+        Uri.file(
+          '${Directory.systemTemp.path}${Platform.pathSeparator}'
+          'spacesound_streams${Platform.pathSeparator}track.mp4',
+        ),
       ),
       isTrue,
     );

@@ -1,6 +1,8 @@
 allprojects {
     repositories {
         google()
+        // Google-hosted Maven Central mirror for CI runs that hit 429 limits.
+        maven("https://maven-central.storage-download.googleapis.com/maven2/")
         mavenCentral()
     }
 }
