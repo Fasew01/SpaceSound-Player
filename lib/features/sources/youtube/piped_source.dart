@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:dio/dio.dart';
 import 'package:spacesound/core/audio/audio_engine.dart';
+import 'package:spacesound/core/config/network_limits.dart';
+import 'package:spacesound/features/sources/models/artwork_url.dart';
 import 'package:spacesound/features/sources/models/source_track.dart';
 import 'package:spacesound/features/sources/music_source.dart';
 import 'package:spacesound/features/sources/stream_probe.dart';
@@ -14,7 +16,7 @@ import 'package:spacesound/features/sources/stream_probe.dart';
 final class PipedSource implements MusicSource {
   /// Creates the source. [instances] are tried in order; [baseUri] is a
   /// convenience for a single instance.
-  PipedSource({required this.dio, Uri? baseUri, List<Uri>? instances})
+  PipedSource({required this.dio, Uri? baseUri, List<Uri>? instances, this.log})
     : instances =
           instances ?? (baseUri != null ? <Uri>[baseUri] : const <Uri>[]);
 
@@ -26,6 +28,9 @@ final class PipedSource implements MusicSource {
 
   /// Fastest working instance from the last resolve, tried first next time.
   Uri? _preferred;
+
+  /// Optional log sink for mirror failures.
+  final void Function(String message)? log;
 
   @override
   Future<List<SourceTrack>> searchTracks(
@@ -41,6 +46,7 @@ final class PipedSource implements MusicSource {
         if (tracks.isNotEmpty) return tracks;
       } catch (error) {
         lastError = error;
+        log?.call('piped search ${base.host} failed: $error');
       }
     }
     if (lastError != null) throw lastError;
@@ -86,7 +92,7 @@ final class PipedSource implements MusicSource {
           title: title,
           artist: uploader,
           duration: Duration(seconds: seconds),
-          artworkUrl: thumb,
+          artworkUrl: upgradeYouTubeThumbnail(thumb, videoId: videoId),
           isPreview: false,
         ),
       );
@@ -112,17 +118,25 @@ final class PipedSource implements MusicSource {
 
     Future<void> attempt(Uri base) async {
       try {
-        final uri = await _resolveOne(base, ref.sourceId);
+        final uri = await _resolveOne(
+          base,
+          ref.sourceId,
+        ).timeout(NetworkLimits.routeTimeout);
         if (uri == null) {
           throw StateError('Piped returned no audio for ${ref.sourceId}');
         }
-        if (!await StreamProbe.isPlayable(dio, uri)) {
+        if (!await StreamProbe.isPlayable(
+          dio,
+          uri,
+          timeout: NetworkLimits.routeTimeout,
+        )) {
           throw StateError('Piped stream is not playable');
         }
         _preferred = base;
         if (!completer.isCompleted) completer.complete(uri);
       } catch (error) {
         lastError ??= error;
+        log?.call('piped resolve ${base.host} failed: $error');
         pending--;
         if (pending == 0 && !completer.isCompleted) {
           completer.completeError(

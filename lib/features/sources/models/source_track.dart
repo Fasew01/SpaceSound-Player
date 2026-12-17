@@ -17,6 +17,8 @@ final class SourceTrack {
     this.description,
     this.playCount,
     this.isOfficial = false,
+    this.isVerified = false,
+    this.isTopic = false,
   });
 
   /// Source name, for example `soundcloud`.
@@ -58,6 +60,12 @@ final class SourceTrack {
   /// `true` for official studio tracks (YouTube Music `MUSIC_VIDEO_TYPE_ATV`).
   final bool isOfficial;
 
+  /// `true` when the source marks the uploader as verified.
+  final bool isVerified;
+
+  /// `true` for an auto-generated `Artist - Topic` channel.
+  final bool isTopic;
+
   /// Everything that can describe the sound: title, artist, album, genre,
   /// tags and description in one lower-case string.
   String get searchableText => [
@@ -79,6 +87,39 @@ final class SourceTrack {
     return RegExp(r'\b(megamix|mashup|mixtape|compilation|dj mix)\b')
         .hasMatch(title);
   }
+
+  /// Copy with changed display fields.
+  SourceTrack copyWith({
+    String? title,
+    String? artist,
+    String? album,
+    Duration? duration,
+    bool? isPreview,
+    String? artworkUrl,
+    String? genre,
+    List<String>? tags,
+    String? description,
+    int? playCount,
+    bool? isOfficial,
+    bool? isVerified,
+    bool? isTopic,
+  }) => SourceTrack(
+    source: source,
+    id: id,
+    title: title ?? this.title,
+    artist: artist ?? this.artist,
+    album: album ?? this.album,
+    duration: duration ?? this.duration,
+    isPreview: isPreview ?? this.isPreview,
+    artworkUrl: artworkUrl ?? this.artworkUrl,
+    genre: genre ?? this.genre,
+    tags: tags ?? this.tags,
+    description: description ?? this.description,
+    playCount: playCount ?? this.playCount,
+    isOfficial: isOfficial ?? this.isOfficial,
+    isVerified: isVerified ?? this.isVerified,
+    isTopic: isTopic ?? this.isTopic,
+  );
 
   /// Reference stored in the queue and the database.
   TrackRef get ref => TrackRef(

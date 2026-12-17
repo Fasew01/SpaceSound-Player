@@ -28,7 +28,11 @@ bool FlutterWindow::OnCreate() {
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
-    ::ShowWindow(this->GetHandle(), SW_MAXIMIZE);
+    HWND hwnd = this->GetHandle();
+    ::ShowWindow(hwnd, SW_MAXIMIZE);
+    ::SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
+                   SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER |
+                       SWP_NOACTIVATE | SWP_FRAMECHANGED);
   });
 
   // Flutter can complete the first frame before the "show window" callback is
@@ -51,6 +55,13 @@ LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
+  // Frameless chrome must be calculated by our own handler, before the
+  // Flutter engine or any plugin sees the message.
+  if (message == WM_NCCALCSIZE || message == WM_NCHITTEST ||
+      message == WM_GETMINMAXINFO) {
+    return Win32Window::MessageHandler(hwnd, message, wparam, lparam);
+  }
+
   // Give Flutter, including plugins, an opportunity to handle window messages.
   if (flutter_controller_) {
     std::optional<LRESULT> result =

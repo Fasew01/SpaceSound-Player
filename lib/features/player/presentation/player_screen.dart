@@ -4,7 +4,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart' hide RepeatMode;
 import 'package:spacesound/core/i18n/generated/app_localizations.dart';
+import 'package:spacesound/features/library/presentation/playlist_dialogs.dart';
 import 'package:spacesound/features/lyrics/lyrics_panel.dart';
+import 'package:spacesound/shared/widgets/artist_link.dart';
 import 'package:spacesound/shared/widgets/cover_art.dart';
 import 'package:spacesound/shared/widgets/track_context_menu.dart';
 import 'package:spacesound/shared/widgets/cover_backdrop.dart';
@@ -70,11 +72,7 @@ class QueueBottomSheet extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
-                    subtitle: Text(
-                      track.artist,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
+                    subtitle: ArtistLink(artist: track.artist, maxLines: 1),
                   ),
               ],
             ),
@@ -148,11 +146,23 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                     onPressed: () => openQueueSheet(context),
                   ),
                 ),
+                SpringTap(
+                  scale: 0.86,
+                  child: PlaylistActionButton(track: track),
+                ),
                 _LikeButton(
                   liked: state.liked,
                   tooltip: state.liked ? l10n.playerUnlike : l10n.playerLike,
                   color: colors.error,
                   onPressed: notifier.toggleLike,
+                ),
+                _DislikeButton(
+                  disliked: state.disliked,
+                  tooltip: state.disliked
+                      ? l10n.playerUndislike
+                      : l10n.playerDislike,
+                  color: colors.primary,
+                  onPressed: notifier.toggleDislike,
                 ),
               ],
             ),
@@ -180,8 +190,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                       ),
                     ),
                     Positioned(
-                      top: 16,
-                      right: 20,
+                      top: 20,
+                      right: 24,
                       child: _CollapseButton(
                         tooltip: l10n.playerMinimize,
                         onPressed: () {
@@ -235,18 +245,20 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     final theme = Theme.of(context);
     return LayoutBuilder(
       builder: (context, box) {
-        // 340 px cover when the window allows it, a little less otherwise.
-        final cover = math.min(340.0, box.maxWidth * 0.42 - 72);
+        final leftWidth = box.maxWidth * 0.45;
+        // Larger cover with breathing room for the overlaid controls. The
+        // right column keeps a fixed gap, so lyrics never reach the artwork.
+        final cover = math.min(440.0, math.max(200.0, leftWidth - 72));
         return Row(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
             Expanded(
-              flex: 42,
+              flex: 45,
               child: Center(
                 child: SingleChildScrollView(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 24,
-                    vertical: 24,
+                    vertical: 28,
                   ),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
@@ -270,11 +282,11 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                           ),
                         ),
                       ),
-                      const SizedBox(height: 26),
+                      const SizedBox(height: 28),
                       Text(
                         track.title,
                         style: theme.textTheme.headlineSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
+                          fontWeight: FontWeight.w800,
                           color: Colors.white,
                         ),
                         maxLines: 2,
@@ -282,16 +294,28 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                         overflow: TextOverflow.ellipsis,
                       ),
                       const SizedBox(height: 6),
-                      Text(
-                        track.artist,
+                      ArtistLink(
+                        artist: track.artist,
                         style: theme.textTheme.bodyLarge?.copyWith(
-                          color: Colors.white.withValues(alpha: 0.62),
+                          color: Colors.white.withValues(alpha: 0.64),
                         ),
                         maxLines: 1,
                         textAlign: TextAlign.center,
-                        overflow: TextOverflow.ellipsis,
                       ),
-                      const SizedBox(height: 20),
+                      if (track.album != null &&
+                          track.album!.trim().isNotEmpty) ...[
+                        const SizedBox(height: 2),
+                        AlbumLink(
+                          artist: track.artist,
+                          album: track.album!,
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: Colors.white.withValues(alpha: 0.46),
+                          ),
+                          maxLines: 1,
+                          textAlign: TextAlign.center,
+                        ),
+                      ],
+                      const SizedBox(height: 22),
                       SizedBox(
                         width: cover,
                         child: SliderTheme(
@@ -344,9 +368,9 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
               ),
             ),
             Expanded(
-              flex: 58,
+              flex: 55,
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(8, 24, 32, 24),
+                padding: const EdgeInsets.fromLTRB(36, 28, 48, 28),
                 child: LyricsPanel(track: track, embedded: true),
               ),
             ),
@@ -408,13 +432,24 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
             ],
           ),
           const SizedBox(height: 4),
-          Text(
-            track.artist,
+          ArtistLink(
+            artist: track.artist,
             style: Theme.of(context).textTheme.bodyLarge
                 ?.copyWith(color: colors.onSurfaceVariant),
             maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
           ),
+          if (track.album != null && track.album!.trim().isNotEmpty) ...[
+            const SizedBox(height: 2),
+            AlbumLink(
+              artist: track.artist,
+              album: track.album!,
+              style: Theme.of(context).textTheme.bodyMedium
+                  ?.copyWith(color: colors.onSurfaceVariant),
+              maxLines: 1,
+              textAlign: TextAlign.center,
+            ),
+          ],
           const SizedBox(height: 16),
           Slider(
             value: seconds.clamp(0, maxSeconds == 0 ? 1 : maxSeconds),
@@ -605,7 +640,13 @@ class _HoverCoverState extends State<_HoverCover> {
     final notifier = widget.notifier;
     final colors = widget.colors;
     final l10n = widget.l10n;
-    final radius = BorderRadius.circular(16);
+    final radius = BorderRadius.circular(24);
+    final compact = widget.size < 360;
+    final actionSize = compact ? 38.0 : 44.0;
+    final playSize = compact ? 54.0 : 70.0;
+    final gap = compact ? 6.0 : 10.0;
+    final playGap = compact ? 8.0 : 14.0;
+    final padding = compact ? 12.0 : 16.0;
     return MouseRegion(
       onEnter: (_) => setState(() => _hovering = true),
       onExit: (_) => setState(() => _hovering = false),
@@ -620,9 +661,9 @@ class _HoverCoverState extends State<_HoverCover> {
                 borderRadius: radius,
                 boxShadow: [
                   BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.45),
-                    blurRadius: 48,
-                    offset: const Offset(0, 20),
+                    color: Colors.black.withValues(alpha: 0.48),
+                    blurRadius: 56,
+                    offset: const Offset(0, 24),
                   ),
                 ],
               ),
@@ -632,8 +673,8 @@ class _HoverCoverState extends State<_HoverCover> {
                   url: widget.track.artworkUrl,
                   size: widget.size,
                   radius: 0,
-                  memCacheWidth: 500,
-                  memCacheHeight: 500,
+                  memCacheWidth: 640,
+                  memCacheHeight: 640,
                 ),
               ),
             ),
@@ -643,100 +684,139 @@ class _HoverCoverState extends State<_HoverCover> {
               curve: Curves.easeOut,
               child: IgnorePointer(
                 ignoring: !_hovering,
-                child: Container(
+                child: DecoratedBox(
                   decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.55),
                     borderRadius: radius,
+                    gradient: const LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [Color(0x4D0B0E17), Color(0x990B0E17)],
+                    ),
                   ),
-                  padding: const EdgeInsets.all(12),
-                  child: Stack(
-                    children: [
-                      Align(
-                        alignment: Alignment.topLeft,
-                        child: _CoverAction(
-                          icon: Icons.subject_rounded,
-                          tooltip: l10n.lyricsTitle,
-                          onPressed: widget.onLyrics,
+                  child: Padding(
+                    padding: EdgeInsets.all(padding),
+                    child: Stack(
+                      children: [
+                        Align(
+                          alignment: Alignment.topLeft,
+                          child: _CoverAction(
+                            icon: Icons.subject_rounded,
+                            tooltip: l10n.lyricsTitle,
+                            size: actionSize,
+                            onPressed: widget.onLyrics,
+                          ),
                         ),
-                      ),
-                      Align(
-                        alignment: Alignment.topRight,
-                        child: _CoverAction(
-                          icon: Icons.queue_music_rounded,
-                          tooltip: l10n.queueTitle,
-                          onPressed: () => openQueueSheet(context),
+                        Align(
+                          alignment: Alignment.topRight,
+                          child: _CoverAction(
+                            icon: Icons.queue_music_rounded,
+                            tooltip: l10n.queueTitle,
+                            size: actionSize,
+                            onPressed: () => openQueueSheet(context),
+                          ),
                         ),
-                      ),
-                      Align(
-                        alignment: Alignment.bottomRight,
-                        child: _CoverAction(
-                          icon: state.liked
-                              ? Icons.favorite_rounded
-                              : Icons.favorite_border_rounded,
-                          color: state.liked ? colors.error : Colors.white,
-                          tooltip: state.liked
-                              ? l10n.playerUnlike
-                              : l10n.playerLike,
-                          onPressed: notifier.toggleLike,
-                        ),
-                      ),
-                      Align(
-                        alignment: Alignment.center,
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            _CoverAction(
-                              icon: Icons.shuffle_rounded,
-                              tooltip: 'Shuffle',
-                              color: state.shuffle ? colors.primary : null,
-                              onPressed: notifier.toggleShuffle,
-                            ),
-                            _CoverAction(
-                              icon: Icons.skip_previous_rounded,
-                              tooltip: l10n.playerPrevious,
-                              onPressed: notifier.previous,
-                            ),
-                            const SizedBox(width: 10),
-                            IconButton.filled(
-                              tooltip: state.playing
-                                  ? l10n.playerPause
-                                  : l10n.playerPlay,
-                              iconSize: 34,
-                              padding: const EdgeInsets.all(15),
-                              icon: Icon(
-                                state.playing
-                                    ? Icons.pause_rounded
-                                    : Icons.play_arrow_rounded,
+                        Align(
+                          alignment: Alignment.center,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              _CoverAction(
+                                icon: Icons.shuffle_rounded,
+                                tooltip: 'Shuffle',
+                                size: actionSize,
+                                color: state.shuffle ? colors.primary : null,
+                                onPressed: notifier.toggleShuffle,
                               ),
-                              onPressed: notifier.togglePlay,
-                            ),
-                            const SizedBox(width: 10),
-                            _CoverAction(
-                              icon: Icons.skip_next_rounded,
-                              tooltip: l10n.playerNext,
-                              onPressed: notifier.next,
-                            ),
-                            _CoverAction(
-                              icon: state.repeat == RepeatMode.one
-                                  ? Icons.repeat_one_rounded
-                                  : Icons.repeat_rounded,
-                              tooltip: 'Repeat',
-                              color: state.repeat == RepeatMode.off
-                                  ? null
-                                  : colors.primary,
-                              onPressed: () {
-                                final next = switch (state.repeat) {
-                                  RepeatMode.off => RepeatMode.all,
-                                  RepeatMode.all => RepeatMode.one,
-                                  RepeatMode.one => RepeatMode.off,
-                                };
-                                notifier.setRepeat(next);
-                              },
-                            ),
-                          ],
+                              SizedBox(width: gap),
+                              _CoverAction(
+                                icon: Icons.skip_previous_rounded,
+                                tooltip: l10n.playerPrevious,
+                                size: actionSize,
+                                onPressed: notifier.previous,
+                              ),
+                              SizedBox(width: playGap),
+                              _CoverPlayButton(
+                                playing: state.playing,
+                                size: playSize,
+                                tooltip: state.playing
+                                    ? l10n.playerPause
+                                    : l10n.playerPlay,
+                                onPressed: notifier.togglePlay,
+                              ),
+                              SizedBox(width: playGap),
+                              _CoverAction(
+                                icon: Icons.skip_next_rounded,
+                                tooltip: l10n.playerNext,
+                                size: actionSize,
+                                onPressed: notifier.next,
+                              ),
+                              SizedBox(width: gap),
+                              _CoverAction(
+                                icon: state.repeat == RepeatMode.one
+                                    ? Icons.repeat_one_rounded
+                                    : Icons.repeat_rounded,
+                                tooltip: 'Repeat',
+                                size: actionSize,
+                                color: state.repeat == RepeatMode.off
+                                    ? null
+                                    : colors.primary,
+                                onPressed: () {
+                                  final next = switch (state.repeat) {
+                                    RepeatMode.off => RepeatMode.all,
+                                    RepeatMode.all => RepeatMode.one,
+                                    RepeatMode.one => RepeatMode.off,
+                                  };
+                                  notifier.setRepeat(next);
+                                },
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
-                    ],
+                        Align(
+                          alignment: Alignment.bottomRight,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              _CoverAction(
+                                icon: state.disliked
+                                    ? Icons.thumb_down_rounded
+                                    : Icons.thumb_down_outlined,
+                                color: state.disliked ? colors.primary : null,
+                                tooltip: state.disliked
+                                    ? l10n.playerUndislike
+                                    : l10n.playerDislike,
+                                size: actionSize,
+                                onPressed: notifier.toggleDislike,
+                              ),
+                              SizedBox(width: gap),
+                              _CoverAction(
+                                icon: state.liked
+                                    ? Icons.favorite_rounded
+                                    : Icons.favorite_border_rounded,
+                                color: state.liked ? colors.error : null,
+                                tooltip: state.liked
+                                    ? l10n.playerUnlike
+                                    : l10n.playerLike,
+                                size: actionSize,
+                                onPressed: notifier.toggleLike,
+                              ),
+                              SizedBox(width: gap),
+                              PlaylistActionButton(
+                                track: widget.track,
+                                iconSize: actionSize * 0.48,
+                                padding: EdgeInsets.zero,
+                                visualDensity: VisualDensity.compact,
+                                constraints: BoxConstraints.tightFor(
+                                  width: actionSize,
+                                  height: actionSize,
+                                ),
+                                style: _coverActionStyle(actionSize),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -748,6 +828,45 @@ class _HoverCoverState extends State<_HoverCover> {
   }
 }
 
+/// Contrasting circular style for controls laid over artwork.
+ButtonStyle _coverActionStyle(double size, {Color? foreground}) {
+  return ButtonStyle(
+    fixedSize: WidgetStatePropertyAll(Size.square(size)),
+    minimumSize: WidgetStatePropertyAll(Size.square(size)),
+    padding: const WidgetStatePropertyAll(EdgeInsets.zero),
+    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    shape: const WidgetStatePropertyAll(CircleBorder()),
+    backgroundColor: WidgetStateProperty.resolveWith((states) {
+      if (states.contains(WidgetState.pressed)) {
+        return Color.lerp(const Color(0x990B0E17), Colors.white, 0.38)!;
+      }
+      if (states.contains(WidgetState.hovered)) {
+        return Color.lerp(const Color(0x990B0E17), Colors.white, 0.24)!;
+      }
+      if (states.contains(WidgetState.focused)) {
+        return Color.lerp(const Color(0x990B0E17), Colors.white, 0.18)!;
+      }
+      return const Color(0x990B0E17);
+    }),
+    foregroundColor: WidgetStateProperty.resolveWith((states) {
+      if (states.contains(WidgetState.disabled)) {
+        return Colors.white.withValues(alpha: 0.38);
+      }
+      return foreground ?? Colors.white;
+    }),
+    side: WidgetStateProperty.resolveWith((states) {
+      final hovered =
+          states.contains(WidgetState.hovered) ||
+          states.contains(WidgetState.pressed) ||
+          states.contains(WidgetState.focused);
+      return BorderSide(
+        color: Colors.white.withValues(alpha: hovered ? 0.44 : 0.16),
+      );
+    }),
+    overlayColor: const WidgetStatePropertyAll(Colors.transparent),
+  );
+}
+
 /// Small round button used on top of the cover overlay.
 class _CoverAction extends StatelessWidget {
   const _CoverAction({
@@ -755,26 +874,96 @@ class _CoverAction extends StatelessWidget {
     required this.tooltip,
     required this.onPressed,
     this.color,
+    this.size = 44,
   });
 
   final IconData icon;
   final String tooltip;
   final VoidCallback onPressed;
   final Color? color;
+  final double size;
 
   @override
   Widget build(BuildContext context) {
-    return IconButton(
-      tooltip: tooltip,
-      iconSize: 22,
-      padding: EdgeInsets.zero,
-      constraints: const BoxConstraints.tightFor(width: 40, height: 40),
-      style: IconButton.styleFrom(
-        backgroundColor: Colors.white.withValues(alpha: 0.14),
-        foregroundColor: color ?? Colors.white,
+    return SpringTap(
+      scale: 0.9,
+      child: IconButton(
+        tooltip: tooltip,
+        iconSize: size * 0.48,
+        padding: EdgeInsets.zero,
+        constraints: BoxConstraints.tightFor(width: size, height: size),
+        style: _coverActionStyle(size, foreground: color),
+        icon: Icon(icon),
+        onPressed: onPressed,
       ),
-      icon: Icon(icon),
-      onPressed: onPressed,
+    );
+  }
+}
+
+/// Primary play/pause button over the cover with branded hover feedback.
+class _CoverPlayButton extends StatelessWidget {
+  const _CoverPlayButton({
+    required this.playing,
+    required this.size,
+    required this.tooltip,
+    required this.onPressed,
+  });
+
+  final bool playing;
+  final double size;
+  final String tooltip;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final base = colors.primary;
+    return SpringTap(
+      scale: 0.92,
+      child: IconButton(
+        tooltip: tooltip,
+        iconSize: size * 0.46,
+        padding: EdgeInsets.zero,
+        constraints: BoxConstraints.tightFor(width: size, height: size),
+        style: ButtonStyle(
+          fixedSize: WidgetStatePropertyAll(Size.square(size)),
+          minimumSize: WidgetStatePropertyAll(Size.square(size)),
+          padding: const WidgetStatePropertyAll(EdgeInsets.zero),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          shape: const WidgetStatePropertyAll(CircleBorder()),
+          backgroundColor: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.pressed)) {
+              return Color.lerp(base, Colors.white, 0.32)!;
+            }
+            if (states.contains(WidgetState.hovered)) {
+              return Color.lerp(base, Colors.white, 0.18)!;
+            }
+            return base;
+          }),
+          foregroundColor: WidgetStatePropertyAll(colors.onPrimary),
+          overlayColor: WidgetStatePropertyAll(
+            colors.onPrimary.withValues(alpha: 0.12),
+          ),
+          elevation: WidgetStateProperty.resolveWith(
+            (states) => states.contains(WidgetState.hovered) ? 10 : 4,
+          ),
+          shadowColor: WidgetStatePropertyAll(
+            Colors.black.withValues(alpha: 0.55),
+          ),
+        ),
+        icon: AnimatedSwitcher(
+          duration: Motion.quick,
+          switchInCurve: Motion.spring,
+          switchOutCurve: Motion.settle,
+          transitionBuilder: (child, animation) =>
+              ScaleTransition(scale: animation, child: child),
+          child: Icon(
+            playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+            key: ValueKey(playing),
+          ),
+        ),
+        onPressed: onPressed,
+      ),
     );
   }
 }
@@ -798,6 +987,44 @@ class _PlayIcon extends StatelessWidget {
         playing ? Icons.pause : Icons.play_arrow,
         key: ValueKey(playing),
         size: size,
+      ),
+    );
+  }
+}
+
+/// Thumb-down button: spring press plus a small pop on state change.
+class _DislikeButton extends StatelessWidget {
+  const _DislikeButton({
+    required this.disliked,
+    required this.tooltip,
+    required this.color,
+    required this.onPressed,
+  });
+
+  final bool disliked;
+  final String tooltip;
+  final Color color;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return SpringTap(
+      scale: 0.86,
+      child: IconButton(
+        tooltip: tooltip,
+        icon: AnimatedSwitcher(
+          duration: Motion.quick,
+          switchInCurve: Motion.spring,
+          switchOutCurve: Motion.settle,
+          transitionBuilder: (child, animation) =>
+              ScaleTransition(scale: animation, child: child),
+          child: Icon(
+            disliked ? Icons.thumb_down : Icons.thumb_down_outlined,
+            key: ValueKey(disliked),
+            color: disliked ? color : null,
+          ),
+        ),
+        onPressed: onPressed,
       ),
     );
   }

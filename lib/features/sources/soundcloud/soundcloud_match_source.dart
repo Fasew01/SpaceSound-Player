@@ -1,7 +1,11 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:spacesound/core/audio/audio_engine.dart';
 import 'package:spacesound/features/my_space/domain/match_score.dart'
-    show normalizeText;
+    show isNonMusicTrack, normalizeText;
+import 'package:spacesound/features/my_space/domain/track_fingerprint.dart'
+    show hasReuploadMarkers;
 import 'package:spacesound/features/sources/models/source_track.dart';
 import 'package:spacesound/features/sources/music_source.dart';
 
@@ -50,36 +54,107 @@ final class SoundCloudMatchSource implements MusicSource {
     if (queries.isEmpty) {
       throw StateError('No track metadata for SoundCloud match of $ref');
     }
+    // Search every query variant in parallel: the first valid match wins, so
+    // one slow query never delays playback behind a working one.
+    final stopwatch = Stopwatch()..start();
+    final completer = Completer<Uri>();
+    final matches = <({String query, SourceTrack match, Stopwatch watch})>[];
+    final triedIds = <String>{};
+    final triedProfiles = <String>{};
+    var searching = queries.length;
+    var resolving = false;
     Object? lastError;
-    for (final query in queries) {
-      try {
-        final stopwatch = Stopwatch()..start();
-        final results = await soundCloud.searchTracks(query, limit: limit);
-        final match = pickSoundCloudMatch(
-          results,
-          title: title,
-          artist: artist,
-          duration: ref.duration,
-        );
-        if (match == null) {
+    StackTrace? lastStack;
+
+    void finishIfExhausted() {
+      if (completer.isCompleted) return;
+      if (!resolving && matches.isEmpty && searching == 0) {
+        final error =
+            lastError ??
+            StateError('No SoundCloud match for "$title" by "$artist"');
+        completer.completeError(error, lastStack ?? StackTrace.current);
+      }
+    }
+
+    Future<void> resolveNext() async {
+      if (resolving) return;
+      resolving = true;
+      while (matches.isNotEmpty && !completer.isCompleted) {
+        final candidate = matches.removeAt(0);
+        final idKey = '${candidate.match.source}:${candidate.match.id}';
+        final profile = normalizeText(candidate.match.artist);
+        // Cut off duplicate hits and repeated attempts on one uploader
+        // profile: a broken profile usually fails for all its tracks.
+        if (!triedIds.add(idKey)) continue;
+        if (profile.isNotEmpty && !triedProfiles.add(profile)) {
           log?.call(
-            'soundcloud-match: "$query" no match in '
-            '${stopwatch.elapsedMilliseconds} ms',
+            'soundcloud-match: "${candidate.query}" skipped same profile '
+            '${candidate.match.artist}',
           );
           continue;
         }
-        final uri = await soundCloud.resolveStream(match.ref);
-        log?.call(
-          'soundcloud-match: "$query" -> ${match.id} in '
-          '${stopwatch.elapsedMilliseconds} ms',
-        );
-        return uri;
-      } catch (error) {
-        lastError = error;
+        try {
+          final uri = await soundCloud.resolveStream(candidate.match.ref);
+          if (!completer.isCompleted) {
+            log?.call(
+              'soundcloud-match: "${candidate.query}" -> '
+              '${candidate.match.id} resolveMs=${stopwatch.elapsedMilliseconds} '
+              'source=soundcloud-match cacheHit=false '
+              'queryMs=${candidate.watch.elapsedMilliseconds}',
+            );
+            completer.complete(uri);
+          }
+          resolving = false;
+          return;
+        } catch (error, stack) {
+          lastError = error;
+          lastStack = stack;
+          log?.call(
+            'soundcloud-match: "${candidate.query}" resolve failed '
+            'in ${candidate.watch.elapsedMilliseconds} ms: $error',
+          );
+        }
       }
+      resolving = false;
+      finishIfExhausted();
     }
-    throw lastError ??
-        StateError('No SoundCloud match for "$title" by "$artist"');
+
+    for (final query in queries) {
+      unawaited(() async {
+        final queryWatch = Stopwatch()..start();
+        try {
+          final results = await soundCloud.searchTracks(query, limit: limit);
+          searching--;
+          if (completer.isCompleted) return;
+          final match = pickSoundCloudMatch(
+            results,
+            title: title,
+            artist: artist,
+            duration: ref.duration,
+          );
+          if (match == null) {
+            log?.call(
+              'soundcloud-match: "$query" no match in '
+              '${queryWatch.elapsedMilliseconds} ms',
+            );
+            finishIfExhausted();
+            return;
+          }
+          matches.add((query: query, match: match, watch: queryWatch));
+          unawaited(resolveNext());
+        } catch (error, stack) {
+          searching--;
+          lastError = error;
+          lastStack = stack;
+          log?.call(
+            'soundcloud-match: "$query" failed in '
+            '${queryWatch.elapsedMilliseconds} ms: $error',
+          );
+          finishIfExhausted();
+        }
+      }());
+    }
+    return completer.future;
   }
 
   static bool _genericArtist(String artist) {
@@ -91,10 +166,25 @@ final class SoundCloudMatchSource implements MusicSource {
   }
 }
 
+final RegExp _spamCandidate = RegExp(
+  r'\b(?:type\s+beat|free\s+(?:download|beat|type)|1\s*hour|10\s*hours?|'
+  r'full\s+album|loop|podcast|reaction|tutorial|preset|sample\s+pack|'
+  r'dj\s+set|mashup\s+pack|stems?)\b',
+  caseSensitive: false,
+);
+
+final RegExp _reuploadRequest = RegExp(
+  r'\b(?:remix|rmx|slowed|reverb|sped\s*up|speed\s*up|nightcore|live|'
+  r'cover|acoustic|instrumental|karaoke)\b',
+  caseSensitive: false,
+);
+
 /// Picks the SoundCloud hit that best matches the original track.
 ///
-/// Previews are never picked. Title and artist matches add points; a similar
-/// duration breaks ties between re-uploads of the same song.
+/// Previews, non-music clips and spam uploads are never picked. Reupload edits
+/// are skipped unless the requested track itself is an edit. Title and artist
+/// matches add points; a similar duration breaks ties between re-uploads of
+/// the same song.
 SourceTrack? pickSoundCloudMatch(
   List<SourceTrack> candidates, {
   required String title,
@@ -104,16 +194,25 @@ SourceTrack? pickSoundCloudMatch(
 }) {
   final wantedTitle = normalizeText(title);
   final wantedArtist = normalizeText(artist);
+  final wantedIsEdit = _reuploadRequest.hasMatch(title);
   final wantedWords = wantedTitle
       .split(' ')
       .where((word) => word.length > 2)
       .toSet();
   SourceTrack? best;
   var bestScore = minScore - 1;
+  final seenIds = <String>{};
   for (final candidate in candidates) {
     if (candidate.isPreview) continue;
+    if (isNonMusicTrack(candidate)) continue;
+    if (!seenIds.add('${candidate.source}:${candidate.id}')) continue;
     final candTitle = normalizeText(candidate.title);
     final candArtist = normalizeText(candidate.artist);
+    final spammy =
+        _spamCandidate.hasMatch(candidate.title) ||
+        _spamCandidate.hasMatch(candidate.artist);
+    if (spammy && !wantedIsEdit) continue;
+    if (!wantedIsEdit && hasReuploadMarkers(candidate)) continue;
     var score = 0;
     if (wantedTitle.isNotEmpty) {
       if (candTitle == wantedTitle) {

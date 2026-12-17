@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:spacesound/core/i18n/generated/app_localizations.dart';
 import 'package:spacesound/features/player/playback_controller.dart';
 import 'package:spacesound/shared/motion/spring_motion.dart';
+import 'package:spacesound/shared/widgets/artist_link.dart';
 import 'package:spacesound/shared/widgets/cover_art.dart';
 import 'package:spacesound/shared/widgets/track_context_menu.dart';
 import 'package:spacesound/shared/widgets/empty_state.dart';
@@ -73,11 +74,7 @@ class QueueScreen extends ConsumerWidget {
                               ? Theme.of(context).textTheme.titleMedium
                               : null),
                     ),
-                    subtitle: Text(
-                      track.artist,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
+                    subtitle: ArtistLink(artist: track.artist, maxLines: 1),
                     trailing: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [

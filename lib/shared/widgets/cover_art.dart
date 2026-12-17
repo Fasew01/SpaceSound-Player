@@ -1,5 +1,8 @@
+import 'dart:io';
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:spacesound/features/sources/models/artwork_url.dart';
 
 /// Square cover image with a placeholder and a disk cache.
 class CoverArt extends StatelessWidget {
@@ -7,6 +10,7 @@ class CoverArt extends StatelessWidget {
   const CoverArt({
     super.key,
     this.url,
+    this.filePath,
     this.size,
     this.radius = 12,
     this.memCacheWidth,
@@ -15,6 +19,9 @@ class CoverArt extends StatelessWidget {
 
   /// Image URL, or `null` for the placeholder.
   final String? url;
+
+  /// Local image file path. Takes priority over [url] when present.
+  final String? filePath;
 
   /// Side length. When `null` the widget fills its parent.
   final double? size;
@@ -35,16 +42,34 @@ class CoverArt extends StatelessWidget {
       color: colors.surfaceContainerHigh,
       child: Icon(Icons.album, color: colors.primary),
     );
-    final child = (url == null || url!.isEmpty)
-        ? placeholder
-        : CachedNetworkImage(
-            imageUrl: url!,
-            fit: BoxFit.cover,
-            memCacheWidth: memCacheWidth ?? 150,
-            memCacheHeight: memCacheHeight ?? 150,
-            placeholder: (_, _) => placeholder,
-            errorWidget: (_, _, _) => placeholder,
-          );
+    Widget image(String imageUrl, {required bool allowFallback}) =>
+        CachedNetworkImage(
+          imageUrl: imageUrl,
+          fit: BoxFit.cover,
+          memCacheWidth: memCacheWidth ?? 150,
+          memCacheHeight: memCacheHeight ?? 150,
+          placeholder: (_, _) => placeholder,
+          errorWidget: (_, _, _) {
+            final fallback = allowFallback
+                ? fallbackArtworkUrl(imageUrl)
+                : null;
+            if (fallback == null || fallback == imageUrl) return placeholder;
+            return image(fallback, allowFallback: false);
+          },
+        );
+    Widget local(String path) => Image.file(
+      File(path),
+      fit: BoxFit.cover,
+      cacheWidth: memCacheWidth,
+      cacheHeight: memCacheHeight,
+      errorBuilder: (_, _, _) => placeholder,
+    );
+    final localPath = filePath;
+    final child = localPath != null && localPath.isNotEmpty
+        ? local(localPath)
+        : (url == null || url!.isEmpty
+              ? placeholder
+              : image(url!, allowFallback: true));
     final boxed = ClipRRect(
       borderRadius: BorderRadius.circular(radius),
       child: size == null

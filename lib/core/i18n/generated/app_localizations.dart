@@ -281,6 +281,18 @@ abstract class AppLocalizations {
   /// **'Убрать из избранного'**
   String get playerUnlike;
 
+  /// No description provided for @playerDislike.
+  ///
+  /// In ru, this message translates to:
+  /// **'Дизлайк'**
+  String get playerDislike;
+
+  /// No description provided for @playerUndislike.
+  ///
+  /// In ru, this message translates to:
+  /// **'Убрать дизлайк'**
+  String get playerUndislike;
+
   /// No description provided for @playerMinimize.
   ///
   /// In ru, this message translates to:
@@ -659,6 +671,18 @@ abstract class AppLocalizations {
   /// **'Очередь волны'**
   String get mySpaceQueue;
 
+  /// No description provided for @mySpaceQuickRecent.
+  ///
+  /// In ru, this message translates to:
+  /// **'Последние треки'**
+  String get mySpaceQuickRecent;
+
+  /// No description provided for @mySpaceQuickPlaylists.
+  ///
+  /// In ru, this message translates to:
+  /// **'Плейлисты'**
+  String get mySpaceQuickPlaylists;
+
   /// No description provided for @mySpaceSad.
   ///
   /// In ru, this message translates to:
@@ -922,6 +946,246 @@ abstract class AppLocalizations {
   /// In ru, this message translates to:
   /// **'Отмена'**
   String get plCancel;
+
+  /// No description provided for @plAddedTo.
+  ///
+  /// In ru, this message translates to:
+  /// **'Добавлено в плейлист «{name}»'**
+  String plAddedTo(String name);
+
+  /// No description provided for @plAlreadyIn.
+  ///
+  /// In ru, this message translates to:
+  /// **'Трек уже есть в плейлисте «{name}»'**
+  String plAlreadyIn(String name);
+
+  /// No description provided for @plRemovedFrom.
+  ///
+  /// In ru, this message translates to:
+  /// **'Удалено из плейлиста «{name}»'**
+  String plRemovedFrom(String name);
+
+  /// No description provided for @plUpdateFailed.
+  ///
+  /// In ru, this message translates to:
+  /// **'Не удалось обновить плейлист'**
+  String get plUpdateFailed;
+
+  /// No description provided for @plPinHome.
+  ///
+  /// In ru, this message translates to:
+  /// **'Закрепить плейлист'**
+  String get plPinHome;
+
+  /// No description provided for @plPin.
+  ///
+  /// In ru, this message translates to:
+  /// **'Закрепить на главном экране'**
+  String get plPin;
+
+  /// No description provided for @plUnpin.
+  ///
+  /// In ru, this message translates to:
+  /// **'Открепить от главного экрана'**
+  String get plUnpin;
+
+  /// No description provided for @plPinLimit.
+  ///
+  /// In ru, this message translates to:
+  /// **'Можно закрепить максимум 3 плейлиста'**
+  String get plPinLimit;
+
+  /// No description provided for @plPinDialogTitle.
+  ///
+  /// In ru, this message translates to:
+  /// **'Закрепить плейлист'**
+  String get plPinDialogTitle;
+
+  /// No description provided for @plNoPlaylistsToPin.
+  ///
+  /// In ru, this message translates to:
+  /// **'Пока нет плейлистов для закрепления'**
+  String get plNoPlaylistsToPin;
+
+  /// No description provided for @plGoLibrary.
+  ///
+  /// In ru, this message translates to:
+  /// **'Открыть медиатеку'**
+  String get plGoLibrary;
+
+  /// No description provided for @plChangeCover.
+  ///
+  /// In ru, this message translates to:
+  /// **'Изменить обложку'**
+  String get plChangeCover;
+
+  /// No description provided for @plResetCover.
+  ///
+  /// In ru, this message translates to:
+  /// **'Сбросить обложку'**
+  String get plResetCover;
+
+  /// No description provided for @plCoverFailed.
+  ///
+  /// In ru, this message translates to:
+  /// **'Не удалось изменить обложку'**
+  String get plCoverFailed;
+
+  /// No description provided for @artistWave.
+  ///
+  /// In ru, this message translates to:
+  /// **'Запустить волну по артисту'**
+  String get artistWave;
+
+  /// No description provided for @artistPopular.
+  ///
+  /// In ru, this message translates to:
+  /// **'Популярные треки'**
+  String get artistPopular;
+
+  /// No description provided for @artistReleases.
+  ///
+  /// In ru, this message translates to:
+  /// **'Релизы и альбомы'**
+  String get artistReleases;
+
+  /// No description provided for @artistEmpty.
+  ///
+  /// In ru, this message translates to:
+  /// **'Не удалось загрузить данные артиста'**
+  String get artistEmpty;
+
+  /// No description provided for @artistTracksEmpty.
+  ///
+  /// In ru, this message translates to:
+  /// **'Треки не найдены'**
+  String get artistTracksEmpty;
+
+  /// No description provided for @artistOpenAlbum.
+  ///
+  /// In ru, this message translates to:
+  /// **'Открыть альбом'**
+  String get artistOpenAlbum;
+
+  /// No description provided for @artistSubtitle.
+  ///
+  /// In ru, this message translates to:
+  /// **'Исполнитель'**
+  String get artistSubtitle;
+
+  /// No description provided for @artistShuffle.
+  ///
+  /// In ru, this message translates to:
+  /// **'Перемешать'**
+  String get artistShuffle;
+
+  /// No description provided for @artistLoading.
+  ///
+  /// In ru, this message translates to:
+  /// **'Загружаем артиста…'**
+  String get artistLoading;
+
+  /// No description provided for @artistNoData.
+  ///
+  /// In ru, this message translates to:
+  /// **'У артиста пока нет треков и релизов'**
+  String get artistNoData;
+
+  /// No description provided for @artistAlbums.
+  ///
+  /// In ru, this message translates to:
+  /// **'Альбомы'**
+  String get artistAlbums;
+
+  /// No description provided for @artistSingles.
+  ///
+  /// In ru, this message translates to:
+  /// **'Синглы и EP'**
+  String get artistSingles;
+
+  /// No description provided for @artistShowAll.
+  ///
+  /// In ru, this message translates to:
+  /// **'Показать все'**
+  String get artistShowAll;
+
+  /// No description provided for @artistShowLess.
+  ///
+  /// In ru, this message translates to:
+  /// **'Свернуть'**
+  String get artistShowLess;
+
+  /// No description provided for @artistLike.
+  ///
+  /// In ru, this message translates to:
+  /// **'Нравится'**
+  String get artistLike;
+
+  /// No description provided for @artistLiked.
+  ///
+  /// In ru, this message translates to:
+  /// **'В лайках'**
+  String get artistLiked;
+
+  /// No description provided for @artistDislike.
+  ///
+  /// In ru, this message translates to:
+  /// **'Дизлайк артисту'**
+  String get artistDislike;
+
+  /// No description provided for @artistUndislike.
+  ///
+  /// In ru, this message translates to:
+  /// **'Убрать дизлайк'**
+  String get artistUndislike;
+
+  /// No description provided for @settingsPreferences.
+  ///
+  /// In ru, this message translates to:
+  /// **'Предпочтения'**
+  String get settingsPreferences;
+
+  /// No description provided for @settingsLikedArtists.
+  ///
+  /// In ru, this message translates to:
+  /// **'Лайкнутые артисты'**
+  String get settingsLikedArtists;
+
+  /// No description provided for @settingsDislikes.
+  ///
+  /// In ru, this message translates to:
+  /// **'Дизлайки'**
+  String get settingsDislikes;
+
+  /// No description provided for @settingsDislikedTracks.
+  ///
+  /// In ru, this message translates to:
+  /// **'Дизлайкнутые треки'**
+  String get settingsDislikedTracks;
+
+  /// No description provided for @settingsDislikedArtists.
+  ///
+  /// In ru, this message translates to:
+  /// **'Дизлайкнутые артисты'**
+  String get settingsDislikedArtists;
+
+  /// No description provided for @settingsNoLikedArtists.
+  ///
+  /// In ru, this message translates to:
+  /// **'Пока нет лайкнутых артистов'**
+  String get settingsNoLikedArtists;
+
+  /// No description provided for @settingsNoDislikes.
+  ///
+  /// In ru, this message translates to:
+  /// **'Дизлайков пока нет'**
+  String get settingsNoDislikes;
+
+  /// No description provided for @settingsRemove.
+  ///
+  /// In ru, this message translates to:
+  /// **'Убрать'**
+  String get settingsRemove;
 }
 
 class _AppLocalizationsDelegate

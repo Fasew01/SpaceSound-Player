@@ -22,11 +22,15 @@ class ScreenBody extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final wide = MediaQuery.sizeOf(context).width > 800;
+    final width = MediaQuery.sizeOf(context).width;
+    final wide = width > 800;
+    final desktop = width > 1200;
     final canPop = Navigator.canPop(context);
     return SafeArea(
       child: Padding(
-        padding: wide ? const EdgeInsets.fromLTRB(16, 12, 16, 0) : padding,
+        padding: wide
+            ? EdgeInsets.fromLTRB(desktop ? 24 : 16, 12, desktop ? 24 : 16, 0)
+            : padding,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -40,8 +44,8 @@ class ScreenBody extends StatelessWidget {
                 Expanded(
                   child: Text(
                     title,
-                    style: wide
-                        ? theme.textTheme.headlineSmall
+                    style: desktop
+                        ? theme.textTheme.headlineMedium
                         : theme.textTheme.headlineSmall,
                   ),
                 ),

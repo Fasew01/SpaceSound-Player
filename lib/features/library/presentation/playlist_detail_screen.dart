@@ -4,12 +4,15 @@ import 'package:material_ui/material_ui.dart';
 import 'package:spacesound/core/i18n/generated/app_localizations.dart';
 import 'package:spacesound/core/db/library_repository.dart';
 import 'package:spacesound/core/providers/db_providers.dart';
+import 'package:spacesound/features/library/presentation/playlist_cover.dart';
+import 'package:spacesound/features/library/presentation/playlist_dialogs.dart';
 import 'package:spacesound/features/player/playback_controller.dart';
 import 'package:spacesound/features/sources/models/source_track.dart';
+import 'package:spacesound/shared/widgets/artist_link.dart';
 import 'package:spacesound/shared/widgets/cover_art.dart';
 
-/// Detail screen for a user playlist: tracks in queue format, play all,
-/// rename, delete and remove track actions.
+/// Detail screen for a user playlist: cover, tracks in queue format, play
+/// all, pin, cover, rename, delete and remove track actions.
 class PlaylistDetailScreen extends ConsumerWidget {
   /// Creates the screen for the playlist with [playlistId].
   const PlaylistDetailScreen({super.key, required this.playlistId});
@@ -27,10 +30,61 @@ class PlaylistDetailScreen extends ConsumerWidget {
     if (playlist == null) {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
+    final coverPath = playlist.coverPath;
+    final hasCustomCover = coverPath != null && coverPath.isNotEmpty;
+    final firstArtwork = playlist.tracks.isNotEmpty
+        ? playlist.tracks.first.artworkUrl
+        : null;
     return Scaffold(
       appBar: AppBar(
-        title: Text(playlist.name),
+        title: Text(
+          playlist.name,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
         actions: [
+          IconButton(
+            key: ValueKey('playlist_detail_pin_$playlistId'),
+            tooltip: playlist.isPinned ? l10n.plUnpin : l10n.plPin,
+            icon: Icon(
+              playlist.isPinned
+                  ? Icons.star_rounded
+                  : Icons.star_border_rounded,
+              color: playlist.isPinned ? const Color(0xFFFFC857) : null,
+            ),
+            onPressed: () async {
+              final ok = await ref
+                  .read(playlistsProvider.notifier)
+                  .togglePinned(playlist.id);
+              if (!ok && context.mounted) {
+                ScaffoldMessenger.of(context)
+                    .showSnackBar(SnackBar(content: Text(l10n.plPinLimit)));
+              }
+            },
+          ),
+          PopupMenuButton<String>(
+            key: ValueKey('playlist_detail_menu_$playlistId'),
+            tooltip: l10n.plChangeCover,
+            onSelected: (value) async {
+              switch (value) {
+                case 'cover':
+                  await changePlaylistCover(context, ref, playlist);
+                case 'reset':
+                  await resetPlaylistCover(context, ref, playlist);
+              }
+            },
+            itemBuilder: (context) => [
+              PopupMenuItem<String>(
+                value: 'cover',
+                child: Text(l10n.plChangeCover),
+              ),
+              if (hasCustomCover)
+                PopupMenuItem<String>(
+                  value: 'reset',
+                  child: Text(l10n.plResetCover),
+                ),
+            ],
+          ),
           IconButton(
             tooltip: l10n.plRename,
             icon: const Icon(Icons.edit),
@@ -42,46 +96,104 @@ class PlaylistDetailScreen extends ConsumerWidget {
             onPressed: () => _confirmDeletePlaylist(context, ref, playlist),
           ),
           TextButton(
-            onPressed: () {
-              ref.read(playbackProvider.notifier).playAll(playlist.tracks);
-              context.push('/player');
-            },
+            onPressed: playlist.tracks.isEmpty
+                ? null
+                : () {
+                    ref
+                        .read(playbackProvider.notifier)
+                        .playAll(playlist.tracks);
+                    context.push('/player');
+                  },
             child: Text(l10n.plListenAll),
           ),
         ],
       ),
-      body: playlist.tracks.isEmpty
-          ? Center(child: Text(l10n.plEmpty))
-          : ListView.builder(
-              itemCount: playlist.tracks.length,
-              itemBuilder: (context, index) {
-                final track = playlist.tracks[index];
-                return ListTile(
-                  leading: CoverArt(url: track.artworkUrl, size: 44, radius: 8),
-                  title: Text(
-                    track.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
+            child: Row(
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(16),
+                  child: SizedBox.square(
+                    dimension: 108,
+                    child: CoverArt(
+                      key: const ValueKey('playlist_cover_header'),
+                      url: firstArtwork,
+                      filePath: coverPath,
+                      radius: 0,
+                    ),
                   ),
-                  subtitle: Text(
-                    track.artist,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        playlist.name,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.titleLarge
+                            ?.copyWith(fontWeight: FontWeight.w800),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        l10n.plTracks(playlist.tracks.length),
+                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      OutlinedButton.icon(
+                        onPressed: () =>
+                            changePlaylistCover(context, ref, playlist),
+                        icon: const Icon(Icons.image_outlined, size: 16),
+                        label: Text(l10n.plChangeCover),
+                      ),
+                    ],
                   ),
-                  trailing: IconButton(
-                    tooltip: l10n.queueRemove,
-                    icon: const Icon(Icons.close),
-                    onPressed: () => _removeTrack(ref, playlist, track),
-                  ),
-                  onTap: () {
-                    ref
-                        .read(playbackProvider.notifier)
-                        .playAll(playlist.tracks, index: index);
-                    context.push('/player');
-                  },
-                );
-              },
+                ),
+              ],
             ),
+          ),
+          Expanded(
+            child: playlist.tracks.isEmpty
+                ? Center(child: Text(l10n.plEmpty))
+                : ListView.builder(
+                    itemCount: playlist.tracks.length,
+                    itemBuilder: (context, index) {
+                      final track = playlist.tracks[index];
+                      return ListTile(
+                        leading: CoverArt(
+                          url: track.artworkUrl,
+                          size: 44,
+                          radius: 8,
+                        ),
+                        title: Text(
+                          track.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        subtitle: ArtistLink(artist: track.artist),
+                        trailing: IconButton(
+                          tooltip: l10n.queueRemove,
+                          icon: const Icon(Icons.close),
+                          onPressed: () => _removeTrack(ref, playlist, track),
+                        ),
+                        onTap: () {
+                          ref
+                              .read(playbackProvider.notifier)
+                              .playAll(playlist.tracks, index: index);
+                          context.push('/player');
+                        },
+                      );
+                    },
+                  ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -90,29 +202,10 @@ class PlaylistDetailScreen extends ConsumerWidget {
     WidgetRef ref,
     Playlist playlist,
   ) async {
-    final controller = TextEditingController(text: playlist.name);
     final newName = await showDialog<String>(
       context: context,
-      builder: (dialogContext) {
-        final l10n = AppLocalizations.of(dialogContext);
-        return AlertDialog(
-          title: Text(l10n.plRename),
-          content: TextField(
-            controller: controller,
-            decoration: InputDecoration(hintText: l10n.plNameHint),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(controller.text),
-              child: Text(l10n.plCreateAction),
-            ),
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(null),
-              child: Text(l10n.plCancel),
-            ),
-          ],
-        );
-      },
+      builder: (_) =>
+          PlaylistNameDialog(initialName: playlist.name, rename: true),
     );
     if (newName == null || newName.trim().isEmpty) return;
     await ref
@@ -144,6 +237,7 @@ class PlaylistDetailScreen extends ConsumerWidget {
       ),
     );
     if (confirmed != true) return;
+    await deleteImportedPlaylistCover(playlist.coverPath);
     await ref.read(playlistRepositoryProvider).remove(playlist.id);
     ref.invalidate(playlistsProvider);
     if (!context.mounted) return;

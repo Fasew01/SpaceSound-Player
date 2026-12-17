@@ -1,5 +1,6 @@
 import 'dart:math' as math show max;
 
+import 'package:spacesound/features/my_space/domain/track_fingerprint.dart';
 import 'package:spacesound/features/sources/models/play_count.dart';
 import 'package:spacesound/features/sources/models/source_track.dart';
 
@@ -316,6 +317,45 @@ bool passesWaveFilters(
   return true;
 }
 
+/// Minimum play count for a track to count as a real release in Discover
+/// ("Новое"). Unknown counts stay allowed when other quality signals exist.
+const int discoverMinPlayCount = 50000;
+
+/// Hard gate for Discover ("Новое").
+///
+/// Discover must show new-to-user music tied to taste, genres and official
+/// releases, never random reuploads or unknown underground uploads. Known
+/// artists are filtered separately by the controller.
+bool passesDiscoverGate(
+  SourceTrack track, {
+  bool allowRemixes = false,
+  bool verifiedRelease = false,
+  bool tasteLinked = false,
+  bool hasTasteSeed = false,
+}) {
+  if (hasReuploadMarkers(track, allowRemixes: allowRemixes)) return false;
+  if (isThirdPartyUploader(track)) return false;
+  final plays = track.playCount;
+  if (plays != null && plays < discoverMinPlayCount) return false;
+  final official = isOfficialRelease(track);
+  final hasStyle =
+      (track.genre != null && track.genre!.trim().isNotEmpty) ||
+      track.tags.isNotEmpty;
+  // A random upload with no official flag, no catalogue match and no style
+  // metadata is underground noise, not a discover recommendation.
+  if (!official && !verifiedRelease && !hasStyle && !tasteLinked) return false;
+  // With a taste profile, require at least one link to it: a related-radio
+  // result, a catalogue match, an official release with style metadata, or
+  // explicit taste tags.
+  if (hasTasteSeed &&
+      !tasteLinked &&
+      !verifiedRelease &&
+      !(official && hasStyle)) {
+    return false;
+  }
+  return true;
+}
+
 /// CJK letters: kana, Chinese ideographs and Hangul.
 final RegExp _cjk = RegExp(r'[\u3040-\u30FF\u4E00-\u9FFF\uAC00-\uD7AF]');
 final RegExp _cyrillic = RegExp(r'[а-яёА-ЯЁ]');
@@ -412,10 +452,26 @@ int matchScore({
   int duplicateCount = 0,
   String? previousArtist,
   bool likedHasInstrumental = false,
+  bool verifiedRelease = false,
+  int? releaseDurationDeltaSeconds,
+  int artistBias = 0,
+  int tagBias = 0,
+  bool freshRelease = false,
+  bool discoverTasteLinked = false,
 }) {
   var score = 0;
+  // Taste profile bias: negative after dislikes and 25% skips, positive after
+  // 75%+ completions and likes.
+  score += artistBias + tagBias;
   final artist = normalizeText(track.artist);
   final title = normalizeText(track.title);
+  // Co-artist credits like `greyrock, tewiq & madk1d` count for every name.
+  final artistKeys = <String>{
+    artist,
+    for (final part in splitArtists(track.artist)) normalizeText(part),
+  }..remove('');
+  final likedArtist = artistKeys.any(likedArtists.contains);
+  final historyArtist = artistKeys.any(historyArtists.contains);
   // Genre, tags and description are weak hints, but they help when the title
   // says nothing about the sound.
   final haystack = track.searchableText;
@@ -424,7 +480,29 @@ int matchScore({
   score -= duplicateCount * 4;
 
   // Official studio tracks (ATV / Songs category) beat reuploads and clips.
-  if (track.isOfficial) score += 6;
+  if (track.isOfficial) {
+    score += 6;
+  } else if (track.isVerified || track.isTopic) {
+    score += 4;
+  }
+  if (isOfficialRelease(track) && !track.isOfficial) score += 2;
+  if (hasOfficialTitleTag(track)) score += 1;
+  // A verified match in the official iTunes / Deezer catalogue is a strong
+  // signal that the upload is the real release.
+  if (verifiedRelease) score += 5;
+  // Reuploads by fan or pirate channels lose points even when the source
+  // does not mark them as unofficial. Remixes are allowed only when the user
+  // chose the remix character filter.
+  final allowRemixes = vocal == VocalFilter.remix;
+  if (hasReuploadMarkers(track, allowRemixes: allowRemixes)) {
+    score -= 8;
+  }
+  if (isThirdPartyUploader(track)) score -= 4;
+  // A big duration difference from the official release means a cut, an
+  // extended upload or another recording.
+  if (releaseDurationDeltaSeconds != null && releaseDurationDeltaSeconds > 7) {
+    score -= 5;
+  }
 
   // Popular tracks are much stronger candidates; unknown counts stay neutral.
   // Tracks under 1 000 plays never pass the hard gate in passesWaveFilters.
@@ -450,11 +528,18 @@ int matchScore({
     score -= 2;
   }
 
-  if (likedArtists.contains(artist)) {
+  if (likedArtist) {
     score += 4;
     // Recency boost: recent likes weigh more than month-old ones.
     final reference = now ?? DateTime.now();
-    final likedAt = likedDates?[artist];
+    DateTime? likedAt;
+    for (final key in artistKeys) {
+      final candidate = likedDates?[key];
+      if (candidate != null &&
+          (likedAt == null || candidate.isAfter(likedAt))) {
+        likedAt = candidate;
+      }
+    }
     if (likedAt != null) {
       final days = reference.difference(likedAt).inDays.abs();
       if (days <= 7) {
@@ -466,8 +551,8 @@ int matchScore({
       }
     }
   }
-  if (historyArtists.contains(artist)) score += 2;
-  if (likedArtists.contains(artist) && historyArtists.contains(artist)) {
+  if (historyArtist) score += 2;
+  if (likedArtist && historyArtist) {
     score += 1;
   }
 
@@ -551,13 +636,22 @@ int matchScore({
   // Familiarity filter.
   switch (familiarity) {
     case Familiarity.favorites:
-      if (likedArtists.contains(artist)) score += 4;
-      if (historyArtists.contains(artist)) score += 2;
+      if (likedArtist) score += 4;
+      if (historyArtist) score += 2;
     case Familiarity.discover:
-      if (!historyArtists.contains(artist) && !likedArtists.contains(artist)) {
+      if (!historyArtist && !likedArtist) {
         score += 3;
       } else {
         score -= 4;
+      }
+      // Discover rewards fresh official releases tied to the taste profile
+      // and pushes random unofficial uploads down.
+      if (freshRelease) score += 4;
+      if (discoverTasteLinked) score += 3;
+      if (isOfficialRelease(track)) {
+        score += 2;
+      } else if (!verifiedRelease) {
+        score -= 3;
       }
     case Familiarity.balance:
       break;
@@ -566,20 +660,33 @@ int matchScore({
   // Favorite genres from onboarding: strong bonus on start, fading with likes.
   final genreWeight = math.max(0.0, 1.0 - likesCount / 25.0);
   if (genreWeight > 0 && favoriteGenres.isNotEmpty) {
-    final haystackLower = haystack.toLowerCase();
-    for (final genre in favoriteGenres) {
-      final keywords = _keywordsForGenre(genre);
-      if (keywords.any((word) => haystackLower.contains(word))) {
-        score += (4 * genreWeight).round();
-      }
+    if (favoriteGenreHits(track, favoriteGenres) > 0) {
+      score += (4 * genreWeight).round();
     }
   }
 
   return score;
 }
 
+/// Number of favorite genres whose keywords appear in [track]'s metadata.
+int favoriteGenreHits(SourceTrack track, Set<String> favoriteGenres) {
+  if (favoriteGenres.isEmpty) return 0;
+  final haystack = track.searchableText.toLowerCase();
+  var hits = 0;
+  for (final genre in favoriteGenres) {
+    final keywords = _keywordsForGenre(genre);
+    if (keywords.any((word) => haystack.contains(word))) hits++;
+  }
+  return hits;
+}
+
 /// Diversity window: at most one track of an artist in this many tracks.
-const int artistDiversityWindow = 5;
+const int artistDiversityWindow = 6;
+
+/// Maximum number of tracks by one artist inside a single batch of
+/// [artistBatchSize] emitted tracks. Liked artists may appear twice; every
+/// other artist only once.
+const int artistBatchSize = 12;
 
 /// `true` when [artist] may follow [recentArtists] without breaking the
 /// artist cap.

@@ -73,6 +73,6 @@ void main() {
     await db.close();
 
     expect(rows, hasLength(1));
-    expect(version.data.values.first, 4);
+    expect(version.data.values.first, 7);
   });
 }

@@ -13,6 +13,9 @@ final class LrcLibClient {
 
   final Dio _dio;
 
+  /// Maximum allowed duration difference between a track and its lyrics.
+  static const int durationToleranceSeconds = 5;
+
   /// Lyrics for the track, or `null` when LrcLib has nothing.
   Future<Lyrics?> fetch({
     required String title,
@@ -26,9 +29,11 @@ final class LrcLibClient {
       if (duration != null && duration > Duration.zero)
         'duration': '${duration.inSeconds}',
     });
-    final found = _parse(exact);
-    if (found != null && found.isSynced) return found;
-    if (found != null) plainFallback = found;
+    if (_durationMatches(exact, duration)) {
+      final found = _parse(exact);
+      if (found != null && found.isSynced) return found;
+      if (found != null) plainFallback = found;
+    }
 
     final byNames = await _get('/search', {
       'track_name': title,
@@ -173,6 +178,18 @@ final class LrcLibClient {
     return null;
   }
 
+  bool _durationMatches(
+    dynamic data,
+    Duration? duration, {
+    int toleranceSeconds = durationToleranceSeconds,
+  }) {
+    if (duration == null || duration <= Duration.zero) return true;
+    if (data is! Map) return true;
+    final seconds = (data['duration'] as num?)?.toInt();
+    if (seconds == null) return true;
+    return (seconds - duration.inSeconds).abs() <= toleranceSeconds;
+  }
+
   Lyrics? _best(
     dynamic data,
     String title,
@@ -181,23 +198,24 @@ final class LrcLibClient {
   }) {
     if (data is! List) return null;
     final wanted = _titleKey(title);
-    Lyrics? strictSynced;
-    Lyrics? looseSynced;
-    Lyrics? strictPlain;
-    Lyrics? loosePlain;
-    var strictDistance = 1 << 30;
-    var looseDistance = 1 << 30;
-    var strictPlainDistance = 1 << 30;
-    var loosePlainDistance = 1 << 30;
+    if (wanted.isEmpty) return null;
+    Lyrics? bestSynced;
+    Lyrics? bestPlain;
+    var syncedDistance = 1 << 30;
+    var plainDistance = 1 << 30;
     for (final item in data) {
       if (item is! Map<String, dynamic>) continue;
       final foundTitle = item['trackName'];
       if (foundTitle is! String) continue;
       final foundKey = _titleKey(foundTitle);
+      if (foundKey.isEmpty) continue;
       final matches =
           foundKey == wanted ||
           (relaxed && (foundKey.contains(wanted) || wanted.contains(foundKey)));
       if (!matches) continue;
+      // A synced/plain candidate whose length differs from the real track by
+      // more than the tolerance is usually a remix, sped-up or live version.
+      if (!_durationMatches(item, duration)) continue;
       final parsed = _parse(item);
       if (parsed == null) continue;
       final seconds = (item['duration'] as num?)?.toInt();
@@ -205,28 +223,17 @@ final class LrcLibClient {
           ? (seconds - duration.inSeconds).abs()
           : 0;
       if (parsed.isSynced) {
-        if (distance <= 15 && distance < strictDistance) {
-          strictSynced = parsed;
-          strictDistance = distance;
+        if (distance < syncedDistance) {
+          bestSynced = parsed;
+          syncedDistance = distance;
         }
-        if (distance < looseDistance) {
-          looseSynced = parsed;
-          looseDistance = distance;
-        }
-      } else {
-        if (distance <= 15 && distance < strictPlainDistance) {
-          strictPlain = parsed;
-          strictPlainDistance = distance;
-        }
-        if (distance < loosePlainDistance) {
-          loosePlain = parsed;
-          loosePlainDistance = distance;
-        }
+      } else if (distance < plainDistance) {
+        bestPlain = parsed;
+        plainDistance = distance;
       }
     }
-    // Synced lines always win over plain text, even when the plain hit is
-    // closer in duration.
-    return strictSynced ?? looseSynced ?? strictPlain ?? loosePlain;
+    // Exact synced lines always win over plain text.
+    return bestSynced ?? bestPlain;
   }
 
   List<({String title, String artist})> _candidates(
@@ -262,23 +269,37 @@ final class LrcLibClient {
       ),
       '',
     );
+    const tags =
+        r'official|audio|lyrics|lyric|slowed|reverb|video|visualizer|explicit|'
+        r'clean|hd|hq|4k|8k|remaster(?:ed)?|remix|rmx|mashup|bootleg|'
+        r'sped\s*up|speed\s*up|nightcore|bass\s*boosted|tiktok|version|'
+        r'live|acoustic|instrumental|karaoke|караоке|минус|cover|кавер|'
+        r'премьера|клип|lyric\s+video|color\s+coded|m/?v';
+    // Any bracket that contains a known tag is an upload suffix, not a title.
+    v = v.replaceAll(
+      RegExp('\\([^)]*(?:$tags)[^)]*\\)', caseSensitive: false),
+      '',
+    );
+    v = v.replaceAll(
+      RegExp('\\[[^\\]]*(?:$tags)[^\\]]*\\]', caseSensitive: false),
+      '',
+    );
+    v = v.replaceAll(
+      RegExp('\\{[^\\}]*(?:$tags)[^\\}]*\\}', caseSensitive: false),
+      '',
+    );
+    // A trailing dash tag: "- Official Audio", "- Lyrics", "- HD", "- Remix".
     v = v.replaceAll(
       RegExp(
-        r'\s*\([^)]*(?:official|audio|lyrics|slowed|video|visualizer|explicit|hd|4k|remix|rmx|mashup|bootleg|reverb|sped up|nightcore)[^)]*\)',
+        '\\s*[-–—|]\\s*(?:$tags)(?:\\s+(?:version|edit|audio|video))?\\s*\$',
         caseSensitive: false,
       ),
       '',
     );
+    // A plain trailing tag without a dash, e.g. "Song HD" or "Song Lyrics".
     v = v.replaceAll(
       RegExp(
-        r'\s*\[[^\]]*(?:official|audio|lyrics|slowed|video|visualizer|explicit|hd|4k|remix|rmx|mashup|bootleg|reverb|sped up|nightcore)[^\]]*\]',
-        caseSensitive: false,
-      ),
-      '',
-    );
-    v = v.replaceAll(
-      RegExp(
-        r'\s*-\s*(?:remix|rmx|mashup|bootleg|slowed|reverb|sped up|nightcore)(?:\s+version|\s+edit)?\s*$',
+        r'\s+(?:official\s+(?:music\s+)?(?:audio|video)|lyrics?|hd|hq|4k)\s*$',
         caseSensitive: false,
       ),
       '',
@@ -296,8 +317,8 @@ final class LrcLibClient {
 
   String _titleKey(String value) => value
       .toLowerCase()
-      .replaceAll(RegExp(r'\(.*?\)|\[.*\]'), ' ')
-      .replaceAll(RegExp(r'[^a-z0-9]+'), '')
+      .replaceAll(RegExp(r'\(.*?\)|\[.*\]|\{.*?\}'), ' ')
+      .replaceAll(RegExp(r'[^a-zа-яё0-9]+'), '')
       .trim();
 }
 

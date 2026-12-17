@@ -141,9 +141,10 @@ final class MediaKitAudioEngine implements AudioEngine {
     final uri = await resolveStream(ref);
     if (op != _operationId) throw const LoadCancelledException();
     log?.call(
-      'media_kit resolved ${ref.source}:${ref.sourceId} in '
-      '${resolveWatch.elapsedMilliseconds} ms -> '
-      '${uri.scheme}://${uri.host}${uri.path}',
+      'media_kit resolved ${ref.source}:${ref.sourceId} '
+      'resolveMs=${resolveWatch.elapsedMilliseconds} '
+      'source=${uri.host.isEmpty ? uri.scheme : uri.host} '
+      '-> ${uri.scheme}://${uri.host}${uri.path}',
     );
 
     final player = _player;

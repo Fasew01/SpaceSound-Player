@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:spacesound/features/artist/presentation/artist_screen.dart';
 import 'package:spacesound/features/library/presentation/library_playscreens.dart';
 import 'package:spacesound/features/library/presentation/library_screen.dart';
 import 'package:spacesound/features/library/presentation/playlist_detail_screen.dart';
@@ -17,11 +18,11 @@ import 'package:spacesound/shared/widgets/app_shell.dart';
 /// Root navigator key used for global back navigation (Esc / mouse back).
 final rootNavigatorKey = GlobalKey<NavigatorState>();
 
-/// Duration of the smooth transition between the main tabs.
-const Duration _tabTransitionDuration = Duration(milliseconds: 260);
+/// Duration of the smooth transition between the main tabs and subpages.
+const Duration _tabTransitionDuration = Duration(milliseconds: 200);
 
-/// CustomTransitionPage for the main tabs: a fade plus a light slide
-/// over 240-280 ms with an ease-out cubic curve.
+/// CustomTransitionPage for tabs and library/settings subpages: a short fade
+/// plus a light slide (2.5% of the height) with an ease-out cubic curve.
 CustomTransitionPage _tabTransitionPage(GoRouterState state, Widget child) {
   return CustomTransitionPage(
     key: state.pageKey,
@@ -29,26 +30,19 @@ CustomTransitionPage _tabTransitionPage(GoRouterState state, Widget child) {
     transitionDuration: _tabTransitionDuration,
     reverseTransitionDuration: _tabTransitionDuration,
     transitionsBuilder: (context, animation, secondaryAnimation, child) {
-      const curve = Curves.easeOutCubic;
-      final primary = CurvedAnimation(parent: animation, curve: curve);
-      final secondary = CurvedAnimation(
-        parent: secondaryAnimation,
-        curve: curve,
+      final primary = CurvedAnimation(
+        parent: animation,
+        curve: Curves.easeOutCubic,
       );
-      return Stack(
-        children: [
-          FadeTransition(opacity: secondary, child: const SizedBox.expand()),
-          SlideTransition(
-            position: Tween<Offset>(
-              begin: const Offset(0, 24),
-              end: Offset.zero,
-            ).animate(primary),
-            child: FadeTransition(
-              opacity: Tween<double>(begin: 0.0, end: 1.0).animate(primary),
-              child: child,
-            ),
-          ),
-        ],
+      return FadeTransition(
+        opacity: primary,
+        child: SlideTransition(
+          position: Tween<Offset>(
+            begin: const Offset(0, 0.025),
+            end: Offset.zero,
+          ).animate(primary),
+          child: child,
+        ),
       );
     },
   );
@@ -95,18 +89,23 @@ final routerProvider = Provider<GoRouter>((ref) {
                   GoRoute(
                     path: 'likes',
                     name: 'libraryLikes',
-                    builder: (context, state) => const LibraryLikesView(),
+                    pageBuilder: (context, state) =>
+                        _tabTransitionPage(state, const LibraryLikesView()),
                   ),
                   GoRoute(
                     path: 'history',
                     name: 'libraryHistory',
-                    builder: (context, state) => const LibraryHistoryView(),
+                    pageBuilder: (context, state) =>
+                        _tabTransitionPage(state, const LibraryHistoryView()),
                   ),
                   GoRoute(
                     path: 'playlists/:id',
                     name: 'playlistDetail',
-                    builder: (context, state) => PlaylistDetailScreen(
-                      playlistId: int.parse(state.pathParameters['id']!),
+                    pageBuilder: (context, state) => _tabTransitionPage(
+                      state,
+                      PlaylistDetailScreen(
+                        playlistId: int.parse(state.pathParameters['id']!),
+                      ),
                     ),
                   ),
                 ],
@@ -124,11 +123,33 @@ final routerProvider = Provider<GoRouter>((ref) {
                   GoRoute(
                     path: 'diagnostics',
                     name: 'diagnostics',
-                    builder: (context, state) => const DiagnosticsScreen(),
+                    pageBuilder: (context, state) =>
+                        _tabTransitionPage(state, const DiagnosticsScreen()),
                   ),
                 ],
               ),
             ],
+          ),
+        ],
+      ),
+      GoRoute(
+        path: '/artist/:name',
+        name: 'artist',
+        pageBuilder: (context, state) => _tabTransitionPage(
+          state,
+          ArtistScreen(artist: state.pathParameters['name'] ?? ''),
+        ),
+        routes: [
+          GoRoute(
+            path: 'album/:album',
+            name: 'artistAlbum',
+            pageBuilder: (context, state) => _tabTransitionPage(
+              state,
+              AlbumTracksScreen(
+                artist: state.pathParameters['name'] ?? '',
+                album: state.pathParameters['album'] ?? '',
+              ),
+            ),
           ),
         ],
       ),
@@ -181,17 +202,20 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/queue',
         name: 'queue',
-        builder: (context, state) => const QueueScreen(),
+        pageBuilder: (context, state) =>
+            _tabTransitionPage(state, const QueueScreen()),
       ),
       GoRoute(
         path: '/backup',
         name: 'backup',
-        builder: (context, state) => const BackupScreen(),
+        pageBuilder: (context, state) =>
+            _tabTransitionPage(state, const BackupScreen()),
       ),
       GoRoute(
         path: '/onboarding',
         name: 'onboarding',
-        builder: (context, state) => const OnboardingScreen(),
+        pageBuilder: (context, state) =>
+            _tabTransitionPage(state, const OnboardingScreen()),
       ),
     ],
   );

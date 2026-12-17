@@ -4,12 +4,18 @@ import 'dart:ui' as ui;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:spacesound/core/db/app_database.dart';
+import 'package:spacesound/core/providers/app_providers.dart';
 import 'package:spacesound/core/providers/db_providers.dart';
+import 'package:spacesound/core/providers/network_providers.dart';
 import 'package:spacesound/core/providers/settings_providers.dart';
 import 'package:spacesound/core/storage/settings_repository.dart';
 import 'package:spacesound/features/my_space/domain/cold_start.dart';
 import 'package:spacesound/features/my_space/domain/match_score.dart';
+import 'package:spacesound/features/my_space/domain/release_metadata.dart';
+import 'package:spacesound/features/my_space/domain/taste_profile.dart';
+import 'package:spacesound/features/my_space/domain/track_fingerprint.dart';
 import 'package:spacesound/features/my_space/presentation/recommendation_sources.dart';
+import 'package:spacesound/features/player/listen_tracker.dart';
 import 'package:spacesound/features/player/playback_controller.dart';
 import 'package:spacesound/features/sources/models/source_track.dart';
 
@@ -109,12 +115,24 @@ final class MySpaceController extends Notifier<MySpaceState> {
   /// Candidate pool scored and waiting to enter the feed.
   final List<_Candidate> _buffer = <_Candidate>[];
 
+  /// Tracks accepted into this wave, used for fuzzy duplicate checks.
+  final List<SourceTrack> _accepted = <SourceTrack>[];
+
+  /// Tracks already played or in the live queue, taken from history.
+  final List<SourceTrack> _externalTracks = <SourceTrack>[];
+
+  /// Tracks already emitted into the wave, so a duplicate never follows.
+  final List<SourceTrack> _emittedTracks = <SourceTrack>[];
+
   /// Artist keys of the last emitted tracks, for the diversity cap.
   final List<String> _recentArtists = <String>[];
   final Map<String, int> _emittedArtistCounts = <String, int>{};
+  final Map<String, int> _batchArtistCounts = <String, int>{};
+  int _batchEmitted = 0;
   int _emittedCount = 0;
   int _emittedRussianCount = 0;
   bool _ruStartupPriority = false;
+  int _expansions = 0;
 
   /// How many times a normalized title already entered this wave. Re-uploads
   /// of the same song lose points and stop after two copies.
@@ -130,6 +148,17 @@ final class MySpaceController extends Notifier<MySpaceState> {
   Map<String, DateTime> _likedDates = <String, DateTime>{};
   Set<String> _favoriteGenres = <String>{};
   int _likesCount = 0;
+
+  /// Disliked tracks from the local database and the current session.
+  final Set<String> _dislikedFingerprints = <String>{};
+  final Set<String> _dislikedIds = <String>{};
+  final Set<String> _dislikedArtists = <String>{};
+  final List<SourceTrack> _dislikedTracks = <SourceTrack>[];
+
+  /// Rebuild token: a newer like/dislike/listen action invalidates older
+  /// tail rebuilds, so stale network results never overwrite the queue.
+  int _tailToken = 0;
+  Future<void> _tailChain = Future<void>.value();
 
   /// Short pause before the network work starts, so fast chip taps cost one
   /// request instead of many.
@@ -156,10 +185,15 @@ final class MySpaceController extends Notifier<MySpaceState> {
     _refillInFlight = true;
     try {
       final fresh = await upcoming(count: missing.clamp(1, _queueAhead));
-      if (fresh.isEmpty) return;
+      if (fresh.isEmpty) {
+        _logDebug('refill: no fresh tracks for missing=$missing');
+        return;
+      }
       ref.read(playbackProvider.notifier).appendToQueue(fresh);
-    } catch (_) {
+      _logDebug('refill: appended ${fresh.length} tracks for missing=$missing');
+    } catch (error) {
       // A network error must not break playback.
+      _logWarning('refill failed: $error');
     } finally {
       _refillInFlight = false;
     }
@@ -235,6 +269,7 @@ final class MySpaceController extends Notifier<MySpaceState> {
         await playback.togglePlay();
       }
     } catch (error) {
+      _logWarning('wave restart failed: $error');
       if (generation == _generation) {
         state = state.copyWith(loading: false, error: '$error');
       }
@@ -271,18 +306,29 @@ final class MySpaceController extends Notifier<MySpaceState> {
         throw StateError('No recommendation source available');
       }
       if (_queries.isEmpty) await _buildPlan();
-      _consumeSeedTracks();
+      if (_hasUnusedSeeds) await _consumeSeedTracks();
       final selected = <SourceTrack>[];
       var attempts = 0;
-      while (selected.length < 12 &&
-          attempts < 24 &&
-          (!_isDone || _hasUnusedSeeds || _buffer.isNotEmpty)) {
+      while (selected.length < 12 && attempts < 32) {
         attempts++;
-        if (_hasUnusedSeeds) _consumeSeedTracks();
+        if (_hasUnusedSeeds) await _consumeSeedTracks();
+        final before = selected.length;
         selected.addAll(_takeDiverse(12 - selected.length));
-        if (selected.length >= 12 || _isDone) break;
+        if (selected.length >= 12) break;
+        if (_isDone) {
+          if (_buffer.isNotEmpty) {
+            // The buffer holds tracks blocked by the diversity cap. Keep them
+            // for the next wave; do not insert a random track now.
+            break;
+          }
+          if (!_expandStrictQueries()) break;
+          continue;
+        }
         await _fetchPage(sources);
         _cursor++;
+        if (selected.length == before && _isDone && _buffer.isEmpty) {
+          if (!_expandStrictQueries()) break;
+        }
       }
       if (selected.length < 12) {
         selected.addAll(_takeDiverse(12 - selected.length));
@@ -296,6 +342,7 @@ final class MySpaceController extends Notifier<MySpaceState> {
         clearError: true,
       );
     } catch (error) {
+      _logWarning('loadMore failed: $error');
       state = state.copyWith(
         loading: false,
         loadingMore: false,
@@ -313,13 +360,20 @@ final class MySpaceController extends Notifier<MySpaceState> {
     final sources = await _ensureSources();
     if (sources.isEmpty) return const <SourceTrack>[];
     if (_queries.isEmpty) await _buildPlan();
-    if (_hasUnusedSeeds) _consumeSeedTracks();
+    if (_hasUnusedSeeds) await _consumeSeedTracks();
     final out = <SourceTrack>[];
     var attempts = 0;
-    while (out.length < count && attempts < 14) {
+    while (out.length < count && attempts < 24) {
       attempts++;
+      if (_hasUnusedSeeds) await _consumeSeedTracks();
+      final before = out.length;
       out.addAll(_takeDiverse(count - out.length));
-      if (out.length >= count || _cursor >= _queries.length * _cycles) break;
+      if (out.length >= count) break;
+      if (_isDone) {
+        if (!_expandStrictQueries()) break;
+        if (out.length == before && _buffer.isNotEmpty) break;
+        continue;
+      }
       await _fetchPage(sources);
       _cursor++;
     }
@@ -330,15 +384,352 @@ final class MySpaceController extends Notifier<MySpaceState> {
   /// Rebuilds the next few wave tracks after a fresh like.
   ///
   /// The current track and the played history stay untouched.
-  Future<void> refreshUpcoming({int count = 5}) async {
+  Future<void> refreshUpcoming({int count = 5, bool keepNext = false}) async {
     final playback = ref.read(playbackProvider);
     if (!playback.wave || playback.current == null) return;
     try {
       await _buildPlan();
       final next = await upcoming(count: count);
-      ref.read(playbackProvider.notifier).replaceUpcoming(next);
-    } catch (_) {
+      ref
+          .read(playbackProvider.notifier)
+          .replaceUpcoming(next, keepNext: keepNext);
+    } catch (error) {
       // A network error must not replace the queue or surface as a crash.
+      _logWarning('refreshUpcoming failed: $error');
+    }
+  }
+
+  /// Updates seeds and weights after the user likes or unlikes [track].
+  ///
+  /// The current track keeps playing; the wave tail is rebuilt in background.
+  Future<void> handleLike(SourceTrack track, {required bool liked}) async {
+    final artistKeys = _artistKeysOf(track.artist);
+    final primaryKey = primaryArtistKey(track.artist);
+    if (liked) {
+      _likedArtists
+        ..addAll(artistKeys)
+        ..add(primaryKey);
+      _likedTitles.add(normalizeText(track.title));
+      _taste.addArtist(track.artist, 6);
+      _taste.addTags(track, 3);
+    } else {
+      _likedArtists
+        ..removeAll(artistKeys)
+        ..remove(primaryKey);
+      _likedTitles.remove(normalizeText(track.title));
+      _taste.addArtist(track.artist, -4);
+      _taste.addTags(track, -2);
+    }
+    _rescoreBuffer();
+    _logDebug('like update: "${track.title}" — ${track.artist} liked=$liked');
+    await requestTailRebuild(reason: liked ? 'like' : 'unlike');
+  }
+
+  /// Applies an explicit like of an artist page to the recommendations.
+  Future<void> handleArtistLike(String artist, {required bool liked}) async {
+    final keys = _artistKeysOf(artist);
+    if (keys.isEmpty) return;
+    if (liked) {
+      _likedArtists.addAll(keys);
+      _dislikedArtists.removeAll(keys);
+      _taste.addArtist(artist, 10);
+    } else {
+      _likedArtists.removeAll(keys);
+      _taste.addArtist(artist, -6);
+    }
+    _rescoreBuffer();
+    _logDebug('artist like update: "$artist" liked=$liked');
+    await requestTailRebuild(reason: liked ? 'artist-like' : 'artist-unlike');
+  }
+
+  /// Applies an explicit dislike of an artist page: all tracks of that
+  /// artist are excluded from the wave at once.
+  Future<void> handleArtistDislike(
+    String artist, {
+    required bool disliked,
+  }) async {
+    final keys = _artistKeysOf(artist);
+    if (keys.isEmpty) return;
+    if (disliked) {
+      _dislikedArtists.addAll(keys);
+      _likedArtists.removeAll(keys);
+      _taste.addArtist(artist, -60);
+      bool blocked(SourceTrack track) => _isArtistBlocked(track.artist);
+      _buffer.removeWhere((candidate) => blocked(candidate.track));
+      _accepted.removeWhere(blocked);
+      _seedTracks.removeWhere(blocked);
+      state = state.copyWith(
+        tracks: List<SourceTrack>.unmodifiable(
+          state.tracks.where((t) => !blocked(t)).toList(),
+        ),
+      );
+      try {
+        for (final key in keys) {
+          ref.read(playbackProvider.notifier).removeUpcomingByArtist(key);
+        }
+      } catch (_) {
+        // Playback may be unavailable in isolated tests.
+      }
+    } else {
+      _dislikedArtists.removeAll(keys);
+      _taste.addArtist(artist, 8);
+    }
+    _rescoreBuffer();
+    _logDebug('artist dislike update: "$artist" disliked=$disliked');
+    await requestTailRebuild(
+      reason: disliked ? 'artist-dislike' : 'artist-undislike',
+      keepNext: !disliked,
+    );
+  }
+
+  /// Refreshes the dislike state from the database after a dislike is removed
+  /// in the settings or browser list.
+  Future<void> handleDislikeRemoved(SourceTrack track) async {
+    await _reloadDislikes();
+    _rescoreBuffer();
+    _logDebug('undislike: "${track.title}" — ${track.artist}');
+    await requestTailRebuild(reason: 'undislike');
+  }
+
+  /// Applies a dislike: the track and its reuploads never enter the wave, and
+  /// the artist/tags lose weight in the session and in the taste profile.
+  Future<void> handleDislike(SourceTrack track) async {
+    final primaryArtist = primaryArtistKey(track.artist);
+    _dislikedFingerprints.addAll(trackFingerprints(track));
+    _dislikedIds.add('${track.source}:${track.id}');
+    if (primaryArtist.isNotEmpty) _dislikedArtists.add(primaryArtist);
+    _dislikedTracks.add(track);
+    _removeDislikedFromPool(track);
+    // A first dislike puts the artist at -30, repeated dislikes push further.
+    final taste = _taste;
+    final old = taste.artistWeight(track.artist);
+    final delta = old <= -25 ? -25 : -(old + 30);
+    taste.addArtist(track.artist, delta);
+    taste.addTags(track, -8);
+    _rescoreBuffer();
+    _logDebug(
+      'dislike: "${track.title}" — ${track.artist} '
+      'artistBias=${taste.artistWeight(track.artist)} '
+      'fingerprint=${trackFingerprint(track)}',
+    );
+    // Remove the recording and every other track by the same primary artist
+    // from the visible wave, the live queue tail and the buffer.
+    state = state.copyWith(
+      tracks: List<SourceTrack>.unmodifiable(
+        state.tracks
+            .where((t) => !_matchesDislikedArtist(t, primaryArtist))
+            .toList(),
+      ),
+    );
+    try {
+      ref.read(playbackProvider.notifier).removeUpcomingByArtist(primaryArtist);
+    } catch (_) {
+      // Playback may be unavailable in isolated My Space tests.
+    }
+    await requestTailRebuild(reason: 'dislike', keepNext: false);
+  }
+
+  /// Applies a graded listening signal from the player.
+  void handleListenSignal(
+    SourceTrack track,
+    ListenSignal signal, {
+    bool spamGuard = false,
+  }) {
+    if (signal == ListenSignal.quickSkip) {
+      _logDebug('listen: quick skip "${track.title}" — ${track.artist}');
+      return;
+    }
+    if (spamGuard && signal == ListenSignal.dislike25) {
+      _logDebug(
+        'listen: skip-spam guard suppresses 25% penalty for '
+        '"${track.title}" — ${track.artist}',
+      );
+      return;
+    }
+    switch (signal) {
+      case ListenSignal.dislike25:
+        _taste.addArtist(track.artist, -6);
+        _taste.addTags(track, -3);
+        _logDebug('listen: 25% penalty "${track.title}" — ${track.artist}');
+        _rescoreBuffer();
+        unawaited(requestTailRebuild(reason: 'listen25'));
+      case ListenSignal.completed75:
+        _taste.addArtist(track.artist, 8);
+        _taste.addTags(track, 4);
+        _logDebug('listen: 75%+ bonus "${track.title}" — ${track.artist}');
+        _rescoreBuffer();
+        unawaited(requestTailRebuild(reason: 'listen75'));
+      case ListenSignal.neutral:
+      case ListenSignal.quickSkip:
+        break;
+    }
+  }
+
+  TasteStore get _taste {
+    try {
+      return ref.read(tasteStoreProvider);
+    } catch (_) {
+      return _fallbackTaste ??= TasteStore();
+    }
+  }
+
+  TasteStore? _fallbackTaste;
+
+  /// Recomputes buffered candidate scores from the current taste weights.
+  void _rescoreBuffer() {
+    if (_buffer.isEmpty) return;
+    final taste = _taste;
+    for (final candidate in _buffer) {
+      final bias =
+          taste.artistWeight(candidate.track.artist) +
+          taste.tagBiasFor(candidate.track);
+      candidate.score += bias - candidate.tasteBias;
+      candidate.tasteBias = bias;
+    }
+    _buffer.sort((a, b) => b.score.compareTo(a.score));
+  }
+
+  /// Drops [track], its reuploads and every track by the same disliked artist
+  /// from the buffer, accepted list and seed list.
+  void _removeDislikedFromPool(SourceTrack track) {
+    final artist = primaryArtistKey(track.artist);
+    bool matches(SourceTrack candidate) =>
+        _sameRecording(candidate, track) ||
+        _matchesDislikedArtist(candidate, artist) ||
+        _isArtistBlocked(candidate.artist);
+    _buffer.removeWhere((candidate) => matches(candidate.track));
+    _accepted.removeWhere(matches);
+    _seedTracks.removeWhere(matches);
+  }
+
+  /// Normalised keys of a credit line: every co-artist plus the full line.
+  Set<String> _artistKeysOf(String artist) {
+    final keys = <String>{
+      normalizeText(artist),
+      for (final part in splitArtists(artist)) normalizeText(part),
+    };
+    keys.remove('');
+    return keys;
+  }
+
+  bool _isArtistLiked(String artist) {
+    if (_likedArtists.isEmpty) return false;
+    final keys = _artistKeysOf(artist);
+    keys.add(primaryArtistKey(artist));
+    return keys.any(_likedArtists.contains);
+  }
+
+  bool _isHistoryArtist(String artist) {
+    if (_historyArtists.isEmpty) return false;
+    final keys = _artistKeysOf(artist);
+    keys.add(primaryArtistKey(artist));
+    return keys.any(_historyArtists.contains);
+  }
+
+  bool _isArtistBlocked(String artist) {
+    if (_dislikedArtists.isEmpty) return false;
+    final keys = _artistKeysOf(artist);
+    keys.add(primaryArtistKey(artist));
+    return keys.any(_dislikedArtists.contains);
+  }
+
+  bool _matchesDislikedArtist(SourceTrack track, String primaryArtist) {
+    if (_isArtistBlocked(track.artist)) return true;
+    if (primaryArtist.isEmpty) return false;
+    return primaryArtistKey(track.artist) == primaryArtist;
+  }
+
+  bool _sameRecording(SourceTrack a, SourceTrack b) {
+    if (a.source == b.source && a.id == b.id) return true;
+    return areLikelySameTrack(a, b);
+  }
+
+  bool _isDislikedTrack(SourceTrack track) {
+    if (_dislikedIds.contains('${track.source}:${track.id}')) return true;
+    if (_isArtistBlocked(track.artist)) return true;
+    final fingerprints = trackFingerprints(track);
+    for (final fingerprint in fingerprints) {
+      if (_dislikedFingerprints.contains(fingerprint)) return true;
+    }
+    for (final disliked in _dislikedTracks) {
+      if (areLikelySameTrack(disliked, track)) return true;
+    }
+    return false;
+  }
+
+  /// Rebuilds the wave tail after a like, dislike or listening signal.
+  ///
+  /// Only the current track and (when ready) the pre-resolved next track are
+  /// kept; everything after them is replaced. The token makes sure a slow
+  /// older request cannot overwrite a newer state.
+  Future<void> requestTailRebuild({String reason = '', bool keepNext = true}) {
+    final playback = ref.read(playbackProvider);
+    if (!playback.wave || playback.current == null) {
+      return Future<void>.value();
+    }
+    final token = ++_tailToken;
+    final done = Completer<void>();
+    _tailChain = _tailChain.then((_) async {
+      try {
+        if (token != _tailToken) return;
+        await _rebuildTail(token, reason: reason, keepNext: keepNext);
+      } catch (error) {
+        _logWarning('tail rebuild ($reason) failed: $error');
+      } finally {
+        if (!done.isCompleted) done.complete();
+      }
+    });
+    return done.future;
+  }
+
+  Future<void> _rebuildTail(
+    int token, {
+    required String reason,
+    required bool keepNext,
+  }) async {
+    if (token != _tailToken) return;
+    // A fresh plan picks up the new like/dislike state from the database.
+    await _buildPlan();
+    if (token != _tailToken) return;
+    final playback = ref.read(playbackProvider);
+    if (!playback.wave || playback.current == null) return;
+    final hasNext = playback.index + 1 < playback.queue.length;
+    final keptNext = keepNext && hasNext;
+    final ahead = keptNext ? _queueAhead - 1 : _queueAhead;
+    // Snapshot the buffer: a stale rebuild must not keep tracks that its
+    // own fetch added to the shared buffer.
+    final bufferBefore = List<_Candidate>.of(_buffer);
+    final fresh = await upcoming(count: ahead);
+    if (token != _tailToken) {
+      final beforeKeys = bufferBefore.map((c) => trackKey(c.track)).toSet();
+      _buffer.removeWhere(
+        (candidate) => !beforeKeys.contains(trackKey(candidate.track)),
+      );
+      _logDebug('tail rebuild ($reason): stale result dropped');
+      return;
+    }
+    ref
+        .read(playbackProvider.notifier)
+        .replaceUpcoming(fresh, keepNext: keptNext);
+    _logDebug(
+      'tail rebuild ($reason): keptNext=$keptNext fresh=${fresh.length}',
+    );
+    // Pull extra similar candidates into the buffer in the background.
+    unawaited(_prefetchCandidates(token, reason));
+  }
+
+  Future<void> _prefetchCandidates(int token, String reason) async {
+    if (token != _tailToken || _pageInFlight) return;
+    if (_buffer.length >= _queueAhead * 2) return;
+    try {
+      final sources = await _ensureSources();
+      if (sources.isEmpty || token != _tailToken) return;
+      await _fetchPage(sources);
+      if (token != _tailToken) return;
+      _cursor++;
+      _logDebug('prefetch candidates ($reason): buffer=${_buffer.length}');
+    } catch (error) {
+      _logWarning('prefetch candidates failed: $error');
     }
   }
 
@@ -346,8 +737,34 @@ final class MySpaceController extends Notifier<MySpaceState> {
 
   bool get _hasUnusedSeeds => _seedTracks.isNotEmpty;
 
+  /// Widens the query list when strict filters (mood + language + vocal +
+  /// favorites) exhaust the first plan. The hard filters stay the same.
+  bool _expandStrictQueries() {
+    if (_expansions >= 2 || _queries.isEmpty) return false;
+    _expansions++;
+    final oldLength = _queries.length;
+    final extra = <String>[];
+    for (final query in _queries.take(10)) {
+      if (state.mood != Mood.any) extra.add('$query ${state.mood.genre}');
+      extra.add('$query mix');
+    }
+    final seen = _queries.map((query) => query.toLowerCase()).toSet();
+    final additions = <String>[
+      for (final query in extra)
+        if (query.trim().isNotEmpty && seen.add(query.toLowerCase())) query,
+    ];
+    if (additions.isEmpty) return false;
+    _queries = [..._queries, ...additions];
+    // Continue at the first appended query instead of re-reading old offsets.
+    _cursor = oldLength;
+    _logDebug(
+      'plan expanded: +${additions.length} queries (expansion $_expansions)',
+    );
+    return true;
+  }
+
   /// Moves cold-start chart tracks into the buffer once.
-  int _consumeSeedTracks() {
+  Future<int> _consumeSeedTracks() async {
     if (_seedTracks.isEmpty) return 0;
     final seeds = List<SourceTrack>.from(_seedTracks);
     _seedTracks.clear();
@@ -359,9 +776,12 @@ final class MySpaceController extends Notifier<MySpaceState> {
   }
 
   /// Filters, deduplicates and scores [found] tracks into the buffer.
-  int _addScored(List<SourceTrack> found, {bool russianContext = false}) {
-    final scored = <_Candidate>[];
-    final startupRu = _ruStartupPriority && _emittedCount < _ruStartupTracks;
+  Future<int> _addScored(
+    List<SourceTrack> found, {
+    bool russianContext = false,
+    bool fromRadio = false,
+  }) async {
+    final eligible = <SourceTrack>[];
     for (final track in found) {
       if (!passesWaveFilters(
         track,
@@ -370,34 +790,160 @@ final class MySpaceController extends Notifier<MySpaceState> {
         language: state.language,
         russianContext: russianContext,
       )) {
+        _logDebug(
+          'reject filter: "${track.title}" — ${track.artist} '
+          '(mood=${state.mood.name}, vocal=${state.vocal.name}, '
+          'language=${state.language.name})',
+        );
         continue;
       }
-      final artistKey = normalizeText(track.artist);
       final known =
-          _likedArtists.contains(artistKey) ||
-          _historyArtists.contains(artistKey);
+          _isArtistLiked(track.artist) || _isHistoryArtist(track.artist);
       // Favorites: only liked and recent artists. Discover: no familiar names.
       if (state.familiarity == Familiarity.favorites &&
           (_likedArtists.isNotEmpty || _historyArtists.isNotEmpty) &&
           !known) {
+        _logDebug(
+          'reject familiarity=favorites: "${track.title}" — ${track.artist}',
+        );
         continue;
       }
-      if (state.familiarity == Familiarity.discover && known) continue;
+      if (state.familiarity == Familiarity.discover && known) {
+        _logDebug(
+          'reject familiarity=discover: "${track.title}" — ${track.artist}',
+        );
+        continue;
+      }
+      if (_isDislikedTrack(track)) {
+        _logDebug(
+          'reject dislike: "${track.title}" — ${track.artist} '
+          '(fingerprint=${trackFingerprint(track)})',
+        );
+        continue;
+      }
       final key = trackKey(track);
-      if (_seen.contains(key)) continue;
-      if (_sessionPlayed.contains(key)) continue;
+      if (_seen.contains(key) || _sessionPlayed.contains(key)) continue;
+      eligible.add(track);
+    }
+    if (eligible.isEmpty) return 0;
+
+    // Keep an official release ahead of its reuploads in the same batch.
+    eligible.sort((a, b) {
+      final officialA = isOfficialRelease(a) ? 1 : 0;
+      final officialB = isOfficialRelease(b) ? 1 : 0;
+      return officialB.compareTo(officialA);
+    });
+
+    // Metadata improves scoring but must never delay adding tracks or start
+    // of playback: read cached matches synchronously and warm missing ones
+    // in the background for the next refill.
+    final metadata = <String, ReleaseMatch?>{};
+    final metadataClient = _releaseMetadataClient();
+    if (metadataClient != null) {
+      for (final track in eligible.take(16)) {
+        final key = '${track.source}:${track.id}';
+        final cached = metadataClient.checkCache(track);
+        metadata[key] = cached.match;
+        if (cached.hit) continue;
+        unawaited(
+          metadataClient
+              .lookup(track)
+              .timeout(const Duration(seconds: 3), onTimeout: () => null)
+              .then((match) {
+                if (match != null) _applyHdArtwork(track, match);
+                return match;
+              })
+              .catchError((Object error) {
+                _logDebug('metadata lookup failed: $error');
+                return null;
+              }),
+        );
+      }
+    }
+
+    final scored = <_Candidate>[];
+    final startupRu = _ruStartupPriority && _emittedCount < _ruStartupTracks;
+    final allowRemixes = state.vocal == VocalFilter.remix;
+    final hasTasteSeed =
+        _likedArtists.isNotEmpty ||
+        _historyArtists.isNotEmpty ||
+        _favoriteGenres.isNotEmpty ||
+        _likesCount > 0 ||
+        _taste.artistWeights.isNotEmpty ||
+        _taste.tagWeights.isNotEmpty;
+    for (final track in eligible) {
+      final duplicate = _duplicateOf(track);
+      if (duplicate != null) {
+        final newOfficial = isOfficialRelease(track);
+        final oldOfficial = isOfficialRelease(duplicate);
+        final oldEmitted =
+            _emittedTracks.contains(duplicate) ||
+            _emittedTracks.any(
+              (emitted) =>
+                  emitted.source == duplicate.source &&
+                  emitted.id == duplicate.id,
+            );
+        if (newOfficial && !oldOfficial && !oldEmitted) {
+          // Replace an already buffered reupload with the official release.
+          _accepted.remove(duplicate);
+          _buffer.removeWhere(
+            (candidate) =>
+                candidate.track.source == duplicate.source &&
+                candidate.track.id == duplicate.id,
+          );
+          _logDebug(
+            'dedup: official "${track.title}" replaces reupload '
+            '"${duplicate.title}" (${duplicate.source}:${duplicate.id})',
+          );
+        } else {
+          _logDebug(
+            'dedup: reject "${track.title}" — ${track.artist} '
+            '(same track as "${duplicate.title}" — ${duplicate.artist}, '
+            'official=$newOfficial/$oldOfficial)',
+          );
+          continue;
+        }
+      }
       final titleKey = normalizeText(track.title);
       final duplicateCount = _titleCounts[titleKey] ?? 0;
-      if (duplicateCount >= 2) continue;
-      _seen.add(key);
-      _sessionPlayed.add(key);
-      _titleCounts.update(titleKey, (value) => value + 1, ifAbsent: () => 1);
+      if (duplicateCount >= 2 && !isOfficialRelease(track)) {
+        _logDebug(
+          'dedup: reject third copy "${track.title}" — ${track.artist}',
+        );
+        continue;
+      }
+      final match = metadata['${track.source}:${track.id}'];
       final russianCandidate = isRussianTrack(
         track,
         russianContext: russianContext,
       );
+      final tasteLinked = fromRadio || _discoverTasteLinked(track);
+      if (state.familiarity == Familiarity.discover &&
+          !passesDiscoverGate(
+            track,
+            allowRemixes: allowRemixes,
+            verifiedRelease: match != null,
+            tasteLinked: tasteLinked,
+            hasTasteSeed: hasTasteSeed,
+          )) {
+        _logDebug(
+          'reject discover gate: "${track.title}" — ${track.artist} '
+          '(official=${isOfficialRelease(track)}, plays=${track.playCount}, '
+          'verified=${match != null}, tasteLinked=$tasteLinked)',
+        );
+        continue;
+      }
+      final hdArtwork = match?.artworkUrl;
+      final displayTrack =
+          hdArtwork != null &&
+              isHdArtworkUrl(hdArtwork) &&
+              isLowResArtworkUrl(track.artworkUrl)
+          ? track.copyWith(artworkUrl: hdArtwork)
+          : track;
+      final artistBias = _taste.artistWeight(displayTrack.artist);
+      final tagBias = _taste.tagBiasFor(displayTrack);
       var score = matchScore(
-        track: track,
+        track: displayTrack,
         likedArtists: _likedArtists,
         historyArtists: _historyArtists,
         likedTitles: _likedTitles,
@@ -411,15 +957,113 @@ final class MySpaceController extends Notifier<MySpaceState> {
         duplicateCount: duplicateCount,
         previousArtist: _recentArtists.isEmpty ? null : _recentArtists.last,
         likedHasInstrumental: _likedHasInstrumental,
+        verifiedRelease: match != null,
+        releaseDurationDeltaSeconds: match?.durationDeltaSeconds(track),
+        artistBias: artistBias,
+        tagBias: tagBias,
+        freshRelease: match?.isFreshRelease() ?? false,
+        discoverTasteLinked: tasteLinked,
       );
       if (startupRu && russianCandidate) score += 3;
+      _seen.add(trackKey(displayTrack));
+      _sessionPlayed.add(trackKey(displayTrack));
+      _titleCounts.update(titleKey, (value) => value + 1, ifAbsent: () => 1);
+      _accepted.add(displayTrack);
+      _logDebug(
+        'candidate "${displayTrack.title}" — ${displayTrack.artist} '
+        '[${displayTrack.source}:${displayTrack.id}] score=$score '
+        'official=${isOfficialRelease(displayTrack)} '
+        'reupload=${hasReuploadMarkers(displayTrack, allowRemixes: allowRemixes)} '
+        'metadata=${match?.source ?? 'none'} '
+        'durationDelta=${match?.durationDeltaSeconds(displayTrack)} '
+        'fresh=${match?.isFreshRelease() ?? false} '
+        'tasteLinked=$tasteLinked '
+        'fingerprint=${trackFingerprint(displayTrack)}',
+      );
       scored.add(
-        _Candidate(track: track, score: score, isRussian: russianCandidate),
+        _Candidate(
+          track: displayTrack,
+          score: score,
+          isRussian: russianCandidate,
+          tasteBias: artistBias + tagBias,
+        ),
       );
     }
     scored.sort((a, b) => b.score.compareTo(a.score));
     _buffer.addAll(scored);
     return scored.length;
+  }
+
+  bool _discoverTasteLinked(SourceTrack track) {
+    if (favoriteGenreHits(track, _favoriteGenres) > 0) return true;
+    if (state.mood != Mood.any) {
+      final haystack = track.searchableText;
+      if (state.mood.boost.any(haystack.contains)) return true;
+    }
+    if (_taste.tagBiasFor(track) > 0) return true;
+    return false;
+  }
+
+  /// Replaces low-resolution artwork on an accepted/visible track once an
+  /// asynchronous catalogue lookup finds an official HD cover.
+  void _applyHdArtwork(SourceTrack track, ReleaseMatch match) {
+    final artwork = match.artworkUrl;
+    if (artwork == null || !isHdArtworkUrl(artwork)) return;
+    if (!isLowResArtworkUrl(track.artworkUrl)) return;
+    bool same(SourceTrack candidate) =>
+        candidate.source == track.source && candidate.id == track.id;
+    var changed = false;
+    final nextTracks = <SourceTrack>[];
+    for (final candidate in state.tracks) {
+      if (same(candidate) && candidate.artworkUrl != artwork) {
+        changed = true;
+        nextTracks.add(candidate.copyWith(artworkUrl: artwork));
+      } else {
+        nextTracks.add(candidate);
+      }
+    }
+    if (changed) {
+      state = state.copyWith(
+        tracks: List<SourceTrack>.unmodifiable(nextTracks),
+      );
+    }
+    for (var i = 0; i < _accepted.length; i++) {
+      if (same(_accepted[i])) {
+        _accepted[i] = _accepted[i].copyWith(artworkUrl: artwork);
+      }
+    }
+    for (final candidate in _buffer) {
+      if (same(candidate.track)) {
+        candidate.track = candidate.track.copyWith(artworkUrl: artwork);
+      }
+    }
+    try {
+      ref
+          .read(playbackProvider.notifier)
+          .updateArtwork(track.source, track.id, artwork);
+    } catch (_) {
+      // Playback may be unavailable in isolated My Space tests.
+    }
+  }
+
+  ReleaseMetadataClient? _releaseMetadataClient() {
+    try {
+      return ref.read(releaseMetadataClientProvider);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Finds an accepted, queued or recent-history track that is the same
+  /// recording as [track] (including reuploads with another channel name).
+  SourceTrack? _duplicateOf(SourceTrack track) {
+    for (final existing in _accepted) {
+      if (areLikelySameTrack(existing, track)) return existing;
+    }
+    for (final existing in _externalTracks) {
+      if (areLikelySameTrack(existing, track)) return existing;
+    }
+    return null;
   }
 
   /// Picks up to [max] buffered tracks, keeping the artist cap and the RU
@@ -453,6 +1097,11 @@ final class MySpaceController extends Notifier<MySpaceState> {
       // Startup mix: when the preferred language is not in the buffer yet,
       // stop so the caller fetches the next query instead of filling the
       // start of the wave with one language.
+      if (chosenIndex < 0 && (!startup || _isDone)) {
+        // Relaxed fallback for a critically small pool: prefer any other
+        // artist, and allow the same artist only when no other one exists.
+        chosenIndex = _pickRelaxed(startup ? needRu : false);
+      }
       if (chosenIndex < 0) break;
       final chosen = _buffer.removeAt(chosenIndex);
       _recordEmitted(chosen.track, chosen.isRussian);
@@ -461,15 +1110,78 @@ final class MySpaceController extends Notifier<MySpaceState> {
     return picked;
   }
 
-  /// Artist cap: no two tracks of one artist in a row, and at most one track
-  /// per 5 tracks for any artist (6 for liked artists, about 16%).
-  bool _canEmit(SourceTrack track) {
-    final artist = normalizeText(track.artist);
+  int _pickRelaxed(bool needRu) {
+    final last = _recentArtists.isEmpty ? null : _recentArtists.last;
+    // First pass: any other artist within the per-batch cap, ignoring the
+    // wider diversity window.
+    var bestScore = -1 << 30;
+    var bestIndex = -1;
+    final artists = <String>{};
+    for (var i = 0; i < _buffer.length; i++) {
+      final candidate = _buffer[i];
+      if (needRu && !candidate.isRussian) continue;
+      final artist = primaryArtistKey(candidate.track.artist);
+      if (artist.isNotEmpty) artists.add(artist);
+      if (artist.isNotEmpty && artist == last) continue;
+      if (!_batchAllows(candidate.track)) continue;
+      if (candidate.score > bestScore) {
+        bestScore = candidate.score;
+        bestIndex = i;
+      }
+    }
+    if (bestIndex >= 0) return bestIndex;
+    // With only one artist in the buffer, fetch more tracks first instead of
+    // exceeding the per-batch cap for a single profile.
+    if (artists.length <= 1 && !_isDone) return -1;
+    // Second pass: a critically small pool (or exhausted plan) may ignore the
+    // batch cap and wider window, but still avoids the same artist twice in a
+    // row.
+    for (var i = 0; i < _buffer.length; i++) {
+      final candidate = _buffer[i];
+      if (needRu && !candidate.isRussian) continue;
+      final artist = primaryArtistKey(candidate.track.artist);
+      if (artist.isNotEmpty && artist == last) continue;
+      if (candidate.score > bestScore) {
+        bestScore = candidate.score;
+        bestIndex = i;
+      }
+    }
+    if (bestIndex >= 0) return bestIndex;
+    // No other artist in the buffer: fetch more tracks first, unless the
+    // whole plan is exhausted and the pool is critically small.
+    if (!_isDone) return -1;
+    for (var i = 0; i < _buffer.length; i++) {
+      final candidate = _buffer[i];
+      if (needRu && !candidate.isRussian) continue;
+      if (candidate.score > bestScore) {
+        bestScore = candidate.score;
+        bestIndex = i;
+      }
+    }
+    return bestIndex;
+  }
+
+  bool _batchAllows(SourceTrack track) {
+    final artist = primaryArtistKey(track.artist);
     if (artist.isEmpty) return true;
-    final liked = _likedArtists.contains(artist);
-    if (!canAddArtist(_recentArtists, artist, window: liked ? 6 : 5)) {
+    final liked = _isArtistLiked(track.artist);
+    final batchCount = _batchArtistCounts[artist] ?? 0;
+    return batchCount < (liked ? 2 : 1);
+  }
+
+  /// Artist cap: no two tracks of one artist in a row, at most one track per
+  /// [artistDiversityWindow] tracks for any artist, and at most two per
+  /// [artistBatchSize] batch (one for artists the user has not liked).
+  bool _canEmit(SourceTrack track) {
+    final artist = primaryArtistKey(track.artist);
+    if (artist.isEmpty) return true;
+    final liked = _isArtistLiked(track.artist);
+    if (!canAddArtist(_recentArtists, artist, window: artistDiversityWindow)) {
       return false;
     }
+    final batchCount = _batchArtistCounts[artist] ?? 0;
+    final batchLimit = liked ? 2 : 1;
+    if (batchCount >= batchLimit) return false;
     if (liked) {
       final count = _emittedArtistCounts[artist] ?? 0;
       final allowed = math.max(1, ((_emittedCount + 1) * 0.2).floor());
@@ -479,7 +1191,11 @@ final class MySpaceController extends Notifier<MySpaceState> {
   }
 
   void _recordEmitted(SourceTrack track, bool isRussian) {
-    final artist = normalizeText(track.artist);
+    final artist = primaryArtistKey(track.artist);
+    if (_batchEmitted >= artistBatchSize) {
+      _batchArtistCounts.clear();
+      _batchEmitted = 0;
+    }
     if (artist.isNotEmpty) {
       _recentArtists.add(artist);
       if (_recentArtists.length > 12) _recentArtists.removeAt(0);
@@ -488,8 +1204,15 @@ final class MySpaceController extends Notifier<MySpaceState> {
         (value) => value + 1,
         ifAbsent: () => 1,
       );
+      _batchArtistCounts.update(
+        artist,
+        (value) => value + 1,
+        ifAbsent: () => 1,
+      );
     }
+    _emittedTracks.add(track);
     _emittedCount++;
+    _batchEmitted++;
     if (isRussian) _emittedRussianCount++;
   }
 
@@ -501,7 +1224,8 @@ final class MySpaceController extends Notifier<MySpaceState> {
     // Smart fallback: every query starts with the primary source (YouTube
     // Music InnerTube). If it returns too few relevant tracks, the next source
     // in priority order is tried for the same query only.
-    final russianContext = containsCyrillic(query);
+    // Russian context is NOT taken from the query text alone: a Russian query
+    // can return foreign tracks, and the hard language gate must drop them.
     var total = 0;
     for (var step = 0; step < sources.length; step++) {
       final source = sources[step];
@@ -511,10 +1235,14 @@ final class MySpaceController extends Notifier<MySpaceState> {
           limit: _pageSize,
           offset: offset,
         );
-        total += _addScored(found, russianContext: russianContext);
+        total += await _addScored(found, russianContext: false);
         if (total >= 5) return total;
-      } catch (_) {
+      } catch (error) {
         // The source is down: try the next one.
+        _logWarning(
+          'source ${source.kind.name} failed for query "$query" '
+          'offset=$offset: $error',
+        );
       }
     }
     return total;
@@ -525,13 +1253,31 @@ final class MySpaceController extends Notifier<MySpaceState> {
     final List<HistoryEntry> history = await ref.read(
       recentHistoryProvider.future,
     );
+    await _reloadDislikes();
 
-    _likedArtists = {for (final like in likes) normalizeText(like.artist)};
+    _likedArtists = <String>{
+      for (final like in likes) ...{
+        ..._artistKeysOf(like.artist),
+        primaryArtistKey(like.artist),
+      },
+    };
+    try {
+      final likedRows = await ref.read(likedArtistsRepositoryProvider).all();
+      for (final row in likedRows) {
+        _likedArtists.addAll(_artistKeysOf(row.name));
+        _likedArtists.add(row.key);
+      }
+    } catch (_) {
+      // Settings storage is unavailable in isolated tests.
+    }
     _likedTitles = {
       for (final like in likes.take(10)) normalizeText(like.title),
     };
-    _historyArtists = {
-      for (final entry in history) normalizeText(entry.artist),
+    _historyArtists = <String>{
+      for (final entry in history) ...{
+        ..._artistKeysOf(entry.artist),
+        primaryArtistKey(entry.artist),
+      },
     };
     // Most recent like date per artist, for the recency boost.
     _likedDates = <String, DateTime>{};
@@ -552,16 +1298,26 @@ final class MySpaceController extends Notifier<MySpaceState> {
     } catch (_) {
       _favoriteGenres = <String>{};
     }
+    _externalTracks.clear();
     for (final entry in history) {
       final key =
           '${entry.source}|'
           '${normalizeText(entry.title)}|${normalizeText(entry.artist)}';
       _seen.add(key);
       _sessionPlayed.add(key);
+      _externalTracks.add(
+        SourceTrack(
+          source: entry.source,
+          id: entry.sourceId,
+          title: entry.title,
+          artist: entry.artist,
+        ),
+      );
     }
     // Tracks that are already in the live queue must not enter it twice.
     for (final track in ref.read(playbackProvider).queue) {
       _seen.add(trackKey(track));
+      _externalTracks.add(track);
     }
 
     // Liked artists come first, the most liked first. History is only a seed
@@ -627,14 +1383,9 @@ final class MySpaceController extends Notifier<MySpaceState> {
 
     final List<String> queries;
     if (state.familiarity == Familiarity.discover) {
-      // Fresh artists only: broad genre searches, never names from the library.
-      final base = _moodQueries();
-      queries = [
-        ...base,
-        '${base.first} new',
-        '${base.first} indie',
-        '${base.first} 2026',
-      ];
+      // Fresh artists only: official/fresh releases tied to taste, genres and
+      // moods, never names from the library.
+      queries = _discoverQueries(likes);
     } else if (tasteQueries.isEmpty) {
       final base = _moodQueries();
       queries = [base.first, '${base.first} mix'];
@@ -722,6 +1473,71 @@ final class MySpaceController extends Notifier<MySpaceState> {
       _queries = [...queries, ...skewQueries]..shuffle(math.Random());
     }
     _cursor = 0;
+    _expansions = 0;
+    _logDebug(
+      'plan built: queries=${_queries.length} likes=${likes.length} '
+      'history=${history.length} artists=${artists.length} '
+      'mood=${state.mood.name} vocal=${state.vocal.name} '
+      'language=${state.language.name} familiarity=${state.familiarity.name}',
+    );
+  }
+
+  /// Loads disliked tracks from the local database and tops up the long-term
+  /// artist penalty for dislikes made in earlier sessions.
+  Future<void> _reloadDislikes() async {
+    _dislikedFingerprints.clear();
+    _dislikedIds.clear();
+    _dislikedArtists.clear();
+    _dislikedTracks.clear();
+    List<Dislike> rows;
+    try {
+      rows = await ref.read(dislikesRepositoryProvider).all();
+    } catch (_) {
+      return;
+    }
+    final artistCounts = <String, int>{};
+    for (final row in rows) {
+      _dislikedFingerprints.add(row.fingerprint);
+      _dislikedIds.add('${row.source}:${row.sourceId}');
+      _dislikedTracks.add(
+        SourceTrack(
+          source: row.source,
+          id: row.sourceId,
+          title: row.title,
+          artist: row.artist,
+        ),
+      );
+      final artist = primaryArtistKey(row.artist);
+      if (artist.isNotEmpty) {
+        _dislikedArtists.add(artist);
+        artistCounts.update(artist, (value) => value + 1, ifAbsent: () => 1);
+      }
+    }
+    try {
+      final dislikedArtistRows = await ref
+          .read(dislikedArtistsRepositoryProvider)
+          .all();
+      for (final row in dislikedArtistRows) {
+        _dislikedArtists.addAll(_artistKeysOf(row.name));
+        _dislikedArtists.add(row.key);
+      }
+    } catch (_) {
+      // Settings storage is unavailable in isolated tests.
+    }
+    final taste = _taste;
+    for (final entry in artistCounts.entries) {
+      final target = -(30 + (entry.value - 1) * 25).clamp(30, 80).toInt();
+      final current = taste.artistWeight(entry.key);
+      if (current > target) {
+        taste.addArtist(entry.key, target - current);
+      }
+    }
+    if (_dislikedArtists.isNotEmpty) {
+      bool blocked(SourceTrack track) => _isArtistBlocked(track.artist);
+      _buffer.removeWhere((candidate) => blocked(candidate.track));
+      _accepted.removeWhere(blocked);
+      _seedTracks.removeWhere(blocked);
+    }
   }
 
   /// `true` when the interface language is Russian.
@@ -775,7 +1591,8 @@ final class MySpaceController extends Notifier<MySpaceState> {
     List<RecommendationSourceEntry> sources;
     try {
       sources = await _ensureSources();
-    } catch (_) {
+    } catch (error) {
+      _logWarning('radio sources unavailable: $error');
       return;
     }
     RecommendationSourceEntry? entry;
@@ -809,13 +1626,15 @@ final class MySpaceController extends Notifier<MySpaceState> {
       try {
         final tracks = await loader(id).timeout(const Duration(seconds: 4));
         if (tracks.isEmpty) continue;
-        loaded += _addScored(
+        loaded += await _addScored(
           tracks,
           russianContext: state.language == LanguageFilter.ru,
+          fromRadio: true,
         );
         if (loaded >= 20) break;
-      } catch (_) {
+      } catch (error) {
         // Radio is an enhancement; search still builds the wave.
+        _logWarning('radio failed for seed $id: $error');
       }
     }
   }
@@ -829,12 +1648,14 @@ final class MySpaceController extends Notifier<MySpaceState> {
         if (loader == null) continue;
         try {
           chartTracks = await loader();
-        } catch (_) {
+        } catch (error) {
+          _logWarning('chart loader failed: $error');
           chartTracks = const <SourceTrack>[];
         }
         if (chartTracks.isNotEmpty) break;
       }
-    } catch (_) {
+    } catch (error) {
+      _logWarning('cold start sources unavailable: $error');
       chartTracks = const <SourceTrack>[];
     }
     if (chartTracks.isEmpty) return;
@@ -865,6 +1686,60 @@ final class MySpaceController extends Notifier<MySpaceState> {
       if (normalizeText(entry.artist) == normalized) return entry.artist;
     }
     return normalized;
+  }
+
+  /// Queries for Discover ("Новое"): taste-linked genres, moods, styles and
+  /// fresh official releases. It never searches for names from the user's
+  /// library directly (those artists are filtered out anyway).
+  List<String> _discoverQueries(List<Like> likes) {
+    final out = <String>[];
+    final seen = <String>{};
+    void add(String value) {
+      final trimmed = value.trim();
+      if (trimmed.isEmpty) return;
+      if (seen.add(trimmed.toLowerCase())) out.add(trimmed);
+    }
+
+    final base = _moodQueries();
+    for (final query in base) {
+      add(query);
+      add('$query new 2026');
+      add('$query new releases');
+      add('$query official audio');
+    }
+    for (final genre in _favoriteGenres) {
+      add('$genre new 2026');
+      add('$genre official audio');
+    }
+    final mood = state.mood;
+    if (mood != Mood.any) {
+      add('${mood.genre} new 2026');
+      add('${mood.genre} official audio');
+    }
+    // Related discoveries around liked artists: "similar to", radio and
+    // collaborations surface new artists while the artist itself is rejected.
+    for (final like in likes.take(4)) {
+      final artist = like.artist.trim();
+      if (artist.isEmpty) continue;
+      add('similar to $artist');
+      add('$artist radio');
+      add('$artist feat');
+    }
+    // Positive style tags from the taste profile sharpen the search.
+    final positiveTags =
+        _taste.tagWeights.entries.where((entry) => entry.value > 0).toList()
+          ..sort((a, b) => b.value.compareTo(a.value));
+    for (final entry in positiveTags.take(4)) {
+      add('${entry.key} new 2026');
+    }
+    if (out.isEmpty) {
+      out.addAll(const [
+        'pop hits new 2026',
+        'indie hits official audio',
+        'rock hits new releases',
+      ]);
+    }
+    return out.take(24).toList(growable: false);
   }
 
   /// Universal queries for the selected mood.
@@ -900,17 +1775,40 @@ final class MySpaceController extends Notifier<MySpaceState> {
   }
 
   void _reset() {
+    _tailToken++;
     _seen.clear();
     _buffer.clear();
+    _accepted.clear();
+    _externalTracks.clear();
+    _emittedTracks.clear();
     _titleCounts.clear();
     _seedTracks.clear();
     _queries = const <String>[];
     _cursor = 0;
+    _expansions = 0;
     _recentArtists.clear();
     _emittedArtistCounts.clear();
+    _batchArtistCounts.clear();
+    _batchEmitted = 0;
     _emittedCount = 0;
     _emittedRussianCount = 0;
     _ruStartupPriority = false;
+  }
+
+  void _logDebug(String message) {
+    try {
+      ref.read(loggerProvider).debug('my_space: $message');
+    } catch (_) {
+      // Logger is unavailable in isolated provider tests.
+    }
+  }
+
+  void _logWarning(String message) {
+    try {
+      ref.read(loggerProvider).warning('my_space: $message');
+    } catch (_) {
+      // Logger is unavailable in isolated provider tests.
+    }
   }
 
   /// Words that mean the user likes piano/ambient/instrumental music.
@@ -959,13 +1857,15 @@ final waveAutoRefillProvider = Provider<void>((ref) {
 });
 
 final class _Candidate {
-  const _Candidate({
+  _Candidate({
     required this.track,
     required this.score,
     required this.isRussian,
+    this.tasteBias = 0,
   });
 
-  final SourceTrack track;
-  final int score;
+  SourceTrack track;
+  int score;
   final bool isRussian;
+  int tasteBias;
 }

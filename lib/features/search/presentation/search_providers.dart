@@ -1,8 +1,12 @@
 import 'dart:async';
 
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:spacesound/core/providers/network_providers.dart';
 import 'package:spacesound/features/sources/models/source_track.dart';
+
+/// Focus node of the Search field, used by the Ctrl+F shortcut.
+final FocusNode searchFocusNode = FocusNode(debugLabel: 'search');
 
 /// Query typed by the user, already debounced (spec 8.6: 350 ms).
 final class SearchQueryNotifier extends Notifier<String> {

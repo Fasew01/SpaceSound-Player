@@ -14,6 +14,7 @@ import 'package:spacesound/core/providers/settings_providers.dart';
 import 'package:spacesound/core/storage/settings_repository.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:spacesound/features/my_space/domain/match_score.dart';
+import 'package:spacesound/features/my_space/domain/track_fingerprint.dart';
 import 'package:spacesound/features/my_space/presentation/my_space_controller.dart';
 import 'package:spacesound/features/my_space/presentation/recommendation_sources.dart';
 import 'package:spacesound/features/player/playback_controller.dart';
@@ -384,6 +385,144 @@ void main() {
       expect(share, greaterThanOrEqualTo(0.6));
       expect(share, lessThanOrEqualTo(0.85));
       expect(source.queries.first, contains(RegExp('[а-яА-ЯёЁ]')));
+    });
+
+    test('strict diversity keeps any 6 consecutive tracks distinct', () async {
+      final catalog = <SourceTrack>[
+        for (var i = 0; i < 15; i++)
+          SourceTrack(
+            source: 'soundcloud',
+            id: 'rep$i',
+            title: 'Repeat Song $i',
+            artist: 'Repeat Artist',
+            duration: const Duration(seconds: 200),
+            playCount: 500000,
+          ),
+        for (var i = 0; i < 20; i++)
+          SourceTrack(
+            source: 'soundcloud',
+            id: 'other$i',
+            title: 'Other Song $i',
+            artist: 'Other Artist $i',
+            duration: const Duration(seconds: 190),
+            playCount: 500000,
+          ),
+      ];
+      final local = await containerFor(
+        _CatalogSource(catalog),
+        prefs: {'settings.language': 'en'},
+      );
+      final controller = local.read(mySpaceProvider.notifier);
+
+      await controller.loadMore();
+
+      final tracks = local.read(mySpaceProvider).tracks;
+      expect(tracks.length, greaterThanOrEqualTo(8));
+      for (var i = 0; i + 6 <= tracks.length; i++) {
+        final artists = tracks
+            .sublist(i, i + 6)
+            .map((track) => primaryArtistKey(track.artist))
+            .toSet();
+        expect(artists.length, 6);
+      }
+      // A non-liked artist is capped to one track per 12-track batch.
+      final firstBatch = tracks.take(12).toList();
+      final repeatCount = firstBatch
+          .where((track) => primaryArtistKey(track.artist) == 'repeat artist')
+          .length;
+      expect(repeatCount, lessThanOrEqualTo(1));
+    });
+
+    test('discover keeps fresh official taste-linked music only', () async {
+      await LikesRepository(db).toggle(
+        const SourceTrack(
+          source: 'youtube',
+          id: 'liked-known',
+          title: 'Hit',
+          artist: 'Known Artist',
+          duration: Duration(seconds: 200),
+        ),
+      );
+      final catalog = <SourceTrack>[
+        const SourceTrack(
+          source: 'youtube',
+          id: 'known',
+          title: 'Another Known',
+          artist: 'Known Artist',
+          duration: Duration(seconds: 200),
+          playCount: 5000000,
+          isOfficial: true,
+          genre: 'pop',
+        ),
+        const SourceTrack(
+          source: 'youtube',
+          id: 'fresh',
+          title: 'Fresh Single',
+          artist: 'Fresh Artist',
+          duration: Duration(seconds: 205),
+          playCount: 200000,
+          isOfficial: true,
+          genre: 'pop',
+        ),
+        const SourceTrack(
+          source: 'youtube',
+          id: 'underground',
+          title: 'Underground Demo',
+          artist: 'Nobody',
+          duration: Duration(seconds: 200),
+          playCount: 200000,
+          genre: 'pop',
+        ),
+        const SourceTrack(
+          source: 'youtube',
+          id: 'lowplays',
+          title: 'Low Plays Official',
+          artist: 'Small Artist',
+          duration: Duration(seconds: 200),
+          playCount: 5000,
+          isOfficial: true,
+          genre: 'pop',
+        ),
+        const SourceTrack(
+          source: 'youtube',
+          id: 'spam',
+          title: 'Type Beat 2026',
+          artist: 'Beat Maker',
+          duration: Duration(seconds: 200),
+          playCount: 500000,
+          genre: 'rap',
+        ),
+      ];
+      final local = await containerFor(
+        _CatalogSource(catalog),
+        prefs: {'settings.language': 'en'},
+      );
+      final controller = local.read(mySpaceProvider.notifier);
+
+      await controller.setFilters(familiarity: Familiarity.discover);
+
+      final state = local.read(mySpaceProvider);
+      expect(state.familiarity, Familiarity.discover);
+      final ids = state.tracks.map((track) => track.id).toList();
+      expect(ids, contains('fresh'));
+      expect(ids, isNot(contains('known')));
+      expect(ids, isNot(contains('underground')));
+      expect(ids, isNot(contains('lowplays')));
+      expect(ids, isNot(contains('spam')));
+      final queries = controller.currentQueries;
+      expect(
+        queries.any(
+          (query) =>
+              query.toLowerCase().contains('new 2026') ||
+              query.toLowerCase().contains('official audio'),
+        ),
+        isTrue,
+      );
+      // The liked artist is never queried as a plain direct search.
+      expect(
+        queries.any((query) => query.toLowerCase() == 'known artist'),
+        isFalse,
+      );
     });
 
     test('hasActiveFilters tracks rapid filter changes', () async {

@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import 'package:spacesound/features/sources/models/artwork_url.dart';
 import 'package:spacesound/features/sources/models/source_track.dart';
 
 /// A SoundCloud track reference that carries a shared cancel token, so the
@@ -202,6 +203,5 @@ final class SoundCloudTrack {
         .toList(growable: false);
   }
 
-  static String _largeArtwork(String url) =>
-      url.replaceAll(RegExp(r'-large\.jpg$'), '-t500x500.jpg');
+  static String _largeArtwork(String url) => upgradeSoundCloudArtwork(url);
 }

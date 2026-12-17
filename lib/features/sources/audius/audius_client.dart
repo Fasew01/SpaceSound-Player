@@ -8,7 +8,7 @@ import 'package:spacesound/core/audio/audio_engine.dart';
 import 'package:spacesound/features/sources/models/source_track.dart';
 
 /// Audius REST client. Picks a live discovery node, caches the list and
-/// falls over to the next node on an error or a timeout above 3 seconds.
+/// falls over to the next node on an error or a 1.8 second timeout.
 final class AudiusClient {
   /// Creates the client. [prefs] enables on-disk node caching; when it is
   /// missing the list is still cached in memory.
@@ -37,12 +37,13 @@ final class AudiusClient {
   static const String _nodesKey = 'audius.nodes';
   static const String _nodesTimeKey = 'audius.nodes.fetched_at';
   static const Duration _nodeTtl = Duration(hours: 6);
-  static const Duration _timeout = Duration(seconds: 3);
+  static const Duration _timeout = Duration(milliseconds: 1800);
 
   final List<String> _memoryNodes = <String>[];
   DateTime? _memoryFetchedAt;
   String? _currentNode;
   final Set<String> _badNodes = <String>{};
+  Future<List<String>>? _discoveryInFlight;
 
   /// Cached nodes, or `null` when nothing is cached yet.
   List<String> get cachedNodes => List<String>.unmodifiable(_memoryNodes);
@@ -51,7 +52,7 @@ final class AudiusClient {
   String? get currentNode => _currentNode;
 
   /// Fetches the list of live discovery nodes, using the cache when it is
-  /// fresh enough. Tries several known endpoints.
+  /// fresh enough. Tries several known endpoints concurrently.
   Future<List<String>> discoverNodes({bool refresh = false}) async {
     if (!refresh && _memoryNodes.isNotEmpty && _isFresh(_memoryFetchedAt)) {
       return List<String>.from(_memoryNodes);
@@ -69,7 +70,18 @@ final class AudiusClient {
         return List<String>.from(_memoryNodes);
       }
     }
+    final running = _discoveryInFlight;
+    if (running != null) return running;
+    final future = _discoverAndStore();
+    _discoveryInFlight = future;
+    try {
+      return await future;
+    } finally {
+      if (identical(_discoveryInFlight, future)) _discoveryInFlight = null;
+    }
+  }
 
+  Future<List<String>> _discoverAndStore() async {
     final nodes = await _fetchNodesFromNetwork();
     if (nodes.isNotEmpty) {
       _memoryNodes
@@ -106,27 +118,44 @@ final class AudiusClient {
       'https://audius.co/api/v1/discovery-providers',
       'https://api.audius.co',
     ];
+    final completer = Completer<List<String>>();
+    var pending = endpoints.length;
     for (final endpoint in endpoints) {
-      try {
-        final response = await dio
-            .get<dynamic>(
-              endpoint,
-              options: Options(
-                headers: const {'User-Agent': 'SpaceSound'},
-                receiveTimeout: _timeout,
-                sendTimeout: _timeout,
-              ),
-            )
-            .timeout(_timeout);
-        if (!_isJson(response.data)) continue;
-        final nodes = _parseNodes(response.data);
-        if (nodes.isNotEmpty) return nodes;
-      } catch (error) {
-        log?.call('audius: node discovery failed for $endpoint: $error');
-      }
+      unawaited(() async {
+        try {
+          final response = await dio
+              .get<dynamic>(
+                endpoint,
+                options: Options(
+                  headers: const {'User-Agent': 'SpaceSound'},
+                  receiveTimeout: _timeout,
+                  sendTimeout: _timeout,
+                ),
+              )
+              .timeout(_timeout);
+          final nodes = _isJson(response.data)
+              ? _parseNodes(response.data)
+              : const <String>[];
+          if (nodes.isNotEmpty && !completer.isCompleted) {
+            completer.complete(nodes);
+            return;
+          }
+          pending--;
+          if (pending == 0 && !completer.isCompleted) {
+            completer.complete(const <String>[]);
+          }
+        } catch (error) {
+          log?.call('audius: node discovery failed for $endpoint: $error');
+          pending--;
+          if (pending == 0 && !completer.isCompleted) {
+            completer.complete(const <String>[]);
+          }
+        }
+      }());
     }
+    final nodes = await completer.future;
     // Fall back to direct community nodes that return JSON.
-    return List<String>.from(_fallbackNodes);
+    return nodes.isEmpty ? List<String>.from(_fallbackNodes) : nodes;
   }
 
   static List<String> _parseNodes(Object? data) {
@@ -212,7 +241,9 @@ final class AudiusClient {
     throw const FormatException('Audius node returned an unexpected body');
   }
 
-  /// Runs [request] against the nodes until one answers within 3 seconds.
+  /// Runs [request] against every node concurrently and returns the first
+  /// answer within the node timeout. Slow or dead nodes never delay a live
+  /// one.
   Future<T> _withNode<T>(Future<T> Function(String node) request) async {
     var nodes = await discoverNodes();
     if (nodes.isEmpty) {
@@ -222,19 +253,39 @@ final class AudiusClient {
         .where((node) => !_badNodes.contains(node))
         .toList();
     final tryNodes = candidates.isNotEmpty ? candidates : nodes;
-    Object? lastError;
-    for (final node in tryNodes) {
-      try {
-        final result = await request(node).timeout(_timeout);
-        _currentNode = node;
-        return result;
-      } catch (error) {
-        _badNodes.add(node);
-        lastError = error;
-        log?.call('audius: node $node failed: $error');
-      }
+    if (tryNodes.isEmpty) {
+      throw StateError('Audius: no node answered');
     }
-    throw lastError ?? StateError('Audius: no node answered');
+    final completer = Completer<T>();
+    Object? lastError;
+    StackTrace? lastStack;
+    var pending = tryNodes.length;
+    for (final node in tryNodes) {
+      unawaited(() async {
+        try {
+          final result = await request(node).timeout(_timeout);
+          if (!completer.isCompleted) {
+            _currentNode = node;
+            completer.complete(result);
+          }
+        } catch (error, stack) {
+          log?.call('audius: node $node failed: $error');
+          if (!completer.isCompleted) {
+            _badNodes.add(node);
+            lastError ??= error;
+            lastStack ??= stack;
+          }
+          pending--;
+          if (pending == 0 && !completer.isCompleted) {
+            completer.completeError(
+              lastError ?? StateError('Audius: no node answered'),
+              lastStack ?? StackTrace.current,
+            );
+          }
+        }
+      }());
+    }
+    return completer.future;
   }
 
   /// Base URL for [node], including `/v1` when missing.

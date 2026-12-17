@@ -7,6 +7,8 @@ import 'package:spacesound/core/providers/settings_providers.dart';
 import 'package:spacesound/core/router/app_router.dart';
 import 'package:spacesound/core/storage/settings_repository.dart';
 import 'package:spacesound/core/theme/app_theme.dart';
+import 'package:spacesound/features/player/presentation/player_shortcuts.dart';
+import 'package:spacesound/shared/widgets/window_title_bar.dart';
 
 /// Root widget: theme, localization and routing.
 class SpaceSoundApp extends ConsumerWidget {
@@ -47,7 +49,16 @@ class SpaceSoundApp extends ConsumerWidget {
           actions: <Type, Action<Intent>>{_BackIntent: _BackAction()},
         ),
         builder: (context, value, child) {
-          return Opacity(opacity: value, child: child);
+          final content = PlaybackShortcutLayer(
+            child: Opacity(opacity: value, child: child),
+          );
+          if (!AppWindowChrome.enabled) return content;
+          return Column(
+            children: [
+              const WindowTitleBar(),
+              Expanded(child: content),
+            ],
+          );
         },
       ),
     );

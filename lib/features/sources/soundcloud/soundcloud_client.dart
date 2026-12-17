@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:spacesound/core/audio/audio_engine.dart';
 import 'package:spacesound/core/config/network_limits.dart';
+import 'package:spacesound/features/my_space/domain/match_score.dart'
+    show isNonMusicTrack;
 import 'package:spacesound/features/sources/models/source_track.dart';
 import 'package:spacesound/features/sources/soundcloud/client_id_store.dart';
 import 'package:spacesound/features/sources/soundcloud/soundcloud_models.dart';
@@ -30,9 +32,24 @@ final class SoundCloudClient {
   final void Function(String message)? log;
 
   String? _memoryId;
+  Future<String>? _clientIdFuture;
 
   /// Public web `client_id`. Cached in memory and on disk.
-  Future<String> clientId({bool refresh = false}) async {
+  ///
+  /// Concurrent callers share one scrape, so parallel SoundCloud queries do
+  /// not download the web player bundle several times.
+  Future<String> clientId({bool refresh = false}) {
+    if (!refresh && _memoryId != null) return Future<String>.value(_memoryId!);
+    final running = _clientIdFuture;
+    if (running != null) return running;
+    final future = _loadClientId(refresh: refresh);
+    _clientIdFuture = future;
+    return future.whenComplete(() {
+      if (identical(_clientIdFuture, future)) _clientIdFuture = null;
+    });
+  }
+
+  Future<String> _loadClientId({required bool refresh}) async {
     if (!refresh && _memoryId != null) return _memoryId!;
     if (!refresh && store != null) {
       final cached = await store!.read();
@@ -63,12 +80,24 @@ final class SoundCloudClient {
     );
     final collection = json['collection'];
     if (collection is! List) return const <SourceTrack>[];
-    final tracks = [
-      for (final raw in collection)
-        if (raw is Map<String, dynamic>)
-          if (SoundCloudTrack.tryParse(raw) case final track?)
-            track.toSourceTrack(),
-    ];
+    // Deduplicate ids and cap one uploader profile to three hits per page,
+    // so a spam profile cannot flood the candidates with its uploads.
+    final seenIds = <String>{};
+    final profileCounts = <String, int>{};
+    final tracks = <SourceTrack>[];
+    for (final raw in collection) {
+      if (raw is! Map<String, dynamic>) continue;
+      final track = SoundCloudTrack.tryParse(raw);
+      if (track == null) continue;
+      final parsed = track.toSourceTrack();
+      if (isNonMusicTrack(parsed)) continue;
+      if (!seenIds.add(parsed.id)) continue;
+      final profile = parsed.artist.trim().toLowerCase();
+      final count = profileCounts[profile] ?? 0;
+      if (profile.isNotEmpty && count >= 3) continue;
+      profileCounts[profile] = count + 1;
+      tracks.add(parsed);
+    }
     log?.call(
       'soundcloud: search "$query" ${tracks.length} hits in '
       '${stopwatch.elapsedMilliseconds} ms',

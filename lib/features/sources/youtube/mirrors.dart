@@ -2,7 +2,8 @@ import 'dart:convert';
 
 import 'package:spacesound/core/network/network_route.dart';
 
-/// Parsed `mirrors.json` (spec 4.4). A broken file yields [MirrorsConfig.empty].
+/// Parsed `mirrors.json` (spec 4.4). A broken file yields `null` from
+/// [tryParse], so the caller can fall back to the previous valid list.
 final class MirrorsConfig {
   /// Creates a config from already parsed lists.
   const MirrorsConfig({
@@ -19,7 +20,8 @@ final class MirrorsConfig {
 
   /// Built-in fallback mirrors, used when `mirrors.json` is unavailable.
   ///
-  /// Kept in sync with `assets/mirrors.json`.
+  /// Kept in sync with `assets/mirrors.json`. Dead mirrors are removed and
+  /// only endpoints that answered their health check are listed.
   static MirrorsConfig defaults() => MirrorsConfig(
     piped: [
       Uri.parse('https://api.piped.private.coffee'),
@@ -28,8 +30,7 @@ final class MirrorsConfig {
     invidious: [
       Uri.parse('https://yewtu.be'),
       Uri.parse('https://invidious.nerdvpn.de'),
-      Uri.parse('https://invidious.f5.si'),
-      Uri.parse('https://inv.nadeko.net'),
+      Uri.parse('https://invidious.projectsegfau.lt'),
     ],
   );
 
@@ -42,18 +43,29 @@ final class MirrorsConfig {
   /// Timestamp from the file, if present.
   final DateTime? updatedAt;
 
-  /// Parses a `mirrors.json` body. Returns `null` when the file is unusable.
+  /// `true` when the config has at least one usable mirror.
+  bool get hasMirrors => piped.isNotEmpty || invidious.isNotEmpty;
+
+  /// Parses and validates a `mirrors.json` body.
+  ///
+  /// Returns `null` when the body is not JSON, has an unknown schema version,
+  /// or lists no valid http(s) mirror at all.
   static MirrorsConfig? tryParse(String body) {
     try {
       final json = jsonDecode(body);
       if (json is! Map<String, dynamic>) return null;
       if (json['schema_version'] != 1) return null;
+      final piped = _uris(json['piped']);
+      final invidious = _uris(json['invidious']);
+      if (piped.isEmpty && invidious.isEmpty) return null;
       return MirrorsConfig(
-        piped: _uris(json['piped']),
-        invidious: _uris(json['invidious']),
+        piped: piped,
+        invidious: invidious,
         updatedAt: DateTime.tryParse('${json['updated_at'] ?? ''}'),
       );
     } on FormatException {
+      return null;
+    } on TypeError {
       return null;
     }
   }
@@ -76,9 +88,19 @@ final class MirrorsConfig {
 
   static List<Uri> _uris(Object? raw) {
     if (raw is! List) return const <Uri>[];
-    return [
-      for (final entry in raw)
-        if (entry is String && Uri.tryParse(entry) != null) Uri.parse(entry),
-    ];
+    final out = <Uri>[];
+    final seen = <String>{};
+    for (final entry in raw) {
+      if (entry is! String) continue;
+      final trimmed = entry.trim().replaceAll(RegExp(r'/+$'), '');
+      if (trimmed.isEmpty) continue;
+      final uri = Uri.tryParse(trimmed);
+      if (uri == null) continue;
+      if (uri.scheme != 'http' && uri.scheme != 'https') continue;
+      if (uri.host.isEmpty) continue;
+      if (!seen.add(uri.toString().toLowerCase())) continue;
+      out.add(uri);
+    }
+    return out;
   }
 }

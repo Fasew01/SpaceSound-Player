@@ -10,6 +10,10 @@ SourceTrack _track({
   bool preview = false,
   String? genre,
   List<String> tags = const <String>[],
+  bool isOfficial = false,
+  bool isVerified = false,
+  bool isTopic = false,
+  int? playCount,
 }) => SourceTrack(
   source: 'soundcloud',
   id: id,
@@ -19,6 +23,10 @@ SourceTrack _track({
   isPreview: preview,
   genre: genre,
   tags: tags,
+  isOfficial: isOfficial,
+  isVerified: isVerified,
+  isTopic: isTopic,
+  playCount: playCount,
 );
 
 void main() {
@@ -421,6 +429,111 @@ void main() {
         mood: Mood.focus,
       );
       expect(shared, greaterThan(other));
+    });
+  });
+
+  group('Discover (Новое)', () {
+    test(
+      'gate rejects reuploads, third-party uploads, low plays and noise',
+      () {
+        expect(
+          passesDiscoverGate(
+            _track(
+              title: 'Song (Slowed + Reverb)',
+              isOfficial: true,
+              genre: 'pop',
+            ),
+            verifiedRelease: true,
+            tasteLinked: true,
+            hasTasteSeed: true,
+          ),
+          isFalse,
+        );
+        expect(
+          passesDiscoverGate(
+            _track(
+              title: 'Real Artist - Song',
+              artist: 'Random Uploader',
+              genre: 'pop',
+            ),
+            tasteLinked: true,
+            hasTasteSeed: true,
+          ),
+          isFalse,
+        );
+        expect(
+          passesDiscoverGate(
+            _track(isOfficial: true, genre: 'pop', playCount: 5000),
+            tasteLinked: true,
+            hasTasteSeed: true,
+          ),
+          isFalse,
+        );
+        // Non-official underground with only a style tag is not tied to taste.
+        expect(
+          passesDiscoverGate(
+            _track(genre: 'pop', playCount: 200000),
+            hasTasteSeed: true,
+          ),
+          isFalse,
+        );
+        // Official releases with style metadata pass the taste link.
+        expect(
+          passesDiscoverGate(
+            _track(isOfficial: true, genre: 'pop', playCount: 200000),
+            hasTasteSeed: true,
+          ),
+          isTrue,
+        );
+        // A catalogue match is enough even without an official flag.
+        expect(
+          passesDiscoverGate(
+            _track(playCount: 200000),
+            verifiedRelease: true,
+            hasTasteSeed: true,
+          ),
+          isTrue,
+        );
+        // Explicit taste linking allows a non-official styled track.
+        expect(
+          passesDiscoverGate(
+            _track(genre: 'pop', playCount: 200000),
+            tasteLinked: true,
+            hasTasteSeed: true,
+          ),
+          isTrue,
+        );
+      },
+    );
+
+    test('score rewards fresh official taste-linked releases', () {
+      int score({
+        bool fresh = false,
+        bool linked = false,
+        bool verified = false,
+        bool official = false,
+      }) => matchScore(
+        track: _track(genre: 'pop', playCount: 200000, isOfficial: official),
+        likedArtists: const {},
+        historyArtists: const {},
+        likedTitles: const {},
+        mood: Mood.any,
+        familiarity: Familiarity.discover,
+        freshRelease: fresh,
+        discoverTasteLinked: linked,
+        verifiedRelease: verified,
+      );
+      final base = score();
+      expect(score(fresh: true), base + 4);
+      expect(score(linked: true), base + 3);
+      expect(
+        score(verified: true, official: true),
+        greaterThan(score(official: true)),
+      );
+      expect(
+        score(fresh: true, linked: true, official: true),
+        greaterThan(score(official: true)),
+      );
     });
   });
 }

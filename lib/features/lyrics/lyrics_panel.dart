@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -49,6 +50,9 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
   Timer? _scrollIdleTimer;
   bool _karaokeMode = false;
   String? _lastTrackId;
+  final Map<int, _WrappedLyricsLine> _wrapCache = {};
+  double? _wrapWidth;
+  double? _wrapFontSize;
 
   @override
   void dispose() {
@@ -71,6 +75,7 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
       _highlighted = -1;
       _forceScroll = false;
       _isUserScrolling = false;
+      _wrapCache.clear();
       _scrollIdleTimer?.cancel();
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && _controller.hasClients) {
@@ -445,11 +450,48 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
         },
         child: LayoutBuilder(
           builder: (context, constraints) {
-            final double baseFontSize = constraints.maxWidth >= 600
-                ? 27.0
-                : 23.0;
+            final bool wideColumn = constraints.maxWidth >= 520;
+            final double baseFontSize = wideColumn
+                ? 31.0
+                : (constraints.maxWidth >= 600 ? 27.0 : 23.0);
             _lastViewportHeight = constraints.maxHeight;
             _avgLineHeight = 1.35 * baseFontSize + 44;
+
+            // The active line is scaled around its left edge. Reserve room for
+            // the full scale so wrapped text never crosses the panel bounds or
+            // the cover column on the left.
+            const double activeScale = 1.10;
+            final double listHorizontal = constraints.maxWidth < 600
+                ? 12.0
+                : 0.0;
+            final double itemHorizontal = constraints.maxWidth < 600
+                ? 12.0
+                : 8.0;
+            final double usableWidth = math.max(
+              0.0,
+              constraints.maxWidth - listHorizontal * 2 - itemHorizontal * 2,
+            );
+            final double maxTextWidth = usableWidth / activeScale;
+            if (_wrapWidth != maxTextWidth || _wrapFontSize != baseFontSize) {
+              _wrapCache.clear();
+              _wrapWidth = maxTextWidth;
+              _wrapFontSize = baseFontSize;
+            }
+            final textScaler =
+                MediaQuery.maybeTextScalerOf(context) ?? TextScaler.noScaling;
+            final textDirection = Directionality.of(context);
+            // Every line is wrapped with the maximum active style and width,
+            // so weight/scale/colour animations never change line breaks or
+            // the item height.
+            final layoutStyle = base.copyWith(
+              fontFamily: 'Manrope',
+              fontSize: baseFontSize,
+              height: 1.35,
+              fontWeight: FontWeight.w800,
+              fontVariations: const [FontVariation('wght', 800)],
+              letterSpacing: 0,
+            );
+
             return ListView.builder(
               controller: _controller,
               physics: const BouncingScrollPhysics(
@@ -457,11 +499,12 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
               ),
               padding: EdgeInsets.symmetric(
                 vertical: constraints.maxHeight * 0.42,
-                horizontal: constraints.maxWidth < 600 ? 16 : 0,
+                horizontal: listHorizontal,
               ),
               itemCount: lines.length,
               itemBuilder: (context, i) {
                 final baseStyle = base.copyWith(
+                  fontFamily: 'Manrope',
                   fontSize: baseFontSize,
                   height: 1.35,
                 );
@@ -496,8 +539,28 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
                   }
                 }
                 final double targetScale = dist == 0
-                    ? 1.10
+                    ? activeScale
                     : (dist == 1 ? 0.94 : 0.88);
+                final double weightValue = karaoke
+                    ? (dist == 0 ? 800 : (dist == 1 ? 600 : 500))
+                    : 600;
+                final fontWeight = switch (weightValue.round()) {
+                  >= 800 => FontWeight.w800,
+                  >= 600 => FontWeight.w600,
+                  _ => FontWeight.w500,
+                };
+
+                final rawText = lines[i].text.isEmpty ? '♪' : lines[i].text;
+                final wrapped = _wrapCache.putIfAbsent(
+                  i,
+                  () => _wrapLyricsLine(
+                    rawText,
+                    layoutStyle,
+                    maxTextWidth,
+                    textScaler,
+                    textDirection,
+                  ),
+                );
 
                 return GestureDetector(
                   key: _keyFor(i),
@@ -506,12 +569,10 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
                   child: Padding(
                     padding: EdgeInsets.symmetric(
                       vertical: 22,
-                      horizontal: constraints.maxWidth < 600 ? 16 : 0,
+                      horizontal: itemHorizontal,
                     ),
                     child: Align(
-                      alignment: karaoke
-                          ? Alignment.center
-                          : Alignment.centerLeft,
+                      alignment: Alignment.centerLeft,
                       child: TweenAnimationBuilder<double>(
                         tween: Tween<double>(end: 1.0),
                         duration: const Duration(milliseconds: 750),
@@ -526,7 +587,11 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
                                       : theme.colorScheme.onSurface)
                                   .withValues(alpha: opacity);
                           final style = baseStyle.copyWith(
-                            fontWeight: FontWeight.w600,
+                            fontWeight: fontWeight,
+                            fontVariations: [
+                              FontVariation('wght', weightValue),
+                            ],
+                            letterSpacing: dist == 0 ? -0.2 : 0,
                             color: color,
                           );
                           return ImageFiltered(
@@ -534,20 +599,35 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
                               sigmaX: blurSigma,
                               sigmaY: blurSigma,
                             ),
-                            child: AnimatedScale(
-                              scale: targetScale,
-                              duration: const Duration(milliseconds: 750),
-                              curve: Curves.easeInOutCubic,
-                              child: AnimatedDefaultTextStyle(
+                            child: SizedBox(
+                              width: maxTextWidth,
+                              height: wrapped.height,
+                              child: AnimatedScale(
+                                scale: targetScale,
+                                alignment: Alignment.centerLeft,
                                 duration: const Duration(milliseconds: 750),
                                 curve: Curves.easeInOutCubic,
-                                style: style,
-                                child: Text(
-                                  lines[i].text.isEmpty ? '♪' : lines[i].text,
-                                  softWrap: true,
-                                  textAlign: karaoke
-                                      ? TextAlign.center
-                                      : TextAlign.start,
+                                child: AnimatedDefaultTextStyle(
+                                  duration: const Duration(milliseconds: 750),
+                                  curve: Curves.easeInOutCubic,
+                                  style: style,
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      for (final wrappedLine in wrapped.lines)
+                                        Text(
+                                          wrappedLine,
+                                          maxLines: 1,
+                                          softWrap: false,
+                                          overflow: TextOverflow.visible,
+                                          textAlign: karaoke
+                                              ? TextAlign.left
+                                              : TextAlign.start,
+                                        ),
+                                    ],
+                                  ),
                                 ),
                               ),
                             ),
@@ -562,6 +642,68 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
           },
         ),
       ),
+    );
+  }
+
+  _WrappedLyricsLine _wrapLyricsLine(
+    String text,
+    TextStyle style,
+    double maxWidth,
+    TextScaler textScaler,
+    TextDirection direction,
+  ) {
+    bool fits(String candidate) {
+      final painter = TextPainter(
+        text: TextSpan(text: candidate, style: style),
+        textDirection: direction,
+        textScaler: textScaler,
+        maxLines: 1,
+      )..layout();
+      final width = painter.width;
+      painter.dispose();
+      return width <= maxWidth + 0.5;
+    }
+
+    final words = text
+        .split(RegExp(r'\s+'))
+        .where((word) => word.isNotEmpty)
+        .toList(growable: false);
+    final lines = <String>[];
+    if (words.isEmpty) {
+      lines.add('');
+    } else {
+      var current = words.first;
+      for (var i = 1; i < words.length; i++) {
+        final candidate = '$current ${words[i]}';
+        if (fits(candidate)) {
+          current = candidate;
+        } else {
+          lines.add(current);
+          current = words[i];
+        }
+      }
+      lines.add(current);
+    }
+    // Measure each wrapped line with the maximum active style, so the
+    // reserved height matches the rendered paragraphs and never jumps when
+    // the weight or scale animates.
+    var height = 0.0;
+    for (final line in lines) {
+      final painter = TextPainter(
+        text: TextSpan(text: line, style: style),
+        textDirection: direction,
+        textScaler: textScaler,
+        maxLines: 1,
+      )..layout();
+      height += painter.height;
+      painter.dispose();
+    }
+    if (lines.isEmpty) {
+      height = (style.fontSize ?? 23) * (style.height ?? 1.35);
+    }
+    return _WrappedLyricsLine(
+      lines: List<String>.unmodifiable(lines),
+      height: height + 0.5,
     );
   }
 
@@ -621,6 +763,13 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
         ? '${value.inHours}:$minutes:$seconds'
         : '$minutes:$seconds';
   }
+}
+
+final class _WrappedLyricsLine {
+  const _WrappedLyricsLine({required this.lines, required this.height});
+
+  final List<String> lines;
+  final double height;
 }
 
 class _Message extends StatelessWidget {

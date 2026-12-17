@@ -3,6 +3,7 @@ import 'package:spacesound/core/audio/audio_engine.dart';
 import 'package:spacesound/core/config/network_limits.dart';
 import 'package:spacesound/features/my_space/domain/match_score.dart'
     show isNonMusicTrack;
+import 'package:spacesound/features/sources/models/artwork_url.dart';
 import 'package:spacesound/features/sources/models/play_count.dart';
 import 'package:spacesound/features/sources/models/source_track.dart';
 import 'package:spacesound/features/sources/music_source.dart';
@@ -20,6 +21,7 @@ final class YouTubeMusicSource implements MusicSource {
     required this.dio,
     this.language = 'en',
     this.region = 'RU',
+    this.log,
   });
 
   static const String _apiKey = 'AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8';
@@ -78,6 +80,9 @@ final class YouTubeMusicSource implements MusicSource {
   /// Region code for charts (fallback is `ZZ`).
   final String region;
 
+  /// Optional log sink for network failures.
+  final void Function(String message)? log;
+
   /// Searches songs through YouTube Music.
   @override
   Future<List<SourceTrack>> searchTracks(
@@ -123,14 +128,14 @@ final class YouTubeMusicSource implements MusicSource {
       try {
         final charts = await fetchCharts(region: gl);
         if (charts.isNotEmpty) return charts;
-      } catch (_) {
-        // Try the next region.
+      } catch (error) {
+        log?.call('youtube music charts $gl failed: $error');
       }
       try {
         final home = await fetchHome(region: gl);
         if (home.isNotEmpty) return home;
-      } catch (_) {
-        // Try the next region.
+      } catch (error) {
+        log?.call('youtube music home $gl failed: $error');
       }
     }
     return const <SourceTrack>[];
@@ -277,7 +282,8 @@ final class YouTubeMusicSource implements MusicSource {
       if (data is Map<String, dynamic>) return data;
       if (data is Map) return data.cast<String, dynamic>();
       return null;
-    } on DioException {
+    } on DioException catch (error) {
+      log?.call('youtube music player failed: ${error.type.name}');
       return null;
     }
   }
@@ -317,7 +323,8 @@ final class YouTubeMusicSource implements MusicSource {
       if (data is Map<String, dynamic>) return data;
       if (data is Map) return data.cast<String, dynamic>();
       return null;
-    } on DioException {
+    } on DioException catch (error) {
+      log?.call('youtube music $endpoint failed: ${error.type.name}');
       return null;
     }
   }
@@ -412,7 +419,7 @@ abstract final class YtMusicParser {
       title: title,
       artist: artist,
       duration: duration,
-      artworkUrl: _thumbnail(renderer),
+      artworkUrl: _thumbnail(renderer, videoId: videoId),
       playCount: plays,
       isOfficial: official,
     );
@@ -432,7 +439,7 @@ abstract final class YtMusicParser {
       title: title,
       artist: _artistFromParts([subtitle]),
       duration: _durationFrom(renderer, subtitle),
-      artworkUrl: _thumbnail(renderer),
+      artworkUrl: _thumbnail(renderer, videoId: videoId),
       playCount: parsePlayCount(subtitle),
       isOfficial: _isAtv(renderer),
     );
@@ -460,7 +467,7 @@ abstract final class YtMusicParser {
       title: title,
       artist: _artistFromParts([byline]),
       duration: duration == null ? null : _parseDuration(duration.group(0)!),
-      artworkUrl: _thumbnail(renderer),
+      artworkUrl: _thumbnail(renderer, videoId: videoId),
       playCount: parsePlayCount(_runsText(renderer['shortViewCountText'])),
       isOfficial: _isAtv(renderer),
     );
@@ -638,34 +645,38 @@ abstract final class YtMusicParser {
     return null;
   }
 
-  static String? _thumbnail(Map<String, dynamic> renderer) {
+  static String? _thumbnail(Map<String, dynamic> renderer, {String? videoId}) {
+    String? raw;
     final thumb = renderer['thumbnail'];
     if (thumb is Map && thumb['thumbnails'] is List) {
       final list = thumb['thumbnails'] as List;
       if (list.isNotEmpty) {
         final last = list.last;
         if (last is Map && last['url'] is String) {
-          return (last['url'] as String).replaceFirst(r'w60', r'w544');
+          raw = last['url'] as String;
         }
       }
     }
-    final stack = <dynamic>[renderer];
-    while (stack.isNotEmpty) {
-      final node = stack.removeLast();
-      if (node is Map) {
-        final thumbs = node['thumbnails'];
-        if (thumbs is List && thumbs.isNotEmpty) {
-          final last = thumbs.last;
-          if (last is Map && last['url'] is String) {
-            return (last['url'] as String).replaceFirst(r'w60', r'w544');
+    if (raw == null) {
+      final stack = <dynamic>[renderer];
+      while (stack.isNotEmpty) {
+        final node = stack.removeLast();
+        if (node is Map) {
+          final thumbs = node['thumbnails'];
+          if (thumbs is List && thumbs.isNotEmpty) {
+            final last = thumbs.last;
+            if (last is Map && last['url'] is String) {
+              raw = last['url'] as String;
+              break;
+            }
           }
+          stack.addAll(node.values);
+        } else if (node is List) {
+          stack.addAll(node);
         }
-        stack.addAll(node.values);
-      } else if (node is List) {
-        stack.addAll(node);
       }
     }
-    return null;
+    return upgradeYouTubeThumbnail(raw, videoId: videoId);
   }
 }
 

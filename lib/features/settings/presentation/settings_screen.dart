@@ -3,8 +3,12 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:spacesound/core/i18n/generated/app_localizations.dart';
 import 'package:spacesound/core/cache/cover_cache.dart';
+import 'package:spacesound/core/db/app_database.dart';
+import 'package:spacesound/core/providers/db_providers.dart';
 import 'package:spacesound/core/providers/settings_providers.dart';
 import 'package:spacesound/core/storage/settings_repository.dart';
+import 'package:spacesound/features/my_space/presentation/my_space_controller.dart';
+import 'package:spacesound/features/sources/models/source_track.dart';
 import 'package:spacesound/shared/widgets/screen_body.dart';
 
 /// Settings tab. Only the real controls are shown; the rest arrives later.
@@ -60,6 +64,13 @@ class SettingsScreen extends ConsumerWidget {
               ),
             ),
           ),
+          const Divider(),
+          Text(
+            l10n.settingsPreferences,
+            style: Theme.of(context).textTheme.titleSmall,
+          ),
+          const SizedBox(height: 8),
+          const _PreferencesSection(),
           const Divider(),
           ListTile(
             contentPadding: EdgeInsets.zero,
@@ -159,6 +170,236 @@ class SettingsScreen extends ConsumerWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Compact preferences block: liked artists and disliked tracks / artists.
+class _PreferencesSection extends ConsumerStatefulWidget {
+  const _PreferencesSection();
+
+  @override
+  ConsumerState<_PreferencesSection> createState() =>
+      _PreferencesSectionState();
+}
+
+class _PreferencesSectionState extends ConsumerState<_PreferencesSection> {
+  bool _showLikes = true;
+
+  Future<void> _removeLikedArtist(LikedArtist row) async {
+    await ref.read(likedArtistsRepositoryProvider).remove(row.name);
+    ref.invalidate(likedArtistsProvider);
+    try {
+      await ref
+          .read(mySpaceProvider.notifier)
+          .handleArtistLike(row.name, liked: false);
+    } catch (_) {
+      // Recommendations may be unavailable in isolated tests.
+    }
+  }
+
+  Future<void> _removeDislikedTrack(Dislike row) async {
+    final track = SourceTrack(
+      source: row.source,
+      id: row.sourceId,
+      title: row.title,
+      artist: row.artist,
+      artworkUrl: row.artworkUrl,
+    );
+    await ref.read(dislikesRepositoryProvider).remove(track);
+    ref.invalidate(dislikesProvider);
+    try {
+      await ref.read(mySpaceProvider.notifier).handleDislikeRemoved(track);
+    } catch (_) {
+      // Recommendations may be unavailable in isolated tests.
+    }
+  }
+
+  Future<void> _removeDislikedArtist(DislikedArtist row) async {
+    await ref.read(dislikedArtistsRepositoryProvider).remove(row.name);
+    ref.invalidate(dislikedArtistsProvider);
+    try {
+      await ref
+          .read(mySpaceProvider.notifier)
+          .handleArtistDislike(row.name, disliked: false);
+    } catch (_) {
+      // Recommendations may be unavailable in isolated tests.
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final liked =
+        ref.watch(likedArtistsProvider).value ?? const <LikedArtist>[];
+    final dislikes = ref.watch(dislikesProvider).value ?? const <Dislike>[];
+    final dislikedArtists =
+        ref.watch(dislikedArtistsProvider).value ?? const <DislikedArtist>[];
+    final dislikeCount = dislikes.length + dislikedArtists.length;
+    return Container(
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: colors.outlineVariant.withValues(alpha: 0.4)),
+      ),
+      padding: const EdgeInsets.fromLTRB(10, 10, 10, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SegmentedButton<bool>(
+            showSelectedIcon: false,
+            segments: [
+              ButtonSegment(
+                value: true,
+                label: Text('${l10n.settingsLikedArtists} (${liked.length})'),
+              ),
+              ButtonSegment(
+                value: false,
+                label: Text('${l10n.settingsDislikes} ($dislikeCount)'),
+              ),
+            ],
+            selected: {_showLikes},
+            onSelectionChanged: (value) =>
+                setState(() => _showLikes = value.first),
+          ),
+          const SizedBox(height: 8),
+          SizedBox(
+            height: 230,
+            child: _showLikes
+                ? _buildLiked(liked, l10n, colors)
+                : _buildDisliked(dislikes, dislikedArtists, l10n, colors),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLiked(
+    List<LikedArtist> liked,
+    AppLocalizations l10n,
+    ColorScheme colors,
+  ) {
+    if (liked.isEmpty) {
+      return Center(
+        child: Text(
+          l10n.settingsNoLikedArtists,
+          style: Theme.of(context).textTheme.bodySmall
+              ?.copyWith(color: colors.onSurfaceVariant),
+        ),
+      );
+    }
+    return ListView.builder(
+      padding: EdgeInsets.zero,
+      itemCount: liked.length,
+      itemBuilder: (context, index) {
+        final row = liked[index];
+        return ListTile(
+          key: ValueKey('liked_artist_${row.key}'),
+          dense: true,
+          visualDensity: VisualDensity.compact,
+          contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+          leading: Icon(Icons.favorite_rounded, size: 18, color: colors.error),
+          title: Text(row.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+          trailing: IconButton(
+            tooltip: l10n.settingsRemove,
+            visualDensity: VisualDensity.compact,
+            icon: const Icon(Icons.close_rounded, size: 18),
+            onPressed: () => _removeLikedArtist(row),
+          ),
+          onTap: () => context.push('/artist/${Uri.encodeComponent(row.name)}'),
+        );
+      },
+    );
+  }
+
+  Widget _buildDisliked(
+    List<Dislike> dislikes,
+    List<DislikedArtist> dislikedArtists,
+    AppLocalizations l10n,
+    ColorScheme colors,
+  ) {
+    if (dislikes.isEmpty && dislikedArtists.isEmpty) {
+      return Center(
+        child: Text(
+          l10n.settingsNoDislikes,
+          style: Theme.of(context).textTheme.bodySmall
+              ?.copyWith(color: colors.onSurfaceVariant),
+        ),
+      );
+    }
+    final headerStyle = Theme.of(context).textTheme.labelMedium
+        ?.copyWith(color: colors.onSurfaceVariant, fontWeight: FontWeight.w700);
+    return ListView(
+      padding: EdgeInsets.zero,
+      children: [
+        if (dislikes.isNotEmpty) ...[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 2, 4, 4),
+            child: Text(l10n.settingsDislikedTracks, style: headerStyle),
+          ),
+          for (final row in dislikes)
+            ListTile(
+              key: ValueKey('disliked_track_${row.source}_${row.sourceId}'),
+              dense: true,
+              visualDensity: VisualDensity.compact,
+              contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+              leading: Icon(
+                Icons.thumb_down_rounded,
+                size: 18,
+                color: colors.onSurfaceVariant,
+              ),
+              title: Text(
+                row.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              subtitle: Text(
+                row.artist,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              trailing: IconButton(
+                tooltip: l10n.settingsRemove,
+                visualDensity: VisualDensity.compact,
+                icon: const Icon(Icons.close_rounded, size: 18),
+                onPressed: () => _removeDislikedTrack(row),
+              ),
+            ),
+        ],
+        if (dislikedArtists.isNotEmpty) ...[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 8, 4, 4),
+            child: Text(l10n.settingsDislikedArtists, style: headerStyle),
+          ),
+          for (final row in dislikedArtists)
+            ListTile(
+              key: ValueKey('disliked_artist_${row.key}'),
+              dense: true,
+              visualDensity: VisualDensity.compact,
+              contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+              leading: Icon(
+                Icons.person_off_outlined,
+                size: 18,
+                color: colors.onSurfaceVariant,
+              ),
+              title: Text(
+                row.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              trailing: IconButton(
+                tooltip: l10n.settingsRemove,
+                visualDensity: VisualDensity.compact,
+                icon: const Icon(Icons.close_rounded, size: 18),
+                onPressed: () => _removeDislikedArtist(row),
+              ),
+              onTap: () =>
+                  context.push('/artist/${Uri.encodeComponent(row.name)}'),
+            ),
+        ],
+      ],
     );
   }
 }

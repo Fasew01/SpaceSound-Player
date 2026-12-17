@@ -3,8 +3,8 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:spacesound/core/i18n/generated/app_localizations.dart';
 import 'package:spacesound/core/db/library_repository.dart';
-import 'package:spacesound/features/sources/models/source_track.dart';
 import 'package:spacesound/core/providers/db_providers.dart';
+import 'package:spacesound/features/library/presentation/playlist_cover.dart';
 import 'package:spacesound/features/library/presentation/playlist_dialogs.dart';
 import 'package:spacesound/shared/motion/spring_motion.dart';
 import 'package:spacesound/shared/widgets/cover_art.dart';
@@ -237,55 +237,142 @@ class _SimpleTileCard extends StatelessWidget {
   }
 }
 
-/// Card for a user playlist: cover from the first track, name and count.
-class _PlaylistTileCard extends StatelessWidget {
+/// Card for a user playlist: cover, name and count with pin and cover actions.
+class _PlaylistTileCard extends ConsumerWidget {
   const _PlaylistTileCard({required this.playlist});
 
   final Playlist? playlist;
 
   @override
-  Widget build(BuildContext context) {
-    final tracks = playlist?.tracks ?? const <SourceTrack>[];
+  Widget build(BuildContext context, WidgetRef ref) {
+    final item = playlist;
+    if (item == null) return const SizedBox.shrink();
+    final tracks = item.tracks;
     final coverUrl = tracks.isNotEmpty ? tracks.first.artworkUrl : null;
-    return _TileShell(
-      title: playlist?.name ?? '',
-      subtitle: '${tracks.length}',
-      preview: coverUrl == null || coverUrl.isEmpty
-          ? Container(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [
-                    Theme.of(context).colorScheme.primaryContainer,
-                    Theme.of(context).colorScheme.surfaceContainer,
-                  ],
+    final coverPath = item.coverPath;
+    final hasCustomCover = coverPath != null && coverPath.isNotEmpty;
+    final hasCover =
+        hasCustomCover || (coverUrl != null && coverUrl.isNotEmpty);
+    final l10n = AppLocalizations.of(context);
+    final preview = Stack(
+      fit: StackFit.expand,
+      children: [
+        if (hasCover)
+          CoverArt(url: coverUrl, filePath: coverPath, radius: 0)
+        else
+          Container(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  Theme.of(context).colorScheme.primaryContainer,
+                  Theme.of(context).colorScheme.surfaceContainer,
+                ],
+              ),
+            ),
+            child: Icon(
+              Icons.queue_music_rounded,
+              size: 44,
+              color: Theme.of(context).colorScheme.primary,
+            ),
+          ),
+        if (hasCover)
+          DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  Colors.black.withValues(alpha: 0.18),
+                  Colors.transparent,
+                  Colors.black.withValues(alpha: 0.38),
+                ],
+              ),
+            ),
+          ),
+        Positioned(
+          top: 4,
+          left: 4,
+          child: _CardIconButton(
+            tooltip: l10n.plChangeCover,
+            child: PopupMenuButton<String>(
+              key: ValueKey('playlist_menu_${item.id}'),
+              tooltip: l10n.plChangeCover,
+              padding: EdgeInsets.zero,
+              iconSize: 18,
+              icon: const Icon(Icons.more_horiz_rounded, color: Colors.white),
+              onSelected: (value) {
+                if (value == 'cover') {
+                  changePlaylistCover(context, ref, item);
+                } else if (value == 'reset') {
+                  resetPlaylistCover(context, ref, item);
+                }
+              },
+              itemBuilder: (context) => [
+                PopupMenuItem<String>(
+                  value: 'cover',
+                  child: Text(l10n.plChangeCover),
                 ),
-              ),
-              child: Icon(
-                Icons.queue_music_rounded,
-                size: 44,
-                color: Theme.of(context).colorScheme.primary,
-              ),
-            )
-          : Stack(
-              fit: StackFit.expand,
-              children: [
-                CoverArt(url: coverUrl, radius: 0),
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        Colors.transparent,
-                        Colors.black.withValues(alpha: 0.35),
-                      ],
-                    ),
+                if (hasCustomCover)
+                  PopupMenuItem<String>(
+                    value: 'reset',
+                    child: Text(l10n.plResetCover),
                   ),
-                ),
               ],
             ),
+          ),
+        ),
+        Positioned(
+          top: 4,
+          right: 4,
+          child: _CardIconButton(
+            tooltip: item.isPinned ? l10n.plUnpin : l10n.plPin,
+            child: IconButton(
+              key: ValueKey('playlist_pin_${item.id}'),
+              tooltip: item.isPinned ? l10n.plUnpin : l10n.plPin,
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints.tightFor(width: 30, height: 30),
+              iconSize: 18,
+              icon: Icon(
+                item.isPinned ? Icons.star_rounded : Icons.star_border_rounded,
+                color: item.isPinned ? const Color(0xFFFFC857) : Colors.white,
+              ),
+              onPressed: () async {
+                final ok = await ref
+                    .read(playlistsProvider.notifier)
+                    .togglePinned(item.id);
+                if (!ok && context.mounted) {
+                  ScaffoldMessenger.of(context)
+                      .showSnackBar(SnackBar(content: Text(l10n.plPinLimit)));
+                }
+              },
+            ),
+          ),
+        ),
+      ],
+    );
+    return _TileShell(
+      title: item.name,
+      subtitle: '${tracks.length}',
+      preview: preview,
+    );
+  }
+}
+
+class _CardIconButton extends StatelessWidget {
+  const _CardIconButton({required this.child, required this.tooltip});
+
+  final Widget child;
+  final String tooltip;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.black.withValues(alpha: 0.45),
+      shape: const CircleBorder(),
+      clipBehavior: Clip.antiAlias,
+      child: Tooltip(message: tooltip, child: child),
     );
   }
 }

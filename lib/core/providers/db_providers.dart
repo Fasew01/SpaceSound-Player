@@ -19,6 +19,21 @@ final likesRepositoryProvider = Provider<LikesRepository>(
   (ref) => LikesRepository(ref.watch(databaseProvider)),
 );
 
+/// Dislikes storage.
+final dislikesRepositoryProvider = Provider<DislikesRepository>(
+  (ref) => DislikesRepository(ref.watch(databaseProvider)),
+);
+
+/// Liked artists storage.
+final likedArtistsRepositoryProvider = Provider<LikedArtistsRepository>(
+  (ref) => LikedArtistsRepository(ref.watch(databaseProvider)),
+);
+
+/// Disliked artists storage.
+final dislikedArtistsRepositoryProvider = Provider<DislikedArtistsRepository>(
+  (ref) => DislikedArtistsRepository(ref.watch(databaseProvider)),
+);
+
 /// Saved queue storage.
 final queueRepositoryProvider = Provider<QueueRepository>(
   (ref) => QueueRepository(ref.watch(databaseProvider)),
@@ -39,6 +54,21 @@ final likesProvider = FutureProvider<List<Like>>(
   (ref) => ref.watch(likesRepositoryProvider).all(),
 );
 
+/// Disliked tracks, newest first.
+final dislikesProvider = FutureProvider<List<Dislike>>(
+  (ref) => ref.watch(dislikesRepositoryProvider).all(),
+);
+
+/// Liked artists, newest first.
+final likedArtistsProvider = FutureProvider<List<LikedArtist>>(
+  (ref) => ref.watch(likedArtistsRepositoryProvider).all(),
+);
+
+/// Disliked artists, newest first.
+final dislikedArtistsProvider = FutureProvider<List<DislikedArtist>>(
+  (ref) => ref.watch(dislikedArtistsRepositoryProvider).all(),
+);
+
 /// User playlists, newest first.
 ///
 /// An [AsyncNotifier] keeps the grid in sync: a new playlist enters the state
@@ -54,6 +84,9 @@ final class PlaylistsController extends AsyncNotifier<List<Playlist>> {
   @override
   Future<List<Playlist>> build() => ref.watch(playlistRepositoryProvider).all();
 
+  /// Maximum number of playlists pinned to the home screen.
+  static const int maxPinned = 3;
+
   /// Creates a playlist with [name] and adds its tile to the list at once.
   Future<int> create(String name) async {
     final repository = ref.read(playlistRepositoryProvider);
@@ -67,6 +100,60 @@ final class PlaylistsController extends AsyncNotifier<List<Playlist>> {
     final current = state.value ?? const <Playlist>[];
     state = AsyncData(<Playlist>[created, ...current]);
     return id;
+  }
+
+  /// Pins or unpins the playlist [id].
+  ///
+  /// Returns `false` when the playlist cannot be pinned because three
+  /// playlists are already pinned. Unpinning always succeeds.
+  Future<bool> togglePinned(int id) async {
+    final current = state.value ?? const <Playlist>[];
+    final existing = current.where((p) => p.id == id).firstOrNull;
+    if (existing == null) return false;
+    final repository = ref.read(playlistRepositoryProvider);
+    if (existing.isPinned) {
+      await repository.setPinnedOrder(id, null);
+      state = AsyncData([
+        for (final playlist in current)
+          if (playlist.id == id)
+            playlist.copyWith(clearPinned: true)
+          else
+            playlist,
+      ]);
+      return true;
+    }
+    final used = <int>{
+      for (final playlist in current)
+        if (playlist.pinnedOrder != null) playlist.pinnedOrder!,
+    };
+    if (used.length >= maxPinned) return false;
+    var order = 0;
+    while (used.contains(order)) {
+      order++;
+    }
+    await repository.setPinnedOrder(id, order);
+    state = AsyncData([
+      for (final playlist in current)
+        if (playlist.id == id)
+          playlist.copyWith(pinnedOrder: order)
+        else
+          playlist,
+    ]);
+    return true;
+  }
+
+  /// Stores or clears the custom cover path of the playlist [id].
+  Future<void> setCover(int id, String? path) async {
+    final current = state.value ?? const <Playlist>[];
+    final repository = ref.read(playlistRepositoryProvider);
+    await repository.setCoverPath(id, path);
+    state = AsyncData([
+      for (final playlist in current)
+        if (playlist.id == id)
+          playlist.copyWith(coverPath: path, clearCover: path == null)
+        else
+          playlist,
+    ]);
   }
 }
 

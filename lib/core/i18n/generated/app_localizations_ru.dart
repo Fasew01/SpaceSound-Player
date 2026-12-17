@@ -104,6 +104,12 @@ class AppLocalizationsRu extends AppLocalizations {
   String get playerUnlike => 'Убрать из избранного';
 
   @override
+  String get playerDislike => 'Дизлайк';
+
+  @override
+  String get playerUndislike => 'Убрать дизлайк';
+
+  @override
   String get playerMinimize => 'Свернуть';
 
   @override
@@ -295,6 +301,12 @@ class AppLocalizationsRu extends AppLocalizations {
   String get mySpaceQueue => 'Очередь волны';
 
   @override
+  String get mySpaceQuickRecent => 'Последние треки';
+
+  @override
+  String get mySpaceQuickPlaylists => 'Плейлисты';
+
+  @override
   String get mySpaceSad => 'Грустно';
 
   @override
@@ -427,4 +439,130 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get plCancel => 'Отмена';
+
+  @override
+  String plAddedTo(String name) {
+    return 'Добавлено в плейлист «$name»';
+  }
+
+  @override
+  String plAlreadyIn(String name) {
+    return 'Трек уже есть в плейлисте «$name»';
+  }
+
+  @override
+  String plRemovedFrom(String name) {
+    return 'Удалено из плейлиста «$name»';
+  }
+
+  @override
+  String get plUpdateFailed => 'Не удалось обновить плейлист';
+
+  @override
+  String get plPinHome => 'Закрепить плейлист';
+
+  @override
+  String get plPin => 'Закрепить на главном экране';
+
+  @override
+  String get plUnpin => 'Открепить от главного экрана';
+
+  @override
+  String get plPinLimit => 'Можно закрепить максимум 3 плейлиста';
+
+  @override
+  String get plPinDialogTitle => 'Закрепить плейлист';
+
+  @override
+  String get plNoPlaylistsToPin => 'Пока нет плейлистов для закрепления';
+
+  @override
+  String get plGoLibrary => 'Открыть медиатеку';
+
+  @override
+  String get plChangeCover => 'Изменить обложку';
+
+  @override
+  String get plResetCover => 'Сбросить обложку';
+
+  @override
+  String get plCoverFailed => 'Не удалось изменить обложку';
+
+  @override
+  String get artistWave => 'Запустить волну по артисту';
+
+  @override
+  String get artistPopular => 'Популярные треки';
+
+  @override
+  String get artistReleases => 'Релизы и альбомы';
+
+  @override
+  String get artistEmpty => 'Не удалось загрузить данные артиста';
+
+  @override
+  String get artistTracksEmpty => 'Треки не найдены';
+
+  @override
+  String get artistOpenAlbum => 'Открыть альбом';
+
+  @override
+  String get artistSubtitle => 'Исполнитель';
+
+  @override
+  String get artistShuffle => 'Перемешать';
+
+  @override
+  String get artistLoading => 'Загружаем артиста…';
+
+  @override
+  String get artistNoData => 'У артиста пока нет треков и релизов';
+
+  @override
+  String get artistAlbums => 'Альбомы';
+
+  @override
+  String get artistSingles => 'Синглы и EP';
+
+  @override
+  String get artistShowAll => 'Показать все';
+
+  @override
+  String get artistShowLess => 'Свернуть';
+
+  @override
+  String get artistLike => 'Нравится';
+
+  @override
+  String get artistLiked => 'В лайках';
+
+  @override
+  String get artistDislike => 'Дизлайк артисту';
+
+  @override
+  String get artistUndislike => 'Убрать дизлайк';
+
+  @override
+  String get settingsPreferences => 'Предпочтения';
+
+  @override
+  String get settingsLikedArtists => 'Лайкнутые артисты';
+
+  @override
+  String get settingsDislikes => 'Дизлайки';
+
+  @override
+  String get settingsDislikedTracks => 'Дизлайкнутые треки';
+
+  @override
+  String get settingsDislikedArtists => 'Дизлайкнутые артисты';
+
+  @override
+  String get settingsNoLikedArtists => 'Пока нет лайкнутых артистов';
+
+  @override
+  String get settingsNoDislikes => 'Дизлайков пока нет';
+
+  @override
+  String get settingsRemove => 'Убрать';
 }

@@ -75,12 +75,14 @@ jobs:
             fi
           done
           exit 1
+      - name: Rename Android APK
+        run: cp build/app/outputs/flutter-apk/app-release.apk SpaceSound-Android.apk
       - name: Upload Android artifact
         uses: actions/upload-artifact@v4
         with:
           name: android-artifacts
           if-no-files-found: error
-          path: build/app/outputs/flutter-apk/app-release.apk
+          path: SpaceSound-Android.apk
 
   build-ios:
     # macos-15-intel built v1.6.0 (run 49530398549). Both hosted macOS pools can
@@ -137,8 +139,9 @@ jobs:
         with:
           tag_name: ${{ github.ref_name }}
           fail_on_unmatched_files: false
+          generate_release_notes: true
           files: |
             release-files/SpaceSound-Setup.exe
             release-files/spacesound-windows.zip
-            release-files/app-release.apk
+            release-files/SpaceSound-Android.apk
             release-files/spacesound-ios.ipa

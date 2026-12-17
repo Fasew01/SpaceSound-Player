@@ -16,8 +16,13 @@ final class FakeAudioEngine implements AudioEngine {
   final StreamController<Object> errors = StreamController.broadcast();
   final StreamController<void> completed = StreamController.broadcast();
 
+  final List<TrackRef> loadAttempts = <TrackRef>[];
   final List<TrackRef> loaded = <TrackRef>[];
+  final List<Duration> seeks = <Duration>[];
+  final List<double> volumes = <double>[];
   final Set<String> failLoadIds = <String>{};
+  final Set<String> failOnceLoadIds = <String>{};
+  final Map<String, Completer<void>> loadGates = <String, Completer<void>>{};
   bool disposed = false;
 
   @override
@@ -45,7 +50,11 @@ final class FakeAudioEngine implements AudioEngine {
 
   @override
   Future<void> load(TrackRef ref, {Duration? startAt}) async {
-    if (failLoadIds.contains(ref.sourceId)) {
+    loadAttempts.add(ref);
+    final gate = loadGates[ref.sourceId];
+    if (gate != null) await gate.future;
+    if (failLoadIds.contains(ref.sourceId) ||
+        failOnceLoadIds.remove(ref.sourceId)) {
       throw StateError('dead stream ${ref.sourceId}');
     }
     loaded.add(ref);
@@ -62,10 +71,14 @@ final class FakeAudioEngine implements AudioEngine {
   Future<void> stop() async => playing.add(false);
 
   @override
-  Future<void> seek(Duration position) async {}
+  Future<void> seek(Duration position) async {
+    seeks.add(position);
+  }
 
   @override
-  Future<void> setVolume(double volume) async {}
+  Future<void> setVolume(double volume) async {
+    volumes.add(volume);
+  }
 
   @override
   Future<void> setSpeed(double speed) async {}

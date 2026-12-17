@@ -1,0 +1,185 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:dio/dio.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:spacesound/core/audio/hls_proxy.dart';
+
+const _playlist = '''
+#EXTM3U
+#EXT-X-VERSION:7
+#EXT-X-TARGETDURATION:10
+#EXT-X-MAP:URI="init.mp4"
+#EXTINF:10.0,
+seg1.m4s
+#EXTINF:10.0,
+seg2.m4s
+#EXT-X-ENDLIST
+''';
+
+final class _HlsAdapter implements HttpClientAdapter {
+  _HlsAdapter(
+    this.segments, {
+    this.gates = const {},
+    this.playlist = _playlist,
+  });
+
+  final Map<String, List<int>> segments;
+  final Map<String, Completer<void>> gates;
+  final String playlist;
+  final List<String> requested = <String>[];
+  final List<String> rangeHeaders = <String>[];
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<List<int>>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    requested.add(options.uri.toString());
+    final path = options.uri.path;
+    if (path.endsWith('.m3u8')) {
+      return ResponseBody.fromString(
+        playlist,
+        200,
+        headers: {
+          Headers.contentTypeHeader: ['application/vnd.apple.mpegurl'],
+        },
+      );
+    }
+    final name = options.uri.pathSegments.isEmpty
+        ? ''
+        : options.uri.pathSegments.last;
+    final gate = gates[name];
+    if (gate != null) await gate.future;
+    final bytes = segments[name];
+    if (bytes == null) return ResponseBody.fromString('missing', 404);
+    return ResponseBody.fromBytes(
+      bytes,
+      200,
+      headers: {
+        Headers.contentTypeHeader: ['audio/mp4'],
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
+Future<List<int>> _collect(HttpClientResponse response) async {
+  final out = <int>[];
+  await for (final chunk in response) {
+    out.addAll(chunk);
+  }
+  return out;
+}
+
+void main() {
+  test(
+    'progressive stream starts before the last segment and caches the file',
+    () async {
+      final directory = await Directory.systemTemp.createTemp(
+        'spacesound_hls_proxy_test',
+      );
+      final secondSegment = Completer<void>();
+      final adapter = _HlsAdapter(
+        {
+          'init.mp4': [1, 2],
+          'seg1.m4s': [3, 4],
+          'seg2.m4s': [5, 6],
+        },
+        gates: {'seg2.m4s': secondSegment},
+      );
+      final proxy = await HlsProxy.start(
+        dio: Dio()..httpClientAdapter = adapter,
+        cacheDirectory: directory,
+      );
+      final client = HttpClient();
+      addTearDown(() async {
+        client.close(force: true);
+        await proxy.close();
+        if (await directory.exists()) await directory.delete(recursive: true);
+      });
+
+      final playlist = Uri.parse(
+        'https://cdn.example/tracks/master.m3u8?token=secret',
+      );
+      final prepared = await proxy.prepareProgressive(playlist);
+      expect(prepared.cacheHit, isFalse);
+
+      final request = await client.getUrl(prepared.uri);
+      final response = await request.close().timeout(
+        const Duration(seconds: 3),
+      );
+      expect(response.statusCode, HttpStatus.ok);
+
+      final iterator = StreamIterator<List<int>>(response);
+      final received = <int>[];
+      expect(
+        await iterator.moveNext().timeout(const Duration(seconds: 3)),
+        isTrue,
+      );
+      received.addAll(iterator.current);
+      // The initial bytes are served while the last segment is still blocked.
+      expect(secondSegment.isCompleted, isFalse);
+      expect(received, isNotEmpty);
+      expect(received, isNot(contains(5)));
+
+      secondSegment.complete();
+      while (await iterator.moveNext().timeout(const Duration(seconds: 3))) {
+        received.addAll(iterator.current);
+      }
+      expect(received, [1, 2, 3, 4, 5, 6]);
+      await iterator.cancel();
+
+      final cached = await directory
+          .list()
+          .where((entity) => entity is File && entity.path.endsWith('.mp4'))
+          .toList();
+      expect(cached, hasLength(1));
+      expect(cached.single.path, isNot(contains('secret')));
+
+      final again = await proxy.prepareProgressive(playlist);
+      expect(again.cacheHit, isTrue);
+
+      final rangeRequest = await client.getUrl(again.uri);
+      rangeRequest.headers.set(HttpHeaders.rangeHeader, 'bytes=1-3');
+      final rangeResponse = await rangeRequest.close();
+      expect(rangeResponse.statusCode, HttpStatus.partialContent);
+      expect(
+        rangeResponse.headers.value(HttpHeaders.contentRangeHeader),
+        'bytes 1-3/6',
+      );
+      expect(await _collect(rangeResponse), [2, 3, 4]);
+    },
+  );
+
+  test('playlist failure returns a clean 502 before streaming', () async {
+    final directory = await Directory.systemTemp.createTemp(
+      'spacesound_hls_proxy_fail',
+    );
+    final proxy = await HlsProxy.start(
+      dio: Dio()
+        ..httpClientAdapter = _HlsAdapter(
+          const {},
+          playlist: '#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI="k"\n',
+        ),
+      cacheDirectory: directory,
+    );
+    final client = HttpClient();
+    addTearDown(() async {
+      client.close(force: true);
+      await proxy.close();
+      if (await directory.exists()) await directory.delete(recursive: true);
+    });
+
+    final prepared = await proxy.prepareProgressive(
+      Uri.parse('https://cdn.example/tracks/bad.m3u8'),
+    );
+    final request = await client.getUrl(prepared.uri);
+    final response = await request.close().timeout(const Duration(seconds: 3));
+    expect(response.statusCode, HttpStatus.badGateway);
+    await response.drain<void>();
+  });
+}

@@ -32,6 +32,9 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   }
   window.SetQuitOnClose(true);
   ::ShowWindow(window.GetHandle(), SW_MAXIMIZE);
+  ::SetWindowPos(window.GetHandle(), nullptr, 0, 0, 0, 0,
+                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE |
+                     SWP_FRAMECHANGED);
 
   ::MSG msg;
   while (::GetMessage(&msg, nullptr, 0, 0)) {

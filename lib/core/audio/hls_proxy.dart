@@ -12,10 +12,11 @@ import 'package:spacesound/core/config/network_limits.dart';
 ///
 /// * [bridge] rewrites the playlist, so the player streams segments itself.
 ///   Android and iOS (`just_audio`) use this.
-/// * [prepareProgressive] downloads the init segment and all media segments,
-///   joins them into one fragmented MP4 file and returns a local address.
-///   Windows uses this: libmpv sends every `.m3u8` URL to its plain m3u
-///   parser, so HLS tags are ignored and playback never starts.
+/// * [prepareProgressive] returns a local streaming address at once. The
+///   bridge fetches the playlist and joins the init plus media segments into
+///   one fragmented MP4 on the fly, so libmpv starts as soon as the first
+///   bytes arrive instead of waiting for the whole track. The merged file is
+///   cached for later plays and served with HTTP Range support.
 final class HlsProxy {
   HlsProxy._(this._server, this._dio, this._log, this._cacheDirectory);
 
@@ -24,8 +25,9 @@ final class HlsProxy {
   final void Function(String message)? _log;
   final Directory _cacheDirectory;
 
-  /// Downloads in flight, so one track is fetched once.
-  final Map<String, Future<Uri?>> _downloads = <String, Future<Uri?>>{};
+  /// Progressive downloads in flight, keyed by stream cache key.
+  final Map<String, _ProgressiveStream> _streams =
+      <String, _ProgressiveStream>{};
 
   /// Binds a loopback server on a free port and prepares the stream cache.
   static Future<HlsProxy> start({
@@ -57,28 +59,63 @@ final class HlsProxy {
       .resolve('master.m3u8')
       .replace(queryParameters: {'u': _encode(playlist)});
 
-  /// Local MP4 address for [playlist], downloaded and joined on first use.
+  /// Local progressive MP4 address for [playlist].
   ///
-  /// The result plays in libmpv as a normal file: seeking, duration and pause
-  /// all work. `null` means the track has no usable segments.
-  Future<Uri?> prepareProgressive(Uri playlist) async {
+  /// Returns immediately. A cached merged file is served directly; otherwise
+  /// the download starts in the background and new bytes are streamed to the
+  /// player as they arrive. [cacheHit] tells whether a complete local file
+  /// was already available.
+  Future<({Uri uri, bool cacheHit})> prepareProgressive(Uri playlist) async {
     final key = _cacheKey(playlist);
-    final cached = File('${_cacheDirectory.path}/$key.mp4');
-    if (await _isReady(cached)) return cached.uri;
-    final running = _downloads[key];
-    if (running != null) return running;
-    final task = _download(key, playlist, cached);
-    _downloads[key] = task;
-    try {
-      return await task;
-    } finally {
-      unawaited(_downloads.remove(key));
+    final target = File('${_cacheDirectory.path}/$key.mp4');
+    final uri = progressiveUri(playlist);
+    if (await _isReady(target)) {
+      _log?.call('hls stream: cacheHit=true key=$key');
+      return (uri: uri, cacheHit: true);
     }
+    _ensureStream(key, playlist, target);
+    _log?.call('hls stream: cacheHit=false key=$key');
+    return (uri: uri, cacheHit: false);
   }
 
-  /// Stops serving.
+  /// Loopback streaming address for [playlist].
+  Uri progressiveUri(Uri playlist) => baseUri
+      .resolve('progressive.mp4')
+      .replace(queryParameters: {'u': _encode(playlist)});
+
+  /// Stops serving and cancels all in-flight progressive downloads.
   Future<void> close() async {
+    final streams = _streams.values.toList(growable: false);
+    _streams.clear();
+    for (final stream in streams) {
+      stream.cancel();
+    }
     await _server.close(force: true);
+    // Give cancelled streams a moment to close their file handles and delete
+    // their .part files, then sweep any leftovers.
+    await Future.wait(
+      streams.map(
+        (stream) =>
+            stream.done.timeout(const Duration(seconds: 2), onTimeout: () {}),
+      ),
+    );
+    await _cleanupParts();
+  }
+
+  Future<void> _cleanupParts() async {
+    try {
+      await for (final entity in _cacheDirectory.list()) {
+        if (entity is File && entity.path.endsWith('.part')) {
+          try {
+            await entity.delete();
+          } catch (_) {
+            // A still-open handle is removed by the stream's catch block.
+          }
+        }
+      }
+    } catch (_) {
+      // The cache directory may already be gone.
+    }
   }
 
   static String _encode(Uri uri) => base64Url.encode(utf8.encode('$uri'));
@@ -86,16 +123,47 @@ final class HlsProxy {
   static Uri _decode(String value) =>
       Uri.parse(utf8.decode(base64Url.decode(value)));
 
+  _ProgressiveStream _ensureStream(String key, Uri playlist, File target) {
+    final existing = _streams[key];
+    if (existing != null) return existing;
+    final stream = _ProgressiveStream(
+      key: key,
+      playlist: playlist,
+      target: target,
+      dio: _dio,
+      log: _log,
+      trimCache: _trimCache,
+    );
+    _streams[key] = stream;
+    unawaited(
+      stream.start().whenComplete(() {
+        if (identical(_streams[key], stream)) _streams.remove(key);
+      }),
+    );
+    return stream;
+  }
+
   Future<void> _handle(HttpRequest request) async {
-    final target = request.uri.queryParameters['u'];
-    if (target == null) {
-      request.response.statusCode = HttpStatus.badRequest;
-      await request.response.close();
-      return;
-    }
-    final remote = _decode(target);
     try {
-      if (request.uri.path.endsWith('.m3u8')) {
+      final path = request.uri.path;
+      if (path == '/progressive.mp4') {
+        final target = request.uri.queryParameters['u'];
+        if (target == null) {
+          request.response.statusCode = HttpStatus.badRequest;
+          await request.response.close();
+          return;
+        }
+        await _serveProgressive(request, _decode(target));
+        return;
+      }
+      final target = request.uri.queryParameters['u'];
+      if (target == null) {
+        request.response.statusCode = HttpStatus.badRequest;
+        await request.response.close();
+        return;
+      }
+      final remote = _decode(target);
+      if (path.endsWith('.m3u8')) {
         await _servePlaylist(request, remote);
       } else {
         await _serveSegment(request, remote);
@@ -104,11 +172,140 @@ final class HlsProxy {
       _log?.call('hls bridge: $error');
       try {
         request.response.statusCode = HttpStatus.badGateway;
+      } catch (_) {
+        // Headers were already committed to a streaming response.
+      }
+      try {
         await request.response.close();
       } catch (_) {
-        // The response may already be committed.
+        // The client may have disconnected.
       }
     }
+  }
+
+  /// Serves a merged stream: live while downloading, Range-aware when cached.
+  Future<void> _serveProgressive(HttpRequest request, Uri playlist) async {
+    final key = _cacheKey(playlist);
+    final target = File('${_cacheDirectory.path}/$key.mp4');
+    final range = _parseRange(request.headers.value(HttpHeaders.rangeHeader));
+
+    if (await _isReady(target)) {
+      await _serveFileRange(request, target, range);
+      return;
+    }
+
+    final stream = _ensureStream(key, playlist, target);
+
+    // A non-zero range seek needs the complete file. Waiting here is fine:
+    // the track is already playing from the initial live response.
+    if (range != null && range.start > 0) {
+      await stream.done;
+      if (await _isReady(target)) {
+        await _serveFileRange(request, target, range);
+        return;
+      }
+      throw stream.error ?? StateError('HLS stream is unavailable');
+    }
+
+    // Wait for the first bytes before committing the status code, so an early
+    // playlist failure returns a clean 502 instead of an empty 200.
+    await stream.waitForAvailable(0);
+    if (stream.dataLength == 0) {
+      throw stream.error ?? StateError('HLS stream produced no audio');
+    }
+
+    request.response
+      ..statusCode = HttpStatus.ok
+      ..headers.set(HttpHeaders.contentTypeHeader, 'audio/mp4')
+      ..headers.set(HttpHeaders.acceptRangesHeader, 'none')
+      ..bufferOutput = false;
+
+    var sent = 0;
+    while (true) {
+      final available = stream.dataLength;
+      if (available > sent) {
+        request.response.add(stream.slice(sent, available));
+        await request.response.flush();
+        sent = available;
+      }
+      if (stream.isComplete && sent >= stream.dataLength) break;
+      if (stream.error != null) {
+        if (sent == 0) throw stream.error!;
+        // Headers are already sent: closing ends the truncated read cleanly.
+        break;
+      }
+      await stream.waitForAvailable(sent);
+    }
+    await request.response.close();
+  }
+
+  Future<void> _serveFileRange(
+    HttpRequest request,
+    File file,
+    _ByteRange? range,
+  ) async {
+    final length = await file.length();
+    if (length <= 0) {
+      request.response.statusCode = HttpStatus.badGateway;
+      await request.response.close();
+      return;
+    }
+    var start = 0;
+    var end = length - 1;
+    var partial = false;
+    if (range != null) {
+      if (range.start >= length ||
+          (range.end != null && range.end! < range.start)) {
+        request.response
+          ..statusCode = HttpStatus.requestedRangeNotSatisfiable
+          ..headers.set(HttpHeaders.contentRangeHeader, 'bytes */$length');
+        await request.response.close();
+        return;
+      }
+      start = range.start;
+      end = range.end == null || range.end! >= length ? length - 1 : range.end!;
+      partial = true;
+    }
+    final count = end - start + 1;
+    request.response
+      ..statusCode = partial ? HttpStatus.partialContent : HttpStatus.ok
+      ..headers.set(HttpHeaders.contentTypeHeader, 'audio/mp4')
+      ..headers.set(HttpHeaders.acceptRangesHeader, 'bytes')
+      ..headers.set(HttpHeaders.contentLengthHeader, count);
+    if (partial) {
+      request.response.headers.set(
+        HttpHeaders.contentRangeHeader,
+        'bytes $start-$end/$length',
+      );
+    }
+    final raf = await file.open(mode: FileMode.read);
+    try {
+      await raf.setPosition(start);
+      var remaining = count;
+      const chunkSize = 64 * 1024;
+      while (remaining > 0) {
+        final bytes = await raf.read(
+          remaining < chunkSize ? remaining : chunkSize,
+        );
+        if (bytes.isEmpty) break;
+        request.response.add(bytes);
+        remaining -= bytes.length;
+      }
+      await request.response.close();
+    } finally {
+      await raf.close();
+    }
+  }
+
+  static _ByteRange? _parseRange(String? header) {
+    if (header == null) return null;
+    final match = RegExp(r'bytes=(\d+)-(\d*)').firstMatch(header.trim());
+    if (match == null) return null;
+    final start = int.tryParse(match.group(1)!);
+    if (start == null) return null;
+    final endRaw = match.group(2)!;
+    final end = endRaw.isEmpty ? null : int.tryParse(endRaw);
+    return _ByteRange(start, end);
   }
 
   /// Headers that SoundCloud expects on playlist and segment requests.
@@ -119,7 +316,7 @@ final class HlsProxy {
   };
 
   Future<void> _servePlaylist(HttpRequest request, Uri remote) async {
-    final body = await _fetchPlaylist(remote);
+    final body = await _fetchPlaylist(_dio, remote);
     final rewritten = rewritePlaylist(
       playlist: body.text,
       base: body.base,
@@ -165,94 +362,54 @@ final class HlsProxy {
     await request.response.close();
   }
 
-  Future<({String text, Uri base})> _fetchPlaylist(Uri remote) async {
-    final body = await _dio.get<String>(
-      remote.toString(),
-      options: Options(
-        responseType: ResponseType.plain,
-        headers: {
-          ..._upstreamHeaders,
-          'Accept': 'application/vnd.apple.mpegurl,application/x-mpegURL,*/*',
-        },
-      ),
-    );
+  static Future<({String text, Uri base})> _fetchPlaylist(
+    Dio dio,
+    Uri remote, {
+    CancelToken? cancelToken,
+  }) async {
+    final body = await dio
+        .get<String>(
+          remote.toString(),
+          cancelToken: cancelToken,
+          options: Options(
+            responseType: ResponseType.plain,
+            receiveTimeout: const Duration(seconds: 4),
+            sendTimeout: const Duration(seconds: 4),
+            headers: {
+              ..._upstreamHeaders,
+              'Accept':
+                  'application/vnd.apple.mpegurl,application/x-mpegURL,*/*',
+            },
+          ),
+        )
+        .timeout(const Duration(seconds: 4));
     return (text: body.data ?? '', base: _finalUri(body, remote));
   }
 
-  /// Downloads the whole track and joins it into one MP4 file.
-  Future<Uri?> _download(String key, Uri playlist, File target) async {
-    final stopwatch = Stopwatch()..start();
-    final body = await _fetchPlaylist(playlist);
-    if (body.text.trim().isEmpty) {
-      throw StateError('SoundCloud returned an empty HLS playlist');
-    }
-    if (playlistIsEncrypted(body.text)) {
-      // Encrypted HLS needs AES keys; the queue skips such tracks.
-      throw StateError('Encrypted HLS stream is not supported');
-    }
-    final segments = playlistSegments(body.text, base: body.base);
-    if (segments.isEmpty) return null;
-    final init = playlistInitSegment(body.text, base: body.base);
-    final playlistMs = stopwatch.elapsedMilliseconds;
-    final part = File('${target.path}.part');
-    final sink = part.openWrite();
-    try {
-      if (init != null) {
-        sink.add(await _fetchBytes(init));
-      }
-      var written = 0;
-      var submitted = 0;
-      final pending = <int, Future<List<int>>>{};
-      // A wider window keeps more segment downloads in flight; local 40-150 KB
-      // segments arrive faster and the merge time drops.
-      const window = 12;
-      while (written < segments.length) {
-        while (submitted < segments.length && pending.length < window) {
-          pending[submitted] = _fetchBytes(segments[submitted]);
-          submitted++;
-        }
-        sink.add(await pending.remove(written)!);
-        written++;
-      }
-      await sink.flush();
-      await sink.close();
-      if (await target.exists()) await target.delete();
-      await part.rename(target.path);
-      _log?.call(
-        'hls bridge: playlist ready in $playlistMs ms (${segments.length} '
-        'segments), merged (${await target.length()} bytes) in '
-        '${stopwatch.elapsedMilliseconds} ms total',
-      );
-      await _trimCache(keep: target);
-      return target.uri;
-    } catch (error) {
-      try {
-        await sink.close();
-      } catch (_) {
-        // The sink may already be closed.
-      }
-      try {
-        if (await part.exists()) await part.delete();
-      } catch (_) {
-        // A locked file is removed on the next start.
-      }
-      _log?.call('hls bridge: merge failed for $key: $error');
-      rethrow;
-    }
-  }
-
   /// Fetches one segment, with one retry for a flaky connection.
-  Future<List<int>> _fetchBytes(Uri uri) async {
+  static Future<List<int>> _fetchBytes(
+    Dio dio,
+    Uri uri, {
+    CancelToken? cancelToken,
+  }) async {
     Object? lastError;
     for (var attempt = 0; attempt < 2; attempt++) {
+      if (cancelToken?.isCancelled ?? false) {
+        throw StateError('HLS stream cancelled');
+      }
       try {
-        final response = await _dio.get<List<int>>(
-          uri.toString(),
-          options: Options(
-            responseType: ResponseType.bytes,
-            headers: _upstreamHeaders,
-          ),
-        );
+        final response = await dio
+            .get<List<int>>(
+              uri.toString(),
+              cancelToken: cancelToken,
+              options: Options(
+                responseType: ResponseType.bytes,
+                receiveTimeout: const Duration(seconds: 4),
+                sendTimeout: const Duration(seconds: 4),
+                headers: _upstreamHeaders,
+              ),
+            )
+            .timeout(const Duration(seconds: 5));
         final bytes = response.data;
         if (response.statusCode == 200 && bytes != null && bytes.isNotEmpty) {
           return bytes;
@@ -320,4 +477,184 @@ final class HlsProxy {
     }
     return uri;
   }
+}
+
+/// One fragmented MP4 stream being downloaded and served progressively.
+final class _ProgressiveStream {
+  _ProgressiveStream({
+    required this.key,
+    required this.playlist,
+    required this.target,
+    required this.dio,
+    required this.log,
+    required this.trimCache,
+  }) : part = File('${target.path}.part');
+
+  final String key;
+  final Uri playlist;
+  final File target;
+  final File part;
+  final Dio dio;
+  final void Function(String message)? log;
+  final Future<void> Function({File? keep}) trimCache;
+
+  final List<int> _data = <int>[];
+  final List<Completer<void>> _waiters = <Completer<void>>[];
+  final Completer<void> _done = Completer<void>();
+  final CancelToken _cancelToken = CancelToken();
+  bool _complete = false;
+  bool _cancelled = false;
+  Object? _error;
+
+  bool get isComplete => _complete;
+
+  Object? get error => _error;
+
+  int get dataLength => _data.length;
+
+  /// Completes when the download finishes (successfully or with an error).
+  Future<void> get done => _done.future;
+
+  /// Aborts the download and wakes every waiting HTTP response.
+  void cancel() {
+    if (_cancelled) return;
+    _cancelled = true;
+    _error ??= StateError('HLS stream cancelled');
+    _complete = true;
+    _cancelToken.cancel('HLS proxy closed');
+    _notify();
+    _finish();
+  }
+
+  List<int> slice(int start, int end) =>
+      List<int>.unmodifiable(_data.sublist(start, end));
+
+  /// Waits until more than [offset] bytes are available, the stream ends or
+  /// fails. Returns when there is progress.
+  Future<void> waitForAvailable(int offset) async {
+    while (true) {
+      if (offset < _data.length) return;
+      if (_error != null) {
+        Error.throwWithStackTrace(_error!, StackTrace.current);
+      }
+      if (_complete) return;
+      final waiter = Completer<void>();
+      _waiters.add(waiter);
+      await waiter.future;
+    }
+  }
+
+  void _notify() {
+    if (_waiters.isEmpty) return;
+    final waiters = List<Completer<void>>.of(_waiters);
+    _waiters.clear();
+    for (final waiter in waiters) {
+      if (!waiter.isCompleted) waiter.complete();
+    }
+  }
+
+  void _finish() {
+    if (!_done.isCompleted) _done.complete();
+  }
+
+  Future<void> start() async {
+    final stopwatch = Stopwatch()..start();
+    RandomAccessFile? raf;
+    try {
+      final body = await HlsProxy._fetchPlaylist(
+        dio,
+        playlist,
+        cancelToken: _cancelToken,
+      );
+      if (_cancelled) throw StateError('HLS stream cancelled');
+      if (body.text.trim().isEmpty) {
+        throw StateError('SoundCloud returned an empty HLS playlist');
+      }
+      if (playlistIsEncrypted(body.text)) {
+        throw StateError('Encrypted HLS stream is not supported');
+      }
+      final segments = playlistSegments(body.text, base: body.base);
+      if (segments.isEmpty) {
+        throw StateError('SoundCloud HLS playlist has no segments');
+      }
+      final init = playlistInitSegment(body.text, base: body.base);
+      final playlistMs = stopwatch.elapsedMilliseconds;
+      raf = await part.open(mode: FileMode.write);
+
+      Future<void> append(List<int> bytes) async {
+        if (_cancelled) throw StateError('HLS stream cancelled');
+        if (bytes.isEmpty) return;
+        _data.addAll(bytes);
+        _notify();
+        await raf!.writeFrom(bytes);
+      }
+
+      if (init != null) {
+        await append(
+          await HlsProxy._fetchBytes(dio, init, cancelToken: _cancelToken),
+        );
+      }
+      final pending = <int, Future<List<int>>>{};
+      var submitted = 0;
+      var written = 0;
+      const window = 12;
+      while (written < segments.length) {
+        if (_cancelled) throw StateError('HLS stream cancelled');
+        while (submitted < segments.length && pending.length < window) {
+          final future = HlsProxy._fetchBytes(
+            dio,
+            segments[submitted],
+            cancelToken: _cancelToken,
+          );
+          pending[submitted] = future;
+          // Observe errors immediately so a later failed segment is never an
+          // unhandled async error while earlier segments are awaited.
+          unawaited(future.then<void>((_) {}, onError: (Object _) {}));
+          submitted++;
+        }
+        final bytes = await pending.remove(written)!;
+        await append(bytes);
+        written++;
+      }
+      if (_cancelled) throw StateError('HLS stream cancelled');
+      await raf.flush();
+      await raf.close();
+      raf = null;
+      if (await target.exists()) await target.delete();
+      await part.rename(target.path);
+      _complete = true;
+      _notify();
+      _finish();
+      log?.call(
+        'hls stream: playlist ready in $playlistMs ms '
+        '(${segments.length} segments), merged (${_data.length} bytes) in '
+        '${stopwatch.elapsedMilliseconds} ms total',
+      );
+      await trimCache(keep: target);
+    } catch (error) {
+      _error ??= error;
+      _complete = true;
+      _notify();
+      _finish();
+      try {
+        await raf?.close();
+      } catch (_) {
+        // The file may already be closed.
+      }
+      try {
+        if (await part.exists()) await part.delete();
+      } catch (_) {
+        // A locked file is removed on the next start.
+      }
+      if (_cancelled) _data.clear();
+      log?.call('hls stream: failed for $key: $error');
+    }
+  }
+}
+
+final class _ByteRange {
+  const _ByteRange(this.start, this.end);
+
+  final int start;
+  final int? end;
 }

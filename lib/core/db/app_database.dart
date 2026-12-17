@@ -52,6 +52,70 @@ class Likes extends Table {
   Set<Column<Object>> get primaryKey => {source, sourceId};
 }
 
+/// Liked artists, kept separately from liked tracks for recommendations.
+class LikedArtists extends Table {
+  /// Normalised artist key.
+  TextColumn get key => text()();
+
+  /// Artist name as shown on the page.
+  TextColumn get name => text()();
+
+  /// When the artist was liked.
+  DateTimeColumn get likedAt => dateTime()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {key};
+}
+
+/// Disliked artists: every track of these artists is excluded from waves.
+class DislikedArtists extends Table {
+  /// Normalised artist key.
+  TextColumn get key => text()();
+
+  /// Artist name as shown on the page.
+  TextColumn get name => text()();
+
+  /// When the artist was disliked.
+  DateTimeColumn get dislikedAt => dateTime()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {key};
+}
+
+/// Disliked tracks. A dislike blocks the track and all its reuploads (by
+/// fingerprint) from My Space and lowers the weight of its artist and tags.
+class Dislikes extends Table {
+  /// Source name.
+  TextColumn get source => text()();
+
+  /// Track id inside the source.
+  TextColumn get sourceId => text()();
+
+  /// Track title.
+  TextColumn get title => text()();
+
+  /// Artist.
+  TextColumn get artist => text()();
+
+  /// Square cover image URL, when known.
+  TextColumn get artworkUrl => text().nullable()();
+
+  /// Normalised `artist|title` fingerprint used to drop reuploads too.
+  TextColumn get fingerprint => text()();
+
+  /// Genre reported by the source, when known.
+  TextColumn get genre => text().nullable()();
+
+  /// Comma-separated tags reported by the source, when known.
+  TextColumn get tags => text().nullable()();
+
+  /// When the track was disliked.
+  DateTimeColumn get dislikedAt => dateTime()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {source, sourceId};
+}
+
 /// Cached lyrics for a track.
 class LyricsCache extends Table {
   /// Source name.
@@ -107,6 +171,12 @@ class UserPlaylists extends Table {
 
   /// When the playlist was created.
   DateTimeColumn get createdAt => dateTime()();
+
+  /// Position on the home screen (0..2), or `null` when not pinned.
+  IntColumn get pinnedOrder => integer().nullable()();
+
+  /// Local path of a custom cover image, when one is set.
+  TextColumn get coverPath => text().nullable()();
 }
 
 /// Tracks inside a user playlist, in play order (position 0 is first).
@@ -141,6 +211,9 @@ class PlaylistTracks extends Table {
   tables: [
     HistoryEntries,
     Likes,
+    Dislikes,
+    LikedArtists,
+    DislikedArtists,
     QueueItems,
     LyricsCache,
     UserPlaylists,
@@ -156,7 +229,7 @@ class AppDatabase extends _$AppDatabase {
     : super(NativeDatabase.createInBackground(file));
 
   @override
-  int get schemaVersion => 4;
+  int get schemaVersion => 7;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -174,6 +247,17 @@ class AppDatabase extends _$AppDatabase {
       if (from < 4) {
         await migrator.createTable(userPlaylists);
         await migrator.createTable(playlistTracks);
+      }
+      if (from < 5) {
+        await migrator.createTable(dislikes);
+      }
+      if (from < 6) {
+        await migrator.addColumn(userPlaylists, userPlaylists.pinnedOrder);
+        await migrator.addColumn(userPlaylists, userPlaylists.coverPath);
+      }
+      if (from < 7) {
+        await migrator.createTable(likedArtists);
+        await migrator.createTable(dislikedArtists);
       }
     },
     beforeOpen: (details) async {

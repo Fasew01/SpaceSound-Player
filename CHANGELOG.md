@@ -3,6 +3,56 @@
 Все заметные изменения проекта. Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версии — [SemVer](https://semver.org/lang/ru/).
 
+## [1.6.3] - 2026-12-17
+
+### Added
+
+- Экран артистов: поиск артистов, открытие страницы артиста с треками,
+  релазами и альбомами/синглами; ссылка на артиста в треке открывает
+  страницу артиста.
+- Поиск релазов артиста в iTunes Search и Deezer параллельно (`Future.wait`),
+  дедуп по нормализованному названию; таймаут поднят с 4 с до 10 с.
+- Экраны альбомов и EP: треки определяются по совпадению альбома; если
+  совпадений нет, берутся все треки артиста.
+- Стабильные `TapGestureRecognizer` в `ArtistLink`: распознаватели
+  создаются один раз на список артистов и переиспользуются при
+  пересборах.
+- Taste store: долгоживущие веса для артистов и тегов (лайки, дизлайки,
+  ыполнения), сохраняемые в SharedPreferences.
+- Track fingerprint: сравнение треков по нормализованному названию и
+  исполнителю с удалением служебных слов (премьера, клип, ремикс и т.п.).
+- Listen tracker: оценка прослушивания по реальному времени (skip до
+  15 с или 10%, ~25% — мягкий негатив, ~50% — нейтрально, 70%+ —
+  завершение).
+- Окно Windows: собственная титульная панель (`WindowTitleBar`) с
+  drag-зоной и кнопками; медиа-горячие клавиши (Space, стрелки, буквы)
+  не срабатывают при вводе в текстовое поле.
+- Автоперезагрузка зеркал: фоновая проверка списка зеркал, стабилизация
+  при 3+ живых зеркалах.
+- Плейлист: импорт обложки файла (копирование в `playlist_covers`).
+- Workflow `update-mirrors.yml`, скрипт `scripts/update_mirrors.py`, шрифты Manrope (Variable) и OFL.txt.
+- Много новых тестов: artist_screen, artwork_url, audius_client,
+  desktop_redesign, dislike, hls_proxy, hotkeys, listen_tracker,
+  lrclib_client, mini_player_scrub, mirror_repository, my_space_reactive,
+  playlist_button, playlist_pin_cover, recommendation_pipeline,
+  release_metadata_cache, track_fingerprint, volume_persistence.
+
+### Changed
+
+- Версия приложения `1.6.3+1`.
+- README: варианты написания для поиска, английское резюме сразу после
+  русского описания, обновлённый список возможностей, ссылка на
+  GitHub Releases и заглушки скриншотов в `docs/screenshots/`.
+- Workflow релиза: Android-файл прикрепляется к релизу как
+  `SpaceSound-Android.apk`; включены `generate_release_notes: true`.
+
+### Fixed
+
+- Одиночный клик по имени артиста в мини-плеере открывает страницу
+  артиста, даже когда прогресс-бар продолжает тик.
+- Релизы и альбомы больше не обрезаются по таймауту 4 с (таймаут 10 с).
+- Треки внутри открытого альбома/EP загружаются корректно.
+
 ## [1.6.2] - 2026-12-16
 
 ### Added
@@ -119,6 +169,7 @@
 - A failed wave refill after a like no longer escapes as an unhandled network
   error; `refreshUpcoming` catches it.
 
+[1.6.3]: https://github.com/Fasew01/SpaceSound-Player/releases/tag/v1.6.3
 [1.6.2]: https://github.com/Fasew01/SpaceSound-Player/releases/tag/v1.6.2
 [1.6.1]: https://github.com/Fasew01/SpaceSound-Player/releases/tag/v1.6.1
 [1.6.0]: https://github.com/Fasew01/SpaceSound-Player/releases/tag/v1.6.0

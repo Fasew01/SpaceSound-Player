@@ -105,6 +105,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get playerUnlike => 'Remove like';
 
   @override
+  String get playerDislike => 'Dislike';
+
+  @override
+  String get playerUndislike => 'Remove dislike';
+
+  @override
   String get playerMinimize => 'Minimize';
 
   @override
@@ -297,6 +303,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get mySpaceQueue => 'Wave queue';
 
   @override
+  String get mySpaceQuickRecent => 'Recent tracks';
+
+  @override
+  String get mySpaceQuickPlaylists => 'Playlists';
+
+  @override
   String get mySpaceSad => 'Sad';
 
   @override
@@ -429,4 +441,130 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get plCancel => 'Cancel';
+
+  @override
+  String plAddedTo(String name) {
+    return 'Added to playlist \"$name\"';
+  }
+
+  @override
+  String plAlreadyIn(String name) {
+    return 'Already in playlist \"$name\"';
+  }
+
+  @override
+  String plRemovedFrom(String name) {
+    return 'Removed from playlist \"$name\"';
+  }
+
+  @override
+  String get plUpdateFailed => 'Could not update playlist';
+
+  @override
+  String get plPinHome => 'Pin a playlist';
+
+  @override
+  String get plPin => 'Pin to home';
+
+  @override
+  String get plUnpin => 'Unpin from home';
+
+  @override
+  String get plPinLimit => 'You can pin up to 3 playlists';
+
+  @override
+  String get plPinDialogTitle => 'Pin a playlist';
+
+  @override
+  String get plNoPlaylistsToPin => 'No playlists to pin yet';
+
+  @override
+  String get plGoLibrary => 'Open library';
+
+  @override
+  String get plChangeCover => 'Change cover';
+
+  @override
+  String get plResetCover => 'Reset cover';
+
+  @override
+  String get plCoverFailed => 'Could not change the cover';
+
+  @override
+  String get artistWave => 'Start artist wave';
+
+  @override
+  String get artistPopular => 'Popular tracks';
+
+  @override
+  String get artistReleases => 'Releases and albums';
+
+  @override
+  String get artistEmpty => 'Could not load artist data';
+
+  @override
+  String get artistTracksEmpty => 'No tracks found';
+
+  @override
+  String get artistOpenAlbum => 'Open album';
+
+  @override
+  String get artistSubtitle => 'Artist';
+
+  @override
+  String get artistShuffle => 'Shuffle';
+
+  @override
+  String get artistLoading => 'Loading artist…';
+
+  @override
+  String get artistNoData => 'This artist has no tracks or releases yet';
+
+  @override
+  String get artistAlbums => 'Albums';
+
+  @override
+  String get artistSingles => 'Singles and EPs';
+
+  @override
+  String get artistShowAll => 'Show all';
+
+  @override
+  String get artistShowLess => 'Show less';
+
+  @override
+  String get artistLike => 'Like';
+
+  @override
+  String get artistLiked => 'Liked';
+
+  @override
+  String get artistDislike => 'Dislike artist';
+
+  @override
+  String get artistUndislike => 'Remove dislike';
+
+  @override
+  String get settingsPreferences => 'Preferences';
+
+  @override
+  String get settingsLikedArtists => 'Liked artists';
+
+  @override
+  String get settingsDislikes => 'Dislikes';
+
+  @override
+  String get settingsDislikedTracks => 'Disliked tracks';
+
+  @override
+  String get settingsDislikedArtists => 'Disliked artists';
+
+  @override
+  String get settingsNoLikedArtists => 'No liked artists yet';
+
+  @override
+  String get settingsNoDislikes => 'No dislikes yet';
+
+  @override
+  String get settingsRemove => 'Remove';
 }

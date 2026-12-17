@@ -8,6 +8,13 @@ import 'package:spacesound/core/config/network_limits.dart';
 import 'package:spacesound/core/providers/app_providers.dart';
 import 'package:spacesound/core/providers/audio_providers.dart';
 import 'package:spacesound/core/providers/db_providers.dart';
+import 'package:spacesound/core/providers/network_providers.dart';
+import 'package:spacesound/core/providers/settings_providers.dart';
+import 'package:spacesound/core/storage/settings_repository.dart';
+import 'package:spacesound/features/my_space/domain/track_fingerprint.dart';
+import 'package:spacesound/features/player/listen_tracker.dart';
+import 'package:spacesound/features/my_space/domain/release_metadata.dart'
+    show isLowResArtworkUrl;
 import 'package:spacesound/features/sources/models/source_track.dart';
 import 'package:spacesound/features/my_space/presentation/my_space_controller.dart';
 import 'package:spacesound/features/my_space/domain/match_score.dart';
@@ -35,6 +42,8 @@ final class PlaybackSnapshot {
     this.sleepTimer = SleepTimer.off,
     this.wave = false,
     this.volume = 1.0,
+    this.muted = false,
+    this.disliked = false,
     this.seekSerial = 0,
   });
 
@@ -59,6 +68,9 @@ final class PlaybackSnapshot {
   /// `true` when the current track is liked.
   final bool liked;
 
+  /// `true` when the current track is disliked.
+  final bool disliked;
+
   /// Text of the last playback error, if any.
   final String? error;
 
@@ -76,6 +88,9 @@ final class PlaybackSnapshot {
 
   /// Player volume from 0.0 to 1.0.
   final double volume;
+
+  /// `true` when the player is muted.
+  final bool muted;
 
   /// Increments on every manual seek, so lyrics can reset their scroll state.
   final int seekSerial;
@@ -100,6 +115,7 @@ final class PlaybackSnapshot {
     Duration? duration,
     ProcessingState? processing,
     bool? liked,
+    bool? disliked,
     String? error,
     bool clearError = false,
     RepeatMode? repeat,
@@ -107,6 +123,7 @@ final class PlaybackSnapshot {
     SleepTimer? sleepTimer,
     bool? wave,
     double? volume,
+    bool? muted,
     int? seekSerial,
   }) {
     return PlaybackSnapshot(
@@ -117,12 +134,14 @@ final class PlaybackSnapshot {
       duration: duration ?? this.duration,
       processing: processing ?? this.processing,
       liked: liked ?? this.liked,
+      disliked: disliked ?? this.disliked,
       error: clearError ? null : (error ?? this.error),
       repeat: repeat ?? this.repeat,
       shuffle: shuffle ?? this.shuffle,
       sleepTimer: sleepTimer ?? this.sleepTimer,
       wave: wave ?? this.wave,
       volume: volume ?? this.volume,
+      muted: muted ?? this.muted,
       seekSerial: seekSerial ?? this.seekSerial,
     );
   }
@@ -136,23 +155,48 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
   AudioEngine? _engine;
   double _volume = 1.0;
   double _previousVolume = 1.0;
+  bool _muted = false;
+  Timer? _volumeSaveTimer;
+  final ListenTracker _listenTracker = ListenTracker();
   final List<StreamSubscription<Object?>> _subscriptions = [];
   Timer? _sleepTimer;
   Timer? _errorTimer;
+  Timer? _startWatchdog;
+  int _stallRetries = 0;
   Stopwatch? _trackWatch;
   bool _playingLogged = false;
+  bool _loadingStream = false;
+  bool _playRequested = false;
+
+  /// Generation token for [_loadCurrent]. Every async step checks it so a
+  /// slow load from a skipped track can never overwrite the active one.
+  int _loadToken = 0;
 
   @override
   PlaybackSnapshot build() {
+    // Restore the saved volume and mute state before the first track starts.
+    try {
+      final saved = ref.read(settingsRepositoryProvider).load();
+      final stored = SettingsRepository.sanitizeVolume(saved.volume);
+      _previousVolume = stored > 0 ? stored : SettingsRepository.defaultVolume;
+      _muted = saved.muted;
+      _volume = _muted ? 0.0 : stored;
+    } catch (_) {
+      _volume = SettingsRepository.defaultVolume;
+      _previousVolume = _volume;
+      _muted = false;
+    }
     ref.onDispose(() {
       _sleepTimer?.cancel();
       _errorTimer?.cancel();
+      _startWatchdog?.cancel();
+      _volumeSaveTimer?.cancel();
       for (final subscription in _subscriptions) {
         unawaited(subscription.cancel());
       }
       unawaited(_engine?.dispose());
     });
-    return const PlaybackSnapshot();
+    return PlaybackSnapshot(volume: _volume, muted: _muted);
   }
 
   /// Plays [tracks] starting at [index].
@@ -185,6 +229,7 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
     final engine = _engine ?? await _ensureEngine();
     // Flip the flag first: the button and the UI never lag behind the engine.
     final resume = !state.playing;
+    _playRequested = resume;
     state = state.copyWith(playing: resume);
     _syncPlaybackState(playing: resume);
     if (resume) {
@@ -197,8 +242,30 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
   /// Goes to the next track.
   Future<void> next() async {
     if (state.queue.isEmpty) return;
+    _finishCurrentTrack(manualSkip: true);
     await _nextTrack();
     if (state.wave) await _ensureWaveQueue();
+  }
+
+  /// Grades the current track and sends its listening signal to My Space.
+  void _finishCurrentTrack({required bool manualSkip}) {
+    final track = state.current;
+    if (track == null) return;
+    final playedSeconds = _listenTracker.played.inSeconds;
+    final signal = _listenTracker.evaluate(completed: !manualSkip);
+    if (signal == null) return;
+    final spamGuard = _listenTracker.lastGuardActive;
+    _log(
+      'listen: "${track.title}" signal=${signal.name} '
+      'played=${playedSeconds}s guard=$spamGuard',
+    );
+    try {
+      ref
+          .read(mySpaceProvider.notifier)
+          .handleListenSignal(track, signal, spamGuard: spamGuard);
+    } catch (_) {
+      // My Space may be unavailable in isolated player tests.
+    }
   }
 
   Future<void> _nextTrack() async {
@@ -257,18 +324,87 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
     }
   }
 
-  /// Replaces every track after the current one with [tracks].
+  /// Replaces the wave tail after the current one with [tracks].
   ///
-  /// The current track and the played history never change.
-  void replaceUpcoming(List<SourceTrack> tracks) {
+  /// When [keepNext] is `true` and a next track already exists, it stays in
+  /// place so the pre-resolved transition has no pause. The current track and
+  /// the played history never change.
+  void replaceUpcoming(List<SourceTrack> tracks, {bool keepNext = false}) {
     if (!state.wave) return;
-    final queue = state.queue.take(state.index + 1).toList();
+    final keep = state.index + 1 + (keepNext ? 1 : 0);
+    final end = keep.clamp(0, state.queue.length);
+    final queue = state.queue.take(end).toList();
     final keys = queue.map(trackKey).toSet();
     for (final track in tracks) {
       if (keys.add(trackKey(track))) queue.add(track);
     }
     state = state.copyWith(queue: List<SourceTrack>.unmodifiable(queue));
-    unawaited(ref.read(queueRepositoryProvider).save(state.queue));
+    // A tail rebuild may replace the upcoming track; warm the new next track
+    // immediately so liking/disliking never causes a pause on the next skip.
+    _prefetchNext();
+    unawaited(
+      ref.read(queueRepositoryProvider).save(state.queue).catchError((_) {}),
+    );
+  }
+
+  /// Upgrades the cover of every queued copy of a track when a catalogue
+  /// lookup found a higher-resolution official artwork.
+  void updateArtwork(String source, String id, String artworkUrl) {
+    if (artworkUrl.isEmpty) return;
+    var changed = false;
+    final queue = <SourceTrack>[];
+    for (final item in state.queue) {
+      if (item.source == source &&
+          item.id == id &&
+          item.artworkUrl != artworkUrl &&
+          isLowResArtworkUrl(item.artworkUrl)) {
+        changed = true;
+        queue.add(item.copyWith(artworkUrl: artworkUrl));
+      } else {
+        queue.add(item);
+      }
+    }
+    if (!changed) return;
+    state = state.copyWith(queue: List<SourceTrack>.unmodifiable(queue));
+    unawaited(
+      ref.read(queueRepositoryProvider).save(state.queue).catchError((_) {}),
+    );
+  }
+
+  /// Drops upcoming tracks by the same primary artist as [artist] from the
+  /// queue tail, keeping the current track and everything before it.
+  ///
+  /// Used when the user dislikes an artist: other songs by that artist must
+  /// not follow consecutively in the live wave.
+  void removeUpcomingByArtist(String artist) {
+    final wanted = <String>{...artistKeysOf(artist), primaryArtistKey(artist)}
+      ..remove('');
+    if (wanted.isEmpty || state.queue.isEmpty) return;
+    final keep = state.index + 1;
+    if (keep >= state.queue.length) return;
+    final tail = state.queue.sublist(keep);
+    bool sameArtist(SourceTrack track) {
+      final keys = <String>{
+        ...artistKeysOf(track.artist),
+        primaryArtistKey(track.artist),
+      };
+      return keys.any(wanted.contains);
+    }
+
+    final filtered = [
+      for (final track in tail)
+        if (!sameArtist(track)) track,
+    ];
+    if (filtered.length == tail.length) return;
+    final queue = List<SourceTrack>.unmodifiable([
+      ...state.queue.take(keep),
+      ...filtered,
+    ]);
+    state = state.copyWith(queue: queue);
+    _prefetchNext();
+    unawaited(
+      ref.read(queueRepositoryProvider).save(state.queue).catchError((_) {}),
+    );
   }
 
   /// Drops every track after the current one.
@@ -285,6 +421,7 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
   /// Goes to the previous track.
   Future<void> previous() async {
     if (state.queue.isEmpty || state.index == 0) return;
+    _finishCurrentTrack(manualSkip: true);
     state = state.copyWith(index: state.index - 1, position: Duration.zero);
     await _loadCurrent();
   }
@@ -295,6 +432,9 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
   /// while the new selection loads.
   Future<void> clearWaveQueue() async {
     if (!state.wave) return;
+    _loadToken++;
+    _loadingStream = false;
+    _playRequested = false;
     try {
       await _engine?.stop();
     } catch (_) {
@@ -314,6 +454,7 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
   /// Stops playback.
   Future<void> pause() async {
     // Flip the flag first: the button and the UI never lag behind the engine.
+    _playRequested = false;
     state = state.copyWith(playing: false);
     _syncPlaybackState(playing: false);
     final engine = _engine;
@@ -330,6 +471,8 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
     if (total != null && total > Duration.zero && target > total) {
       target = total;
     }
+    // A seek resets the listening baseline: the jumped time is not listened.
+    _listenTracker.onSeek();
     state = state.copyWith(position: target, seekSerial: state.seekSerial + 1);
     _syncPlaybackState(position: target);
     await _engine?.seek(target);
@@ -338,23 +481,83 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
     _syncPlaybackState(position: target);
   }
 
+  /// Seeks forward by [delta], for hotkeys.
+  Future<void> seekForward([Duration delta = const Duration(seconds: 5)]) =>
+      seek(state.position + delta);
+
+  /// Seeks backward by [delta], for hotkeys.
+  Future<void> seekBackward([Duration delta = const Duration(seconds: 5)]) =>
+      seek(state.position - delta);
+
   /// Sets the volume, from 0.0 to 1.0.
-  Future<void> setVolume(double volume) async {
-    _volume = volume.clamp(0.0, 1.0);
-    _previousVolume = _volume;
-    state = state.copyWith(volume: _volume);
+  ///
+  /// The value is clamped and saved with a short debounce, so dragging the
+  /// slider does not write to disk on every change.
+  Future<void> setVolume(double volume, {bool immediateSave = false}) async {
+    final value = SettingsRepository.sanitizeVolume(volume);
+    if (value <= 0) {
+      _muted = true;
+      _volume = 0.0;
+    } else {
+      _muted = false;
+      _volume = value;
+      _previousVolume = value;
+    }
+    state = state.copyWith(volume: _volume, muted: _muted);
     await _engine?.setVolume(_volume);
+    if (immediateSave) {
+      _volumeSaveTimer?.cancel();
+      _volumeSaveTimer = null;
+      await _savePlaybackSettings();
+    } else {
+      _scheduleVolumeSave();
+    }
+  }
+
+  /// Raises or lowers the volume by [delta] (for example 0.05).
+  Future<void> nudgeVolume(double delta) async {
+    final base = _muted ? 0.0 : _volume;
+    await setVolume(base + delta, immediateSave: true);
   }
 
   /// Toggles mute: zeroes the volume and restores it later.
   Future<void> toggleMute() async {
-    if (_volume > 0) {
-      _volume = 0.0;
+    if (_muted || _volume <= 0) {
+      _muted = false;
+      _volume = _previousVolume > 0
+          ? _previousVolume
+          : SettingsRepository.defaultVolume;
     } else {
-      _volume = _previousVolume;
+      _previousVolume = _volume;
+      _muted = true;
+      _volume = 0.0;
     }
-    state = state.copyWith(volume: _volume);
+    state = state.copyWith(volume: _volume, muted: _muted);
     await _engine?.setVolume(_volume);
+    _volumeSaveTimer?.cancel();
+    _volumeSaveTimer = null;
+    await _savePlaybackSettings();
+  }
+
+  void _scheduleVolumeSave() {
+    _volumeSaveTimer?.cancel();
+    _volumeSaveTimer = Timer(const Duration(milliseconds: 400), () {
+      _volumeSaveTimer = null;
+      unawaited(_savePlaybackSettings());
+    });
+  }
+
+  Future<void> _savePlaybackSettings() async {
+    try {
+      await ref
+          .read(settingsRepositoryProvider)
+          .savePlaybackVolume(
+            volume: _volume > 0 ? _volume : _previousVolume,
+            muted: _muted,
+          );
+    } catch (_) {
+      // Settings storage may be absent in isolated tests.
+    }
   }
 
   /// Adds [track] to the end of the queue, or starts it when the queue is empty.
@@ -368,17 +571,109 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
   }
 
   /// Adds or removes the current track from likes.
+  ///
+  /// A like clears a dislike of the same track. The wave tail is reshaped in
+  /// background; the current track keeps playing without a pause.
   Future<void> toggleLike() async {
     final track = state.current;
     if (track == null) return;
     final liked = await ref.read(likesRepositoryProvider).toggle(track);
-    state = state.copyWith(liked: liked);
+    state = state.copyWith(
+      liked: liked,
+      disliked: liked ? false : state.disliked,
+    );
     ref.invalidate(likesProvider);
     ref.invalidate(likesWithArtworkProvider);
-    // A fresh like reshapes the wave at once; the current track keeps playing.
-    if (liked && state.wave) {
-      unawaited(ref.read(mySpaceProvider.notifier).refreshUpcoming());
+    ref.invalidate(dislikesProvider);
+    unawaited(
+      ref.read(mySpaceProvider.notifier).handleLike(track, liked: liked),
+    );
+  }
+
+  /// Adds or removes a dislike of the current track.
+  ///
+  /// A dislike clears the like and skips to the next track at once, after
+  /// removing the disliked track and its reuploads from the rest of the queue.
+  Future<void> toggleDislike() async {
+    final track = state.current;
+    if (track == null) return;
+    final disliked = await ref.read(dislikesRepositoryProvider).toggle(track);
+    state = state.copyWith(
+      liked: disliked ? false : state.liked,
+      disliked: disliked,
+    );
+    ref.invalidate(likesProvider);
+    ref.invalidate(likesWithArtworkProvider);
+    ref.invalidate(dislikesProvider);
+    if (!disliked) {
+      unawaited(ref.read(mySpaceProvider.notifier).handleDislikeRemoved(track));
+      return;
     }
+    unawaited(ref.read(mySpaceProvider.notifier).handleDislike(track));
+    await _removeDislikedAndSkip(track);
+  }
+
+  /// Removes [track], its reuploads and every other queued track by the same
+  /// primary artist, then starts the next one.
+  Future<void> _removeDislikedAndSkip(SourceTrack track) async {
+    final oldQueue = state.queue;
+    final oldIndex = state.index;
+    final dislikedArtist = primaryArtistKey(track.artist);
+    bool matches(SourceTrack item) =>
+        (item.source == track.source && item.id == track.id) ||
+        areLikelySameTrack(item, track) ||
+        (dislikedArtist.isNotEmpty &&
+            primaryArtistKey(item.artist) == dislikedArtist);
+    var nextTrackIndex = -1;
+    for (var i = oldIndex + 1; i < oldQueue.length; i++) {
+      if (!matches(oldQueue[i])) {
+        nextTrackIndex = i;
+        break;
+      }
+    }
+    final remaining = <SourceTrack>[
+      for (final item in oldQueue)
+        if (!matches(item)) item,
+    ];
+    if (nextTrackIndex >= 0) {
+      final nextTrack = oldQueue[nextTrackIndex];
+      final newIndex = remaining.indexWhere(
+        (item) => item.source == nextTrack.source && item.id == nextTrack.id,
+      );
+      state = state.copyWith(
+        queue: List<SourceTrack>.unmodifiable(remaining),
+        index: newIndex >= 0 ? newIndex : 0,
+        position: Duration.zero,
+        disliked: false,
+        liked: false,
+      );
+      await _loadCurrent();
+      if (state.wave) await _ensureWaveQueue();
+      return;
+    }
+    if (state.wave) {
+      try {
+        final fresh = await ref
+            .read(mySpaceProvider.notifier)
+            .upcoming(count: 3);
+        if (fresh.isNotEmpty) {
+          await playAll(fresh, index: 0, wave: true);
+          return;
+        }
+      } catch (_) {
+        // Fall through to stop when no fresh track is available.
+      }
+    }
+    await _engine?.stop();
+    state = state.copyWith(
+      queue: const <SourceTrack>[],
+      index: 0,
+      playing: false,
+      position: Duration.zero,
+      processing: ProcessingState.idle,
+      disliked: false,
+      liked: false,
+    );
   }
 
   /// Sets the repeat mode.
@@ -421,6 +716,12 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
   Future<void> shutdown() async {
     _sleepTimer?.cancel();
     _sleepTimer = null;
+    _volumeSaveTimer?.cancel();
+    _volumeSaveTimer = null;
+    _loadToken++;
+    _loadingStream = false;
+    _playRequested = false;
+    await _savePlaybackSettings();
     final engine = _engine;
     if (engine != null) {
       try {
@@ -496,10 +797,16 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
   Future<void> _loadCurrent() async {
     final track = state.current;
     if (track == null) return;
+    final token = ++_loadToken;
+    final queueIndex = state.index;
     // A new track resets stale data: position, like flag and error.
     _cancelErrorTimer();
+    _cancelStartWatchdog();
+    _stallRetries = 0;
     _trackWatch = Stopwatch()..start();
     _playingLogged = false;
+    _loadingStream = true;
+    _playRequested = false;
     _log('track select: ${track.source}:${track.id} "${track.title}"');
     state = state.copyWith(
       processing: ProcessingState.loading,
@@ -507,25 +814,40 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
       playing: false,
       position: Duration.zero,
       liked: false,
+      disliked: false,
       clearError: true,
     );
+    _listenTracker.startTrack(track, duration: track.duration);
     final engine = await _ensureEngine();
-    await engine.stop();
+    if (!_isCurrentLoad(token, track, queueIndex)) return;
     try {
-      await engine.load(track.ref).timeout(NetworkLimits.streamLoadTimeout);
+      await engine.stop();
+      if (!_isCurrentLoad(token, track, queueIndex)) return;
+      await _loadWithRetry(engine, track, token);
+      if (!_isCurrentLoad(token, track, queueIndex)) return;
       _log(
         'track start: ${track.source}:${track.id} load done in '
         '${_trackWatch?.elapsedMilliseconds ?? 0} ms',
       );
+      // Only playing events from the new load count: a stale `true` emitted
+      // by the previous media before the engine stopped must not log a false
+      // "playing in 0 ms".
+      _loadingStream = false;
+      _playRequested = true;
       await engine.play();
+      if (!_isCurrentLoad(token, track, queueIndex)) return;
       _log(
         'track start: ${track.source}:${track.id} play requested in '
         '${_trackWatch?.elapsedMilliseconds ?? 0} ms',
       );
       state = state.copyWith(playing: true);
       _syncPlaybackState(playing: true);
+      _armStartWatchdog(token, track, queueIndex);
       _prefetchNext();
     } catch (error) {
+      if (!_isCurrentLoad(token, track, queueIndex)) return;
+      _loadingStream = false;
+      _playRequested = false;
       if (error is LoadCancelledException) {
         return;
       }
@@ -568,10 +890,147 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
       processing: ProcessingState.loading,
     );
     await ref.read(historyRepositoryProvider).record(track);
+    if (!_isCurrentLoad(token, track, queueIndex)) return;
     ref.invalidate(recentHistoryProvider);
     await ref.read(queueRepositoryProvider).save(state.queue);
-    final liked = await ref.read(likesRepositoryProvider).isLiked(track.ref);
-    state = state.copyWith(liked: liked);
+    if (!_isCurrentLoad(token, track, queueIndex)) return;
+    var liked = false;
+    var disliked = false;
+    try {
+      liked = await ref.read(likesRepositoryProvider).isLiked(track.ref);
+      disliked = await ref.read(dislikesRepositoryProvider).isDisliked(track);
+    } catch (_) {
+      // Repositories may be absent in isolated tests.
+    }
+    if (!_isCurrentLoad(token, track, queueIndex)) return;
+    state = state.copyWith(liked: liked && !disliked, disliked: disliked);
+  }
+
+  void _cancelStartWatchdog() {
+    _startWatchdog?.cancel();
+    _startWatchdog = null;
+  }
+
+  /// Starts the stall timer only after play was requested. It is cancelled on
+  /// the first playing event or audible position update.
+  void _armStartWatchdog(int token, SourceTrack track, int queueIndex) {
+    _cancelStartWatchdog();
+    _startWatchdog = Timer(NetworkLimits.startupWatchdog, () {
+      if (!_isCurrentLoad(token, track, queueIndex)) return;
+      if (_playingLogged) return;
+      unawaited(_handleStartupStall(token, track, queueIndex));
+    });
+  }
+
+  Future<void> _handleStartupStall(
+    int token,
+    SourceTrack track,
+    int queueIndex,
+  ) async {
+    if (!_isCurrentLoad(token, track, queueIndex) || _playingLogged) return;
+    final engine = _engine;
+    if (engine == null) return;
+    if (_stallRetries >= 1) {
+      _log('track stall: ${track.source}:${track.id} did not start, skipping');
+      await _dropCurrentAndAdvance(token, track, queueIndex, 'Stream stalled');
+      return;
+    }
+    _stallRetries++;
+    _log(
+      'track retry: ${track.source}:${track.id} after startup stall '
+      '(${_trackWatch?.elapsedMilliseconds ?? 0} ms)',
+    );
+    _evictStreamCache(track.ref);
+    _loadingStream = true;
+    _playRequested = false;
+    try {
+      await engine.stop();
+      if (!_isCurrentLoad(token, track, queueIndex)) return;
+      await _loadWithRetry(engine, track, token);
+      if (!_isCurrentLoad(token, track, queueIndex)) return;
+      _loadingStream = false;
+      _playRequested = true;
+      await engine.play();
+      if (!_isCurrentLoad(token, track, queueIndex)) return;
+      _log(
+        'track start: ${track.source}:${track.id} play requested in '
+        '${_trackWatch?.elapsedMilliseconds ?? 0} ms',
+      );
+      state = state.copyWith(playing: true);
+      _syncPlaybackState(playing: true);
+      _armStartWatchdog(token, track, queueIndex);
+    } catch (error) {
+      if (!_isCurrentLoad(token, track, queueIndex)) return;
+      _loadingStream = false;
+      _playRequested = false;
+      if (error is LoadCancelledException) return;
+      await _dropCurrentAndAdvance(token, track, queueIndex, '$error');
+    }
+  }
+
+  Future<void> _dropCurrentAndAdvance(
+    int token,
+    SourceTrack track,
+    int queueIndex,
+    String reason,
+  ) async {
+    if (!_isCurrentLoad(token, track, queueIndex)) return;
+    _loadingStream = false;
+    _playRequested = false;
+    _showError(reason);
+    final queue = [...state.queue];
+    if (queue.length > 1) {
+      queue.removeAt(state.index.clamp(0, queue.length - 1));
+      if (queue.isEmpty) {
+        state = const PlaybackSnapshot();
+        return;
+      }
+      state = state.copyWith(
+        queue: queue,
+        index: state.index.clamp(0, queue.length - 1),
+        position: Duration.zero,
+      );
+      await _loadCurrent();
+    } else {
+      state = state.copyWith(playing: false);
+    }
+  }
+
+  bool _isCurrentLoad(int token, SourceTrack track, int queueIndex) {
+    if (token != _loadToken) return false;
+    final current = state.current;
+    if (current == null || state.index != queueIndex) return false;
+    return current.source == track.source && current.id == track.id;
+  }
+
+  /// Loads [track] once; on failure evicts the cached URL and retries fresh
+  /// immediately so a stale resolved stream cannot cause a silent skip.
+  Future<void> _loadWithRetry(
+    AudioEngine engine,
+    SourceTrack track,
+    int token,
+  ) async {
+    try {
+      await engine.load(track.ref).timeout(NetworkLimits.streamLoadTimeout);
+    } catch (firstError) {
+      if (token != _loadToken) return;
+      _evictStreamCache(track.ref);
+      _log(
+        'track retry: ${track.source}:${track.id} after load failure: '
+        '$firstError',
+      );
+      await engine.stop();
+      if (token != _loadToken) return;
+      await engine.load(track.ref).timeout(NetworkLimits.streamRetryTimeout);
+    }
+  }
+
+  void _evictStreamCache(TrackRef trackRef) {
+    try {
+      ref.read(resolvedStreamCacheProvider).invalidate(trackRef);
+    } catch (_) {
+      // Cache is absent in isolated player tests.
+    }
   }
 
   /// Shows an error and hides the banner automatically after 3 seconds.
@@ -641,24 +1100,30 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
     final engine = ref.read(audioEngineProvider);
     _engine = engine;
     await engine.init();
+    await engine.setVolume(_volume);
     _subscriptions
       ..add(
         engine.positionStream.listen((position) {
+          if (position > Duration.zero) _cancelStartWatchdog();
+          _listenTracker.onPosition(position, playing: state.playing);
           state = state.copyWith(position: position);
           _syncPlaybackState(position: position);
         }),
       )
       ..add(
-        engine.durationStream.listen(
-          (duration) => state = state.copyWith(duration: duration),
-        ),
+        engine.durationStream.listen((duration) {
+          _listenTracker.updateDuration(duration);
+          state = state.copyWith(duration: duration);
+        }),
       )
       ..add(
         engine.playingStream.listen((playing) {
+          if (_loadingStream || !_playRequested) return;
           state = state.copyWith(playing: playing);
           _syncPlaybackState(playing: playing);
           if (playing && !_playingLogged && _trackWatch != null) {
             _playingLogged = true;
+            _cancelStartWatchdog();
             final track = state.current;
             _log(
               'track start: ${track?.source}:${track?.id} playing in '
@@ -679,6 +1144,7 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
   }
 
   Future<void> _onCompleted() async {
+    _finishCurrentTrack(manualSkip: false);
     if (state.repeat == RepeatMode.one) {
       await _loadCurrent();
       return;

@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
@@ -17,12 +16,14 @@ import 'package:spacesound/core/network/route_racer.dart';
 import 'package:spacesound/features/sources/music_source.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:spacesound/core/providers/settings_providers.dart';
+import 'package:spacesound/features/my_space/domain/release_metadata.dart';
 import 'package:spacesound/core/storage/settings_repository.dart';
 import 'package:spacesound/features/sources/soundcloud/client_id_store.dart';
 import 'package:spacesound/features/sources/soundcloud/soundcloud_client.dart';
 import 'package:spacesound/features/sources/audius/audius.dart';
 import 'package:spacesound/features/sources/soundcloud/soundcloud_match_source.dart';
 import 'package:spacesound/features/sources/soundcloud/soundcloud_source.dart';
+import 'package:spacesound/features/sources/youtube/mirror_auto_refresh.dart';
 import 'package:spacesound/features/sources/youtube/mirror_repository.dart';
 import 'package:spacesound/features/sources/youtube/piped_source.dart';
 import 'package:spacesound/features/sources/youtube/invidious_source.dart';
@@ -53,7 +54,46 @@ final mirrorRepositoryProvider = Provider<MirrorRepository>(
   (ref) => MirrorRepository(
     dio: ref.watch(dioProvider),
     loadAsset: () => rootBundle.loadString('assets/mirrors.json'),
+    loadCache: () async {
+      final prefs = await SharedPreferences.getInstance();
+      final body = prefs.getString('mirrors.cache.body');
+      if (body == null || body.isEmpty) return null;
+      return MirrorsCacheEntry(
+        body: body,
+        savedAt: DateTime.tryParse(prefs.getString('mirrors.cache.at') ?? ''),
+      );
+    },
+    saveCache: (body) async {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('mirrors.cache.body', body);
+      await prefs.setString(
+        'mirrors.cache.at',
+        DateTime.now().toUtc().toIso8601String(),
+      );
+    },
+    log: (message) => _log(ref, message),
   ),
+);
+
+/// Background mirror health check with adaptive intervals.
+final mirrorAutoRefreshProvider = Provider<MirrorAutoRefresh>((ref) {
+  final repository = ref.watch(mirrorRepositoryProvider);
+  final refresh = MirrorAutoRefresh(
+    repository: repository,
+    log: (message) => _log(ref, message),
+    onRefreshed: () {
+      // Rebuild source instances with the fresh mirror list.
+      ref.invalidate(pipedSourceProvider);
+      ref.invalidate(invidiousSourceProvider);
+    },
+  );
+  ref.onDispose(refresh.stop);
+  return refresh;
+});
+
+/// Official iTunes / Deezer metadata client. `null` in tests.
+final releaseMetadataClientProvider = Provider<ReleaseMetadataClient?>(
+  (ref) => null,
 );
 
 void _log(Ref ref, String message) {
@@ -98,7 +138,7 @@ final audiusClientProvider = FutureProvider<AudiusClient>((ref) async {
   return AudiusClient(
     dio: ref.watch(dioProvider),
     prefs: prefs,
-    log: (message) => debugPrint(message),
+    log: (message) => _log(ref, message),
   );
 });
 
@@ -111,7 +151,11 @@ final audiusSourceProvider = FutureProvider<MusicSource>((ref) async {
 /// Piped mirror source (full tracks).
 final pipedSourceProvider = FutureProvider<MusicSource>((ref) async {
   final mirrors = await ref.watch(mirrorRepositoryProvider).load();
-  return PipedSource(dio: ref.watch(dioProvider), instances: mirrors.piped);
+  return PipedSource(
+    dio: ref.watch(dioProvider),
+    instances: mirrors.piped,
+    log: (message) => _log(ref, message),
+  );
 });
 
 /// Invidious mirror source (full tracks).
@@ -120,12 +164,16 @@ final invidiousSourceProvider = FutureProvider<MusicSource>((ref) async {
   return InvidiousSource(
     dio: ref.watch(dioProvider),
     instances: mirrors.invidious,
+    log: (message) => _log(ref, message),
   );
 });
 
 /// YouTube Music source over InnerTube (search, charts, play counts).
 final youtubeMusicSourceProvider = Provider<YouTubeMusicSource>(
-  (ref) => YouTubeMusicSource(dio: ref.watch(dioProvider)),
+  (ref) => YouTubeMusicSource(
+    dio: ref.watch(dioProvider),
+    log: (message) => _log(ref, message),
+  ),
 );
 
 /// Combined YouTube source: InnerTube search and direct stream resolve, then

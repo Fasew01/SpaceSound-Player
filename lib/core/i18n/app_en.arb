@@ -31,6 +31,8 @@
   "playerAddToQueue": "Add to queue",
   "playerLike": "Like",
   "playerUnlike": "Remove like",
+  "playerDislike": "Dislike",
+  "playerUndislike": "Remove dislike",
   "playerMinimize": "Minimize",
   "queueTitle": "Queue",
   "queueEmptyTitle": "Queue is empty",
@@ -101,6 +103,8 @@
   "mySpacePause": "Pause",
   "mySpaceTune": "Tune wave",
   "mySpaceQueue": "Wave queue",
+  "mySpaceQuickRecent": "Recent tracks",
+  "mySpaceQuickPlaylists": "Playlists",
   "mySpaceSad": "Sad",
   "mySpaceDrive": "Drive",
   "mySpaceAny": "Any",
@@ -144,5 +148,66 @@
   "plTracks": "{count} tracks",
   "plCreateAction": "Create",
   "plDeleteAction": "Delete",
-  "plCancel": "Cancel"
+  "plCancel": "Cancel",
+  "plAddedTo": "Added to playlist \"{name}\"",
+  "@plAddedTo": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "plAlreadyIn": "Already in playlist \"{name}\"",
+  "@plAlreadyIn": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "plRemovedFrom": "Removed from playlist \"{name}\"",
+  "@plRemovedFrom": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "plUpdateFailed": "Could not update playlist",
+  "plPinHome": "Pin a playlist",
+  "plPin": "Pin to home",
+  "plUnpin": "Unpin from home",
+  "plPinLimit": "You can pin up to 3 playlists",
+  "plPinDialogTitle": "Pin a playlist",
+  "plNoPlaylistsToPin": "No playlists to pin yet",
+  "plGoLibrary": "Open library",
+  "plChangeCover": "Change cover",
+  "plResetCover": "Reset cover",
+  "plCoverFailed": "Could not change the cover",
+  "artistWave": "Start artist wave",
+  "artistPopular": "Popular tracks",
+  "artistReleases": "Releases and albums",
+  "artistEmpty": "Could not load artist data",
+  "artistTracksEmpty": "No tracks found",
+  "artistOpenAlbum": "Open album",
+  "artistSubtitle": "Artist",
+  "artistShuffle": "Shuffle",
+  "artistLoading": "Loading artist…",
+  "artistNoData": "This artist has no tracks or releases yet",
+  "artistAlbums": "Albums",
+  "artistSingles": "Singles and EPs",
+  "artistShowAll": "Show all",
+  "artistShowLess": "Show less",
+  "artistLike": "Like",
+  "artistLiked": "Liked",
+  "artistDislike": "Dislike artist",
+  "artistUndislike": "Remove dislike",
+  "settingsPreferences": "Preferences",
+  "settingsLikedArtists": "Liked artists",
+  "settingsDislikes": "Dislikes",
+  "settingsDislikedTracks": "Disliked tracks",
+  "settingsDislikedArtists": "Disliked artists",
+  "settingsNoLikedArtists": "No liked artists yet",
+  "settingsNoDislikes": "No dislikes yet",
+  "settingsRemove": "Remove"
 }

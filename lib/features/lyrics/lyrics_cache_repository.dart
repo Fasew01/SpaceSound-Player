@@ -30,18 +30,28 @@ final class LyricsCacheRepository {
     return Lyrics(lines: lines, plain: row.plain);
   }
 
-  /// Stores [lyrics] for the track.
-  Future<void> write(String source, String sourceId, Lyrics lyrics) => _db
-      .into(_db.lyricsCache)
-      .insertOnConflictUpdate(
-        LyricsCacheCompanion.insert(
-          source: source,
-          sourceId: sourceId,
-          synced: Value(lyrics.isSynced ? _encode(lyrics.lines) : null),
-          plain: Value(lyrics.plain),
-          cachedAt: DateTime.now(),
-        ),
-      );
+  /// Maximum number of cached lyrics rows kept in the database.
+  static const int maxEntries = 500;
+
+  /// Stores [lyrics] for the track and trims the oldest rows over [maxEntries].
+  Future<void> write(String source, String sourceId, Lyrics lyrics) async {
+    await _db
+        .into(_db.lyricsCache)
+        .insertOnConflictUpdate(
+          LyricsCacheCompanion.insert(
+            source: source,
+            sourceId: sourceId,
+            synced: Value(lyrics.isSynced ? _encode(lyrics.lines) : null),
+            plain: Value(lyrics.plain),
+            cachedAt: DateTime.now(),
+          ),
+        );
+    await _db.customStatement(
+      'DELETE FROM lyrics_cache WHERE (source, source_id) NOT IN '
+      '(SELECT source, source_id FROM lyrics_cache '
+      'ORDER BY cached_at DESC LIMIT $maxEntries)',
+    );
+  }
 
   static String _encode(List<LyricsLine> lines) => lines
       .map(

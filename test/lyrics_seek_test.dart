@@ -152,4 +152,87 @@ void main() {
     expect(alphaOf('Line 3'), closeTo(1.0, 0.05));
     expect(alphaOf('Line 4'), lessThan(0.9));
   });
+
+  testWidgets('long karaoke line wraps left-aligned inside the column bounds', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(900, 700);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    const longLine =
+        'Очень длинная строка караоке, которая должна мягко переноситься '
+        'на две или три строки и никогда не выходить за границы колонки';
+    final cache = LyricsCacheRepository(db);
+    await cache.write(
+      _track.source,
+      _track.id,
+      Lyrics(lines: LrcParser.parse('[00:00.00]$longLine')),
+    );
+    final engine = FakeAudioEngine();
+    final container = ProviderContainer(
+      overrides: [
+        audioEngineProvider.overrideWithValue(engine),
+        databaseProvider.overrideWithValue(db),
+      ],
+    );
+    addTearDown(container.dispose);
+    addTearDown(container.read(playbackProvider.notifier).shutdown);
+
+    await container.read(playbackProvider.notifier).playAll([_track]);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(
+          locale: Locale('ru'),
+          supportedLocales: AppLocalizations.supportedLocales,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          home: Scaffold(
+            body: SizedBox(
+              width: 600,
+              height: 600,
+              child: LyricsPanel(track: _track, embedded: true),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final panelRect = tester.getRect(find.byType(LyricsPanel));
+    final texts = tester
+        .widgetList<Text>(
+          find.descendant(
+            of: find.byType(LyricsPanel),
+            matching: find.byType(Text),
+          ),
+        )
+        .where((text) => (text.data ?? '').isNotEmpty)
+        .toList();
+    // The long line is wrapped explicitly onto several single-line widgets,
+    // all left-aligned and inside the panel bounds.
+    expect(texts.length, greaterThanOrEqualTo(2));
+    for (final text in texts) {
+      expect(text.textAlign, TextAlign.left);
+      final rect = tester.getRect(find.byWidget(text));
+      expect(rect.left, greaterThanOrEqualTo(panelRect.left - 0.5));
+      expect(rect.right, lessThanOrEqualTo(panelRect.right + 0.5));
+    }
+    final combined = texts.map((text) => text.data!).join(' ');
+    expect(combined.replaceAll(RegExp(r'\s+'), ' '), longLine);
+    final size = tester.getSize(
+      find
+          .ancestor(
+            of: find.byWidget(texts.first),
+            matching: find.byType(Column),
+          )
+          .first,
+    );
+    // The long line wraps onto at least two lines.
+    expect(size.height, greaterThan(2 * 31 * 1.35 * 0.9));
+    expect(tester.takeException(), isNull);
+  });
 }

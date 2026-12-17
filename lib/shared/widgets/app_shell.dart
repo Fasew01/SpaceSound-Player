@@ -1,4 +1,3 @@
-import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -6,7 +5,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:spacesound/core/i18n/generated/app_localizations.dart';
 import 'package:spacesound/features/player/playback_controller.dart';
 import 'package:spacesound/features/player/presentation/mini_player.dart';
-import 'package:spacesound/shared/motion/spring_motion.dart';
 
 /// Width from which the bottom bar becomes a left rail (section 8.2).
 const double _railBreakpoint = 900;
@@ -25,16 +23,21 @@ class AppShell extends ConsumerStatefulWidget {
 
 class _AppShellState extends ConsumerState<AppShell>
     with SingleTickerProviderStateMixin {
+  static const Duration _tabDuration = Duration(milliseconds: 200);
+
   late final AnimationController _tabFade = AnimationController(
     vsync: this,
-    duration: Motion.base,
+    duration: _tabDuration,
     value: 1,
   );
   late final Animation<double> _tabCurve = CurvedAnimation(
     parent: _tabFade,
-    curve: Motion.settle,
+    curve: Curves.easeOutCubic,
   );
-  int _lastIndex = 0;
+  late final Animation<Offset> _tabSlide = Tween<Offset>(
+    begin: const Offset(0, 0.012),
+    end: Offset.zero,
+  ).animate(_tabCurve);
   bool _collapsed = false;
 
   @override
@@ -69,13 +72,14 @@ class _AppShellState extends ConsumerState<AppShell>
     super.dispose();
   }
 
-  /// Fades and lifts the new tab in; the branch state stays alive.
-  void _syncTabAnimation(int index) {
-    if (index == _lastIndex) return;
-    _lastIndex = index;
-    SchedulerBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _tabFade.forward(from: 0.35);
-    });
+  @override
+  void didUpdateWidget(covariant AppShell oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.navigationShell.currentIndex !=
+        oldWidget.navigationShell.currentIndex) {
+      // Reset before this frame paints, so the new tab never flashes at 100%.
+      _tabFade.forward(from: 0);
+    }
   }
 
   void _select(int index) => widget.navigationShell.goBranch(
@@ -84,15 +88,10 @@ class _AppShellState extends ConsumerState<AppShell>
   );
 
   Widget _animatedTab(Widget child) {
-    return FadeTransition(
-      opacity: _tabCurve,
-      child: AnimatedBuilder(
-        animation: _tabCurve,
-        builder: (context, inner) => Transform.scale(
-          scale: 0.985 + 0.015 * _tabCurve.value,
-          child: inner,
-        ),
-        child: child,
+    return RepaintBoundary(
+      child: FadeTransition(
+        opacity: _tabCurve,
+        child: SlideTransition(position: _tabSlide, child: child),
       ),
     );
   }
@@ -103,7 +102,6 @@ class _AppShellState extends ConsumerState<AppShell>
     final hasTrack = ref.watch(
       playbackProvider.select((state) => state.current != null),
     );
-    _syncTabAnimation(widget.navigationShell.currentIndex);
     final tabs = <_Tab>[
       _Tab(Icons.rocket_launch_outlined, Icons.rocket_launch, l10n.navMySpace),
       _Tab(Icons.search_outlined, Icons.search, l10n.navSearch),
@@ -254,13 +252,13 @@ class _DesktopSidebar extends StatelessWidget {
     return AnimatedContainer(
       duration: const Duration(milliseconds: 220),
       curve: Curves.easeInOut,
-      width: collapsed ? 72 : 240,
+      width: collapsed ? 78 : 272,
       color: colors.surfaceContainer,
       padding: EdgeInsets.fromLTRB(
-        collapsed ? 8 : 14,
+        collapsed ? 10 : 18,
+        20,
+        collapsed ? 10 : 18,
         16,
-        collapsed ? 8 : 14,
-        12,
       ),
       child: ClipRect(
         child: Column(
@@ -268,35 +266,39 @@ class _DesktopSidebar extends StatelessWidget {
           children: [
             if (!collapsed)
               Padding(
-                padding: const EdgeInsets.fromLTRB(8, 0, 8, 20),
+                padding: const EdgeInsets.fromLTRB(10, 0, 10, 24),
                 child: Row(
                   children: [
                     Image.asset(
                       'assets/brand/app_icon_transparent.png',
-                      width: 28,
-                      height: 28,
+                      width: 34,
+                      height: 34,
                     ),
-                    const SizedBox(width: 10),
-                    Text(
-                      'SpaceSound',
-                      style: Theme.of(context).textTheme.titleMedium
-                          ?.copyWith(fontWeight: FontWeight.w700),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        'SpaceSound',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.titleLarge
+                            ?.copyWith(fontWeight: FontWeight.w800),
+                      ),
                     ),
                   ],
                 ),
               )
             else
               Padding(
-                padding: const EdgeInsets.only(bottom: 16),
+                padding: const EdgeInsets.only(bottom: 20),
                 child: Image.asset(
                   'assets/brand/app_icon_transparent.png',
-                  width: 28,
-                  height: 28,
+                  width: 32,
+                  height: 32,
                 ),
               ),
             for (var index = 0; index < tabs.length; index++)
               Padding(
-                padding: const EdgeInsets.only(bottom: 6),
+                padding: const EdgeInsets.only(bottom: 8),
                 child: Tooltip(
                   message: collapsed ? tabs[index].label : '',
                   child: _SidebarItem(
@@ -348,14 +350,14 @@ class _SidebarItem extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     return Material(
       color: selected ? colors.primaryContainer : Colors.transparent,
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(14),
       child: InkWell(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(14),
         onTap: onTap,
         child: Padding(
           padding: EdgeInsets.symmetric(
-            horizontal: collapsed ? 8 : 12,
-            vertical: 10,
+            horizontal: collapsed ? 8 : 14,
+            vertical: 13,
           ),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.start,
@@ -365,7 +367,7 @@ class _SidebarItem extends StatelessWidget {
                 child: Center(
                   child: Icon(
                     icon,
-                    size: 22,
+                    size: 24,
                     color: selected
                         ? colors.onPrimaryContainer
                         : colors.onSurface,
@@ -373,25 +375,18 @@ class _SidebarItem extends StatelessWidget {
                 ),
               ),
               if (!collapsed)
-                if (!collapsed)
-                  Expanded(
-                    child: AnimatedOpacity(
-                      opacity: 1,
-                      duration: const Duration(milliseconds: 120),
-                      child: Text(
-                        label,
-                        maxLines: 1,
-                        softWrap: false,
-                        overflow: TextOverflow.fade,
-                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                          fontWeight: selected
-                              ? FontWeight.w700
-                              : FontWeight.w500,
-                          color: selected ? colors.onPrimaryContainer : null,
-                        ),
-                      ),
+                Expanded(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.fade,
+                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                      color: selected ? colors.onPrimaryContainer : null,
                     ),
                   ),
+                ),
             ],
           ),
         ),

@@ -830,6 +830,1123 @@ class LikesCompanion extends UpdateCompanion<Like> {
   }
 }
 
+class $DislikesTable extends Dislikes with TableInfo<$DislikesTable, Dislike> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $DislikesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _sourceMeta = const VerificationMeta('source');
+  @override
+  late final GeneratedColumn<String> source = GeneratedColumn<String>(
+    'source',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _sourceIdMeta = const VerificationMeta(
+    'sourceId',
+  );
+  @override
+  late final GeneratedColumn<String> sourceId = GeneratedColumn<String>(
+    'source_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _titleMeta = const VerificationMeta('title');
+  @override
+  late final GeneratedColumn<String> title = GeneratedColumn<String>(
+    'title',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _artistMeta = const VerificationMeta('artist');
+  @override
+  late final GeneratedColumn<String> artist = GeneratedColumn<String>(
+    'artist',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _artworkUrlMeta = const VerificationMeta(
+    'artworkUrl',
+  );
+  @override
+  late final GeneratedColumn<String> artworkUrl = GeneratedColumn<String>(
+    'artwork_url',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _fingerprintMeta = const VerificationMeta(
+    'fingerprint',
+  );
+  @override
+  late final GeneratedColumn<String> fingerprint = GeneratedColumn<String>(
+    'fingerprint',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _genreMeta = const VerificationMeta('genre');
+  @override
+  late final GeneratedColumn<String> genre = GeneratedColumn<String>(
+    'genre',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _tagsMeta = const VerificationMeta('tags');
+  @override
+  late final GeneratedColumn<String> tags = GeneratedColumn<String>(
+    'tags',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _dislikedAtMeta = const VerificationMeta(
+    'dislikedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> dislikedAt = GeneratedColumn<DateTime>(
+    'disliked_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    source,
+    sourceId,
+    title,
+    artist,
+    artworkUrl,
+    fingerprint,
+    genre,
+    tags,
+    dislikedAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'dislikes';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<Dislike> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('source')) {
+      context.handle(
+        _sourceMeta,
+        source.isAcceptableOrUnknown(data['source']!, _sourceMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_sourceMeta);
+    }
+    if (data.containsKey('source_id')) {
+      context.handle(
+        _sourceIdMeta,
+        sourceId.isAcceptableOrUnknown(data['source_id']!, _sourceIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_sourceIdMeta);
+    }
+    if (data.containsKey('title')) {
+      context.handle(
+        _titleMeta,
+        title.isAcceptableOrUnknown(data['title']!, _titleMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_titleMeta);
+    }
+    if (data.containsKey('artist')) {
+      context.handle(
+        _artistMeta,
+        artist.isAcceptableOrUnknown(data['artist']!, _artistMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_artistMeta);
+    }
+    if (data.containsKey('artwork_url')) {
+      context.handle(
+        _artworkUrlMeta,
+        artworkUrl.isAcceptableOrUnknown(data['artwork_url']!, _artworkUrlMeta),
+      );
+    }
+    if (data.containsKey('fingerprint')) {
+      context.handle(
+        _fingerprintMeta,
+        fingerprint.isAcceptableOrUnknown(
+          data['fingerprint']!,
+          _fingerprintMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_fingerprintMeta);
+    }
+    if (data.containsKey('genre')) {
+      context.handle(
+        _genreMeta,
+        genre.isAcceptableOrUnknown(data['genre']!, _genreMeta),
+      );
+    }
+    if (data.containsKey('tags')) {
+      context.handle(
+        _tagsMeta,
+        tags.isAcceptableOrUnknown(data['tags']!, _tagsMeta),
+      );
+    }
+    if (data.containsKey('disliked_at')) {
+      context.handle(
+        _dislikedAtMeta,
+        dislikedAt.isAcceptableOrUnknown(data['disliked_at']!, _dislikedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_dislikedAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {source, sourceId};
+  @override
+  Dislike map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return Dislike(
+      source: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}source'],
+      )!,
+      sourceId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}source_id'],
+      )!,
+      title: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}title'],
+      )!,
+      artist: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}artist'],
+      )!,
+      artworkUrl: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}artwork_url'],
+      ),
+      fingerprint: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}fingerprint'],
+      )!,
+      genre: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}genre'],
+      ),
+      tags: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}tags'],
+      ),
+      dislikedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}disliked_at'],
+      )!,
+    );
+  }
+
+  @override
+  $DislikesTable createAlias(String alias) {
+    return $DislikesTable(attachedDatabase, alias);
+  }
+}
+
+class Dislike extends DataClass implements Insertable<Dislike> {
+  /// Source name.
+  final String source;
+
+  /// Track id inside the source.
+  final String sourceId;
+
+  /// Track title.
+  final String title;
+
+  /// Artist.
+  final String artist;
+
+  /// Square cover image URL, when known.
+  final String? artworkUrl;
+
+  /// Normalised `artist|title` fingerprint used to drop reuploads too.
+  final String fingerprint;
+
+  /// Genre reported by the source, when known.
+  final String? genre;
+
+  /// Comma-separated tags reported by the source, when known.
+  final String? tags;
+
+  /// When the track was disliked.
+  final DateTime dislikedAt;
+  const Dislike({
+    required this.source,
+    required this.sourceId,
+    required this.title,
+    required this.artist,
+    this.artworkUrl,
+    required this.fingerprint,
+    this.genre,
+    this.tags,
+    required this.dislikedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['source'] = Variable<String>(source);
+    map['source_id'] = Variable<String>(sourceId);
+    map['title'] = Variable<String>(title);
+    map['artist'] = Variable<String>(artist);
+    if (!nullToAbsent || artworkUrl != null) {
+      map['artwork_url'] = Variable<String>(artworkUrl);
+    }
+    map['fingerprint'] = Variable<String>(fingerprint);
+    if (!nullToAbsent || genre != null) {
+      map['genre'] = Variable<String>(genre);
+    }
+    if (!nullToAbsent || tags != null) {
+      map['tags'] = Variable<String>(tags);
+    }
+    map['disliked_at'] = Variable<DateTime>(dislikedAt);
+    return map;
+  }
+
+  DislikesCompanion toCompanion(bool nullToAbsent) {
+    return DislikesCompanion(
+      source: Value(source),
+      sourceId: Value(sourceId),
+      title: Value(title),
+      artist: Value(artist),
+      artworkUrl: artworkUrl == null && nullToAbsent
+          ? const Value.absent()
+          : Value(artworkUrl),
+      fingerprint: Value(fingerprint),
+      genre: genre == null && nullToAbsent
+          ? const Value.absent()
+          : Value(genre),
+      tags: tags == null && nullToAbsent ? const Value.absent() : Value(tags),
+      dislikedAt: Value(dislikedAt),
+    );
+  }
+
+  factory Dislike.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return Dislike(
+      source: serializer.fromJson<String>(json['source']),
+      sourceId: serializer.fromJson<String>(json['sourceId']),
+      title: serializer.fromJson<String>(json['title']),
+      artist: serializer.fromJson<String>(json['artist']),
+      artworkUrl: serializer.fromJson<String?>(json['artworkUrl']),
+      fingerprint: serializer.fromJson<String>(json['fingerprint']),
+      genre: serializer.fromJson<String?>(json['genre']),
+      tags: serializer.fromJson<String?>(json['tags']),
+      dislikedAt: serializer.fromJson<DateTime>(json['dislikedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'source': serializer.toJson<String>(source),
+      'sourceId': serializer.toJson<String>(sourceId),
+      'title': serializer.toJson<String>(title),
+      'artist': serializer.toJson<String>(artist),
+      'artworkUrl': serializer.toJson<String?>(artworkUrl),
+      'fingerprint': serializer.toJson<String>(fingerprint),
+      'genre': serializer.toJson<String?>(genre),
+      'tags': serializer.toJson<String?>(tags),
+      'dislikedAt': serializer.toJson<DateTime>(dislikedAt),
+    };
+  }
+
+  Dislike copyWith({
+    String? source,
+    String? sourceId,
+    String? title,
+    String? artist,
+    Value<String?> artworkUrl = const Value.absent(),
+    String? fingerprint,
+    Value<String?> genre = const Value.absent(),
+    Value<String?> tags = const Value.absent(),
+    DateTime? dislikedAt,
+  }) => Dislike(
+    source: source ?? this.source,
+    sourceId: sourceId ?? this.sourceId,
+    title: title ?? this.title,
+    artist: artist ?? this.artist,
+    artworkUrl: artworkUrl.present ? artworkUrl.value : this.artworkUrl,
+    fingerprint: fingerprint ?? this.fingerprint,
+    genre: genre.present ? genre.value : this.genre,
+    tags: tags.present ? tags.value : this.tags,
+    dislikedAt: dislikedAt ?? this.dislikedAt,
+  );
+  Dislike copyWithCompanion(DislikesCompanion data) {
+    return Dislike(
+      source: data.source.present ? data.source.value : this.source,
+      sourceId: data.sourceId.present ? data.sourceId.value : this.sourceId,
+      title: data.title.present ? data.title.value : this.title,
+      artist: data.artist.present ? data.artist.value : this.artist,
+      artworkUrl: data.artworkUrl.present
+          ? data.artworkUrl.value
+          : this.artworkUrl,
+      fingerprint: data.fingerprint.present
+          ? data.fingerprint.value
+          : this.fingerprint,
+      genre: data.genre.present ? data.genre.value : this.genre,
+      tags: data.tags.present ? data.tags.value : this.tags,
+      dislikedAt: data.dislikedAt.present
+          ? data.dislikedAt.value
+          : this.dislikedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('Dislike(')
+          ..write('source: $source, ')
+          ..write('sourceId: $sourceId, ')
+          ..write('title: $title, ')
+          ..write('artist: $artist, ')
+          ..write('artworkUrl: $artworkUrl, ')
+          ..write('fingerprint: $fingerprint, ')
+          ..write('genre: $genre, ')
+          ..write('tags: $tags, ')
+          ..write('dislikedAt: $dislikedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    source,
+    sourceId,
+    title,
+    artist,
+    artworkUrl,
+    fingerprint,
+    genre,
+    tags,
+    dislikedAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is Dislike &&
+          other.source == this.source &&
+          other.sourceId == this.sourceId &&
+          other.title == this.title &&
+          other.artist == this.artist &&
+          other.artworkUrl == this.artworkUrl &&
+          other.fingerprint == this.fingerprint &&
+          other.genre == this.genre &&
+          other.tags == this.tags &&
+          other.dislikedAt == this.dislikedAt);
+}
+
+class DislikesCompanion extends UpdateCompanion<Dislike> {
+  final Value<String> source;
+  final Value<String> sourceId;
+  final Value<String> title;
+  final Value<String> artist;
+  final Value<String?> artworkUrl;
+  final Value<String> fingerprint;
+  final Value<String?> genre;
+  final Value<String?> tags;
+  final Value<DateTime> dislikedAt;
+  final Value<int> rowid;
+  const DislikesCompanion({
+    this.source = const Value.absent(),
+    this.sourceId = const Value.absent(),
+    this.title = const Value.absent(),
+    this.artist = const Value.absent(),
+    this.artworkUrl = const Value.absent(),
+    this.fingerprint = const Value.absent(),
+    this.genre = const Value.absent(),
+    this.tags = const Value.absent(),
+    this.dislikedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  DislikesCompanion.insert({
+    required String source,
+    required String sourceId,
+    required String title,
+    required String artist,
+    this.artworkUrl = const Value.absent(),
+    required String fingerprint,
+    this.genre = const Value.absent(),
+    this.tags = const Value.absent(),
+    required DateTime dislikedAt,
+    this.rowid = const Value.absent(),
+  }) : source = Value(source),
+       sourceId = Value(sourceId),
+       title = Value(title),
+       artist = Value(artist),
+       fingerprint = Value(fingerprint),
+       dislikedAt = Value(dislikedAt);
+  static Insertable<Dislike> custom({
+    Expression<String>? source,
+    Expression<String>? sourceId,
+    Expression<String>? title,
+    Expression<String>? artist,
+    Expression<String>? artworkUrl,
+    Expression<String>? fingerprint,
+    Expression<String>? genre,
+    Expression<String>? tags,
+    Expression<DateTime>? dislikedAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (source != null) 'source': source,
+      if (sourceId != null) 'source_id': sourceId,
+      if (title != null) 'title': title,
+      if (artist != null) 'artist': artist,
+      if (artworkUrl != null) 'artwork_url': artworkUrl,
+      if (fingerprint != null) 'fingerprint': fingerprint,
+      if (genre != null) 'genre': genre,
+      if (tags != null) 'tags': tags,
+      if (dislikedAt != null) 'disliked_at': dislikedAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  DislikesCompanion copyWith({
+    Value<String>? source,
+    Value<String>? sourceId,
+    Value<String>? title,
+    Value<String>? artist,
+    Value<String?>? artworkUrl,
+    Value<String>? fingerprint,
+    Value<String?>? genre,
+    Value<String?>? tags,
+    Value<DateTime>? dislikedAt,
+    Value<int>? rowid,
+  }) {
+    return DislikesCompanion(
+      source: source ?? this.source,
+      sourceId: sourceId ?? this.sourceId,
+      title: title ?? this.title,
+      artist: artist ?? this.artist,
+      artworkUrl: artworkUrl ?? this.artworkUrl,
+      fingerprint: fingerprint ?? this.fingerprint,
+      genre: genre ?? this.genre,
+      tags: tags ?? this.tags,
+      dislikedAt: dislikedAt ?? this.dislikedAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (source.present) {
+      map['source'] = Variable<String>(source.value);
+    }
+    if (sourceId.present) {
+      map['source_id'] = Variable<String>(sourceId.value);
+    }
+    if (title.present) {
+      map['title'] = Variable<String>(title.value);
+    }
+    if (artist.present) {
+      map['artist'] = Variable<String>(artist.value);
+    }
+    if (artworkUrl.present) {
+      map['artwork_url'] = Variable<String>(artworkUrl.value);
+    }
+    if (fingerprint.present) {
+      map['fingerprint'] = Variable<String>(fingerprint.value);
+    }
+    if (genre.present) {
+      map['genre'] = Variable<String>(genre.value);
+    }
+    if (tags.present) {
+      map['tags'] = Variable<String>(tags.value);
+    }
+    if (dislikedAt.present) {
+      map['disliked_at'] = Variable<DateTime>(dislikedAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('DislikesCompanion(')
+          ..write('source: $source, ')
+          ..write('sourceId: $sourceId, ')
+          ..write('title: $title, ')
+          ..write('artist: $artist, ')
+          ..write('artworkUrl: $artworkUrl, ')
+          ..write('fingerprint: $fingerprint, ')
+          ..write('genre: $genre, ')
+          ..write('tags: $tags, ')
+          ..write('dislikedAt: $dislikedAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $LikedArtistsTable extends LikedArtists
+    with TableInfo<$LikedArtistsTable, LikedArtist> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $LikedArtistsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _keyMeta = const VerificationMeta('key');
+  @override
+  late final GeneratedColumn<String> key = GeneratedColumn<String>(
+    'key',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _nameMeta = const VerificationMeta('name');
+  @override
+  late final GeneratedColumn<String> name = GeneratedColumn<String>(
+    'name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _likedAtMeta = const VerificationMeta(
+    'likedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> likedAt = GeneratedColumn<DateTime>(
+    'liked_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [key, name, likedAt];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'liked_artists';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<LikedArtist> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('key')) {
+      context.handle(
+        _keyMeta,
+        key.isAcceptableOrUnknown(data['key']!, _keyMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_keyMeta);
+    }
+    if (data.containsKey('name')) {
+      context.handle(
+        _nameMeta,
+        name.isAcceptableOrUnknown(data['name']!, _nameMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_nameMeta);
+    }
+    if (data.containsKey('liked_at')) {
+      context.handle(
+        _likedAtMeta,
+        likedAt.isAcceptableOrUnknown(data['liked_at']!, _likedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_likedAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {key};
+  @override
+  LikedArtist map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return LikedArtist(
+      key: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}key'],
+      )!,
+      name: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}name'],
+      )!,
+      likedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}liked_at'],
+      )!,
+    );
+  }
+
+  @override
+  $LikedArtistsTable createAlias(String alias) {
+    return $LikedArtistsTable(attachedDatabase, alias);
+  }
+}
+
+class LikedArtist extends DataClass implements Insertable<LikedArtist> {
+  /// Normalised artist key.
+  final String key;
+
+  /// Artist name as shown on the page.
+  final String name;
+
+  /// When the artist was liked.
+  final DateTime likedAt;
+  const LikedArtist({
+    required this.key,
+    required this.name,
+    required this.likedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['key'] = Variable<String>(key);
+    map['name'] = Variable<String>(name);
+    map['liked_at'] = Variable<DateTime>(likedAt);
+    return map;
+  }
+
+  LikedArtistsCompanion toCompanion(bool nullToAbsent) {
+    return LikedArtistsCompanion(
+      key: Value(key),
+      name: Value(name),
+      likedAt: Value(likedAt),
+    );
+  }
+
+  factory LikedArtist.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return LikedArtist(
+      key: serializer.fromJson<String>(json['key']),
+      name: serializer.fromJson<String>(json['name']),
+      likedAt: serializer.fromJson<DateTime>(json['likedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'key': serializer.toJson<String>(key),
+      'name': serializer.toJson<String>(name),
+      'likedAt': serializer.toJson<DateTime>(likedAt),
+    };
+  }
+
+  LikedArtist copyWith({String? key, String? name, DateTime? likedAt}) =>
+      LikedArtist(
+        key: key ?? this.key,
+        name: name ?? this.name,
+        likedAt: likedAt ?? this.likedAt,
+      );
+  LikedArtist copyWithCompanion(LikedArtistsCompanion data) {
+    return LikedArtist(
+      key: data.key.present ? data.key.value : this.key,
+      name: data.name.present ? data.name.value : this.name,
+      likedAt: data.likedAt.present ? data.likedAt.value : this.likedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('LikedArtist(')
+          ..write('key: $key, ')
+          ..write('name: $name, ')
+          ..write('likedAt: $likedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(key, name, likedAt);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is LikedArtist &&
+          other.key == this.key &&
+          other.name == this.name &&
+          other.likedAt == this.likedAt);
+}
+
+class LikedArtistsCompanion extends UpdateCompanion<LikedArtist> {
+  final Value<String> key;
+  final Value<String> name;
+  final Value<DateTime> likedAt;
+  final Value<int> rowid;
+  const LikedArtistsCompanion({
+    this.key = const Value.absent(),
+    this.name = const Value.absent(),
+    this.likedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  LikedArtistsCompanion.insert({
+    required String key,
+    required String name,
+    required DateTime likedAt,
+    this.rowid = const Value.absent(),
+  }) : key = Value(key),
+       name = Value(name),
+       likedAt = Value(likedAt);
+  static Insertable<LikedArtist> custom({
+    Expression<String>? key,
+    Expression<String>? name,
+    Expression<DateTime>? likedAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (key != null) 'key': key,
+      if (name != null) 'name': name,
+      if (likedAt != null) 'liked_at': likedAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  LikedArtistsCompanion copyWith({
+    Value<String>? key,
+    Value<String>? name,
+    Value<DateTime>? likedAt,
+    Value<int>? rowid,
+  }) {
+    return LikedArtistsCompanion(
+      key: key ?? this.key,
+      name: name ?? this.name,
+      likedAt: likedAt ?? this.likedAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (key.present) {
+      map['key'] = Variable<String>(key.value);
+    }
+    if (name.present) {
+      map['name'] = Variable<String>(name.value);
+    }
+    if (likedAt.present) {
+      map['liked_at'] = Variable<DateTime>(likedAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('LikedArtistsCompanion(')
+          ..write('key: $key, ')
+          ..write('name: $name, ')
+          ..write('likedAt: $likedAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $DislikedArtistsTable extends DislikedArtists
+    with TableInfo<$DislikedArtistsTable, DislikedArtist> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $DislikedArtistsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _keyMeta = const VerificationMeta('key');
+  @override
+  late final GeneratedColumn<String> key = GeneratedColumn<String>(
+    'key',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _nameMeta = const VerificationMeta('name');
+  @override
+  late final GeneratedColumn<String> name = GeneratedColumn<String>(
+    'name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _dislikedAtMeta = const VerificationMeta(
+    'dislikedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> dislikedAt = GeneratedColumn<DateTime>(
+    'disliked_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [key, name, dislikedAt];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'disliked_artists';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<DislikedArtist> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('key')) {
+      context.handle(
+        _keyMeta,
+        key.isAcceptableOrUnknown(data['key']!, _keyMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_keyMeta);
+    }
+    if (data.containsKey('name')) {
+      context.handle(
+        _nameMeta,
+        name.isAcceptableOrUnknown(data['name']!, _nameMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_nameMeta);
+    }
+    if (data.containsKey('disliked_at')) {
+      context.handle(
+        _dislikedAtMeta,
+        dislikedAt.isAcceptableOrUnknown(data['disliked_at']!, _dislikedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_dislikedAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {key};
+  @override
+  DislikedArtist map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return DislikedArtist(
+      key: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}key'],
+      )!,
+      name: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}name'],
+      )!,
+      dislikedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}disliked_at'],
+      )!,
+    );
+  }
+
+  @override
+  $DislikedArtistsTable createAlias(String alias) {
+    return $DislikedArtistsTable(attachedDatabase, alias);
+  }
+}
+
+class DislikedArtist extends DataClass implements Insertable<DislikedArtist> {
+  /// Normalised artist key.
+  final String key;
+
+  /// Artist name as shown on the page.
+  final String name;
+
+  /// When the artist was disliked.
+  final DateTime dislikedAt;
+  const DislikedArtist({
+    required this.key,
+    required this.name,
+    required this.dislikedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['key'] = Variable<String>(key);
+    map['name'] = Variable<String>(name);
+    map['disliked_at'] = Variable<DateTime>(dislikedAt);
+    return map;
+  }
+
+  DislikedArtistsCompanion toCompanion(bool nullToAbsent) {
+    return DislikedArtistsCompanion(
+      key: Value(key),
+      name: Value(name),
+      dislikedAt: Value(dislikedAt),
+    );
+  }
+
+  factory DislikedArtist.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return DislikedArtist(
+      key: serializer.fromJson<String>(json['key']),
+      name: serializer.fromJson<String>(json['name']),
+      dislikedAt: serializer.fromJson<DateTime>(json['dislikedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'key': serializer.toJson<String>(key),
+      'name': serializer.toJson<String>(name),
+      'dislikedAt': serializer.toJson<DateTime>(dislikedAt),
+    };
+  }
+
+  DislikedArtist copyWith({String? key, String? name, DateTime? dislikedAt}) =>
+      DislikedArtist(
+        key: key ?? this.key,
+        name: name ?? this.name,
+        dislikedAt: dislikedAt ?? this.dislikedAt,
+      );
+  DislikedArtist copyWithCompanion(DislikedArtistsCompanion data) {
+    return DislikedArtist(
+      key: data.key.present ? data.key.value : this.key,
+      name: data.name.present ? data.name.value : this.name,
+      dislikedAt: data.dislikedAt.present
+          ? data.dislikedAt.value
+          : this.dislikedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('DislikedArtist(')
+          ..write('key: $key, ')
+          ..write('name: $name, ')
+          ..write('dislikedAt: $dislikedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(key, name, dislikedAt);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is DislikedArtist &&
+          other.key == this.key &&
+          other.name == this.name &&
+          other.dislikedAt == this.dislikedAt);
+}
+
+class DislikedArtistsCompanion extends UpdateCompanion<DislikedArtist> {
+  final Value<String> key;
+  final Value<String> name;
+  final Value<DateTime> dislikedAt;
+  final Value<int> rowid;
+  const DislikedArtistsCompanion({
+    this.key = const Value.absent(),
+    this.name = const Value.absent(),
+    this.dislikedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  DislikedArtistsCompanion.insert({
+    required String key,
+    required String name,
+    required DateTime dislikedAt,
+    this.rowid = const Value.absent(),
+  }) : key = Value(key),
+       name = Value(name),
+       dislikedAt = Value(dislikedAt);
+  static Insertable<DislikedArtist> custom({
+    Expression<String>? key,
+    Expression<String>? name,
+    Expression<DateTime>? dislikedAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (key != null) 'key': key,
+      if (name != null) 'name': name,
+      if (dislikedAt != null) 'disliked_at': dislikedAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  DislikedArtistsCompanion copyWith({
+    Value<String>? key,
+    Value<String>? name,
+    Value<DateTime>? dislikedAt,
+    Value<int>? rowid,
+  }) {
+    return DislikedArtistsCompanion(
+      key: key ?? this.key,
+      name: name ?? this.name,
+      dislikedAt: dislikedAt ?? this.dislikedAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (key.present) {
+      map['key'] = Variable<String>(key.value);
+    }
+    if (name.present) {
+      map['name'] = Variable<String>(name.value);
+    }
+    if (dislikedAt.present) {
+      map['disliked_at'] = Variable<DateTime>(dislikedAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('DislikedArtistsCompanion(')
+          ..write('key: $key, ')
+          ..write('name: $name, ')
+          ..write('dislikedAt: $dislikedAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 class $QueueItemsTable extends QueueItems
     with TableInfo<$QueueItemsTable, QueueItem> {
   @override
@@ -1647,8 +2764,36 @@ class $UserPlaylistsTable extends UserPlaylists
     type: DriftSqlType.dateTime,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _pinnedOrderMeta = const VerificationMeta(
+    'pinnedOrder',
+  );
   @override
-  List<GeneratedColumn> get $columns => [id, name, createdAt];
+  late final GeneratedColumn<int> pinnedOrder = GeneratedColumn<int>(
+    'pinned_order',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _coverPathMeta = const VerificationMeta(
+    'coverPath',
+  );
+  @override
+  late final GeneratedColumn<String> coverPath = GeneratedColumn<String>(
+    'cover_path',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    name,
+    createdAt,
+    pinnedOrder,
+    coverPath,
+  ];
   @override
   String get aliasedName => _alias ?? actualTableName;
   @override
@@ -1680,6 +2825,21 @@ class $UserPlaylistsTable extends UserPlaylists
     } else if (isInserting) {
       context.missing(_createdAtMeta);
     }
+    if (data.containsKey('pinned_order')) {
+      context.handle(
+        _pinnedOrderMeta,
+        pinnedOrder.isAcceptableOrUnknown(
+          data['pinned_order']!,
+          _pinnedOrderMeta,
+        ),
+      );
+    }
+    if (data.containsKey('cover_path')) {
+      context.handle(
+        _coverPathMeta,
+        coverPath.isAcceptableOrUnknown(data['cover_path']!, _coverPathMeta),
+      );
+    }
     return context;
   }
 
@@ -1701,6 +2861,14 @@ class $UserPlaylistsTable extends UserPlaylists
         DriftSqlType.dateTime,
         data['${effectivePrefix}created_at'],
       )!,
+      pinnedOrder: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}pinned_order'],
+      ),
+      coverPath: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}cover_path'],
+      ),
     );
   }
 
@@ -1719,10 +2887,18 @@ class UserPlaylist extends DataClass implements Insertable<UserPlaylist> {
 
   /// When the playlist was created.
   final DateTime createdAt;
+
+  /// Position on the home screen (0..2), or `null` when not pinned.
+  final int? pinnedOrder;
+
+  /// Local path of a custom cover image, when one is set.
+  final String? coverPath;
   const UserPlaylist({
     required this.id,
     required this.name,
     required this.createdAt,
+    this.pinnedOrder,
+    this.coverPath,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -1730,6 +2906,12 @@ class UserPlaylist extends DataClass implements Insertable<UserPlaylist> {
     map['id'] = Variable<int>(id);
     map['name'] = Variable<String>(name);
     map['created_at'] = Variable<DateTime>(createdAt);
+    if (!nullToAbsent || pinnedOrder != null) {
+      map['pinned_order'] = Variable<int>(pinnedOrder);
+    }
+    if (!nullToAbsent || coverPath != null) {
+      map['cover_path'] = Variable<String>(coverPath);
+    }
     return map;
   }
 
@@ -1738,6 +2920,12 @@ class UserPlaylist extends DataClass implements Insertable<UserPlaylist> {
       id: Value(id),
       name: Value(name),
       createdAt: Value(createdAt),
+      pinnedOrder: pinnedOrder == null && nullToAbsent
+          ? const Value.absent()
+          : Value(pinnedOrder),
+      coverPath: coverPath == null && nullToAbsent
+          ? const Value.absent()
+          : Value(coverPath),
     );
   }
 
@@ -1750,6 +2938,8 @@ class UserPlaylist extends DataClass implements Insertable<UserPlaylist> {
       id: serializer.fromJson<int>(json['id']),
       name: serializer.fromJson<String>(json['name']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+      pinnedOrder: serializer.fromJson<int?>(json['pinnedOrder']),
+      coverPath: serializer.fromJson<String?>(json['coverPath']),
     );
   }
   @override
@@ -1759,20 +2949,33 @@ class UserPlaylist extends DataClass implements Insertable<UserPlaylist> {
       'id': serializer.toJson<int>(id),
       'name': serializer.toJson<String>(name),
       'createdAt': serializer.toJson<DateTime>(createdAt),
+      'pinnedOrder': serializer.toJson<int?>(pinnedOrder),
+      'coverPath': serializer.toJson<String?>(coverPath),
     };
   }
 
-  UserPlaylist copyWith({int? id, String? name, DateTime? createdAt}) =>
-      UserPlaylist(
-        id: id ?? this.id,
-        name: name ?? this.name,
-        createdAt: createdAt ?? this.createdAt,
-      );
+  UserPlaylist copyWith({
+    int? id,
+    String? name,
+    DateTime? createdAt,
+    Value<int?> pinnedOrder = const Value.absent(),
+    Value<String?> coverPath = const Value.absent(),
+  }) => UserPlaylist(
+    id: id ?? this.id,
+    name: name ?? this.name,
+    createdAt: createdAt ?? this.createdAt,
+    pinnedOrder: pinnedOrder.present ? pinnedOrder.value : this.pinnedOrder,
+    coverPath: coverPath.present ? coverPath.value : this.coverPath,
+  );
   UserPlaylist copyWithCompanion(UserPlaylistsCompanion data) {
     return UserPlaylist(
       id: data.id.present ? data.id.value : this.id,
       name: data.name.present ? data.name.value : this.name,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      pinnedOrder: data.pinnedOrder.present
+          ? data.pinnedOrder.value
+          : this.pinnedOrder,
+      coverPath: data.coverPath.present ? data.coverPath.value : this.coverPath,
     );
   }
 
@@ -1781,46 +2984,60 @@ class UserPlaylist extends DataClass implements Insertable<UserPlaylist> {
     return (StringBuffer('UserPlaylist(')
           ..write('id: $id, ')
           ..write('name: $name, ')
-          ..write('createdAt: $createdAt')
+          ..write('createdAt: $createdAt, ')
+          ..write('pinnedOrder: $pinnedOrder, ')
+          ..write('coverPath: $coverPath')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(id, name, createdAt);
+  int get hashCode => Object.hash(id, name, createdAt, pinnedOrder, coverPath);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       (other is UserPlaylist &&
           other.id == this.id &&
           other.name == this.name &&
-          other.createdAt == this.createdAt);
+          other.createdAt == this.createdAt &&
+          other.pinnedOrder == this.pinnedOrder &&
+          other.coverPath == this.coverPath);
 }
 
 class UserPlaylistsCompanion extends UpdateCompanion<UserPlaylist> {
   final Value<int> id;
   final Value<String> name;
   final Value<DateTime> createdAt;
+  final Value<int?> pinnedOrder;
+  final Value<String?> coverPath;
   const UserPlaylistsCompanion({
     this.id = const Value.absent(),
     this.name = const Value.absent(),
     this.createdAt = const Value.absent(),
+    this.pinnedOrder = const Value.absent(),
+    this.coverPath = const Value.absent(),
   });
   UserPlaylistsCompanion.insert({
     this.id = const Value.absent(),
     required String name,
     required DateTime createdAt,
+    this.pinnedOrder = const Value.absent(),
+    this.coverPath = const Value.absent(),
   }) : name = Value(name),
        createdAt = Value(createdAt);
   static Insertable<UserPlaylist> custom({
     Expression<int>? id,
     Expression<String>? name,
     Expression<DateTime>? createdAt,
+    Expression<int>? pinnedOrder,
+    Expression<String>? coverPath,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
       if (name != null) 'name': name,
       if (createdAt != null) 'created_at': createdAt,
+      if (pinnedOrder != null) 'pinned_order': pinnedOrder,
+      if (coverPath != null) 'cover_path': coverPath,
     });
   }
 
@@ -1828,11 +3045,15 @@ class UserPlaylistsCompanion extends UpdateCompanion<UserPlaylist> {
     Value<int>? id,
     Value<String>? name,
     Value<DateTime>? createdAt,
+    Value<int?>? pinnedOrder,
+    Value<String?>? coverPath,
   }) {
     return UserPlaylistsCompanion(
       id: id ?? this.id,
       name: name ?? this.name,
       createdAt: createdAt ?? this.createdAt,
+      pinnedOrder: pinnedOrder ?? this.pinnedOrder,
+      coverPath: coverPath ?? this.coverPath,
     );
   }
 
@@ -1848,6 +3069,12 @@ class UserPlaylistsCompanion extends UpdateCompanion<UserPlaylist> {
     if (createdAt.present) {
       map['created_at'] = Variable<DateTime>(createdAt.value);
     }
+    if (pinnedOrder.present) {
+      map['pinned_order'] = Variable<int>(pinnedOrder.value);
+    }
+    if (coverPath.present) {
+      map['cover_path'] = Variable<String>(coverPath.value);
+    }
     return map;
   }
 
@@ -1856,7 +3083,9 @@ class UserPlaylistsCompanion extends UpdateCompanion<UserPlaylist> {
     return (StringBuffer('UserPlaylistsCompanion(')
           ..write('id: $id, ')
           ..write('name: $name, ')
-          ..write('createdAt: $createdAt')
+          ..write('createdAt: $createdAt, ')
+          ..write('pinnedOrder: $pinnedOrder, ')
+          ..write('coverPath: $coverPath')
           ..write(')'))
         .toString();
   }
@@ -2348,6 +3577,11 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
   late final $HistoryEntriesTable historyEntries = $HistoryEntriesTable(this);
   late final $LikesTable likes = $LikesTable(this);
+  late final $DislikesTable dislikes = $DislikesTable(this);
+  late final $LikedArtistsTable likedArtists = $LikedArtistsTable(this);
+  late final $DislikedArtistsTable dislikedArtists = $DislikedArtistsTable(
+    this,
+  );
   late final $QueueItemsTable queueItems = $QueueItemsTable(this);
   late final $LyricsCacheTable lyricsCache = $LyricsCacheTable(this);
   late final $UserPlaylistsTable userPlaylists = $UserPlaylistsTable(this);
@@ -2359,6 +3593,9 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   List<DatabaseSchemaEntity> get allSchemaEntities => [
     historyEntries,
     likes,
+    dislikes,
+    likedArtists,
+    dislikedArtists,
     queueItems,
     lyricsCache,
     userPlaylists,
@@ -2811,6 +4048,639 @@ typedef $$LikesTableProcessedTableManager =
       Like,
       PrefetchHooks Function()
     >;
+typedef $$DislikesTableCreateCompanionBuilder = DislikesCompanion Function({
+  required String source,
+  required String sourceId,
+  required String title,
+  required String artist,
+  Value<String?> artworkUrl,
+  required String fingerprint,
+  Value<String?> genre,
+  Value<String?> tags,
+  required DateTime dislikedAt,
+  Value<int> rowid,
+});
+typedef $$DislikesTableUpdateCompanionBuilder = DislikesCompanion Function({
+  Value<String> source,
+  Value<String> sourceId,
+  Value<String> title,
+  Value<String> artist,
+  Value<String?> artworkUrl,
+  Value<String> fingerprint,
+  Value<String?> genre,
+  Value<String?> tags,
+  Value<DateTime> dislikedAt,
+  Value<int> rowid,
+});
+
+class $$DislikesTableFilterComposer
+    extends Composer<_$AppDatabase, $DislikesTable> {
+  $$DislikesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get source => $composableBuilder(
+    column: $table.source,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get sourceId => $composableBuilder(
+    column: $table.sourceId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get title => $composableBuilder(
+    column: $table.title,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get artist => $composableBuilder(
+    column: $table.artist,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get artworkUrl => $composableBuilder(
+    column: $table.artworkUrl,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get fingerprint => $composableBuilder(
+    column: $table.fingerprint,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get genre => $composableBuilder(
+    column: $table.genre,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get tags => $composableBuilder(
+    column: $table.tags,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get dislikedAt => $composableBuilder(
+    column: $table.dislikedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$DislikesTableOrderingComposer
+    extends Composer<_$AppDatabase, $DislikesTable> {
+  $$DislikesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get source => $composableBuilder(
+    column: $table.source,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get sourceId => $composableBuilder(
+    column: $table.sourceId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get title => $composableBuilder(
+    column: $table.title,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get artist => $composableBuilder(
+    column: $table.artist,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get artworkUrl => $composableBuilder(
+    column: $table.artworkUrl,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get fingerprint => $composableBuilder(
+    column: $table.fingerprint,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get genre => $composableBuilder(
+    column: $table.genre,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get tags => $composableBuilder(
+    column: $table.tags,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get dislikedAt => $composableBuilder(
+    column: $table.dislikedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$DislikesTableAnnotationComposer
+    extends Composer<_$AppDatabase, $DislikesTable> {
+  $$DislikesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get source =>
+      $composableBuilder(column: $table.source, builder: (column) => column);
+
+  GeneratedColumn<String> get sourceId =>
+      $composableBuilder(column: $table.sourceId, builder: (column) => column);
+
+  GeneratedColumn<String> get title =>
+      $composableBuilder(column: $table.title, builder: (column) => column);
+
+  GeneratedColumn<String> get artist =>
+      $composableBuilder(column: $table.artist, builder: (column) => column);
+
+  GeneratedColumn<String> get artworkUrl => $composableBuilder(
+    column: $table.artworkUrl,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get fingerprint => $composableBuilder(
+    column: $table.fingerprint,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get genre =>
+      $composableBuilder(column: $table.genre, builder: (column) => column);
+
+  GeneratedColumn<String> get tags =>
+      $composableBuilder(column: $table.tags, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get dislikedAt => $composableBuilder(
+    column: $table.dislikedAt,
+    builder: (column) => column,
+  );
+}
+
+class $$DislikesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $DislikesTable,
+          Dislike,
+          $$DislikesTableFilterComposer,
+          $$DislikesTableOrderingComposer,
+          $$DislikesTableAnnotationComposer,
+          $$DislikesTableCreateCompanionBuilder,
+          $$DislikesTableUpdateCompanionBuilder,
+          (Dislike, BaseReferences<_$AppDatabase, $DislikesTable, Dislike>),
+          Dislike,
+          PrefetchHooks Function()
+        > {
+  $$DislikesTableTableManager(_$AppDatabase db, $DislikesTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$DislikesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$DislikesTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$DislikesTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> source = const Value.absent(),
+                Value<String> sourceId = const Value.absent(),
+                Value<String> title = const Value.absent(),
+                Value<String> artist = const Value.absent(),
+                Value<String?> artworkUrl = const Value.absent(),
+                Value<String> fingerprint = const Value.absent(),
+                Value<String?> genre = const Value.absent(),
+                Value<String?> tags = const Value.absent(),
+                Value<DateTime> dislikedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => DislikesCompanion(
+                source: source,
+                sourceId: sourceId,
+                title: title,
+                artist: artist,
+                artworkUrl: artworkUrl,
+                fingerprint: fingerprint,
+                genre: genre,
+                tags: tags,
+                dislikedAt: dislikedAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String source,
+                required String sourceId,
+                required String title,
+                required String artist,
+                Value<String?> artworkUrl = const Value.absent(),
+                required String fingerprint,
+                Value<String?> genre = const Value.absent(),
+                Value<String?> tags = const Value.absent(),
+                required DateTime dislikedAt,
+                Value<int> rowid = const Value.absent(),
+              }) => DislikesCompanion.insert(
+                source: source,
+                sourceId: sourceId,
+                title: title,
+                artist: artist,
+                artworkUrl: artworkUrl,
+                fingerprint: fingerprint,
+                genre: genre,
+                tags: tags,
+                dislikedAt: dislikedAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$DislikesTable, Dislike>(table),
+                  BaseReferences<_$AppDatabase, $DislikesTable, Dislike>(
+                    db,
+                    table,
+                    e,
+                  ),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$DislikesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $DislikesTable,
+      Dislike,
+      $$DislikesTableFilterComposer,
+      $$DislikesTableOrderingComposer,
+      $$DislikesTableAnnotationComposer,
+      $$DislikesTableCreateCompanionBuilder,
+      $$DislikesTableUpdateCompanionBuilder,
+      (Dislike, BaseReferences<_$AppDatabase, $DislikesTable, Dislike>),
+      Dislike,
+      PrefetchHooks Function()
+    >;
+typedef $$LikedArtistsTableCreateCompanionBuilder =
+    LikedArtistsCompanion Function({
+      required String key,
+      required String name,
+      required DateTime likedAt,
+      Value<int> rowid,
+    });
+typedef $$LikedArtistsTableUpdateCompanionBuilder =
+    LikedArtistsCompanion Function({
+      Value<String> key,
+      Value<String> name,
+      Value<DateTime> likedAt,
+      Value<int> rowid,
+    });
+
+class $$LikedArtistsTableFilterComposer
+    extends Composer<_$AppDatabase, $LikedArtistsTable> {
+  $$LikedArtistsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get key => $composableBuilder(
+    column: $table.key,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get likedAt => $composableBuilder(
+    column: $table.likedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$LikedArtistsTableOrderingComposer
+    extends Composer<_$AppDatabase, $LikedArtistsTable> {
+  $$LikedArtistsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get key => $composableBuilder(
+    column: $table.key,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get likedAt => $composableBuilder(
+    column: $table.likedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$LikedArtistsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $LikedArtistsTable> {
+  $$LikedArtistsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get key =>
+      $composableBuilder(column: $table.key, builder: (column) => column);
+
+  GeneratedColumn<String> get name =>
+      $composableBuilder(column: $table.name, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get likedAt =>
+      $composableBuilder(column: $table.likedAt, builder: (column) => column);
+}
+
+class $$LikedArtistsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $LikedArtistsTable,
+          LikedArtist,
+          $$LikedArtistsTableFilterComposer,
+          $$LikedArtistsTableOrderingComposer,
+          $$LikedArtistsTableAnnotationComposer,
+          $$LikedArtistsTableCreateCompanionBuilder,
+          $$LikedArtistsTableUpdateCompanionBuilder,
+          (
+            LikedArtist,
+            BaseReferences<_$AppDatabase, $LikedArtistsTable, LikedArtist>,
+          ),
+          LikedArtist,
+          PrefetchHooks Function()
+        > {
+  $$LikedArtistsTableTableManager(_$AppDatabase db, $LikedArtistsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$LikedArtistsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$LikedArtistsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$LikedArtistsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> key = const Value.absent(),
+                Value<String> name = const Value.absent(),
+                Value<DateTime> likedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => LikedArtistsCompanion(
+                key: key,
+                name: name,
+                likedAt: likedAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String key,
+                required String name,
+                required DateTime likedAt,
+                Value<int> rowid = const Value.absent(),
+              }) => LikedArtistsCompanion.insert(
+                key: key,
+                name: name,
+                likedAt: likedAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$LikedArtistsTable, LikedArtist>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $LikedArtistsTable,
+                    LikedArtist
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$LikedArtistsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $LikedArtistsTable,
+      LikedArtist,
+      $$LikedArtistsTableFilterComposer,
+      $$LikedArtistsTableOrderingComposer,
+      $$LikedArtistsTableAnnotationComposer,
+      $$LikedArtistsTableCreateCompanionBuilder,
+      $$LikedArtistsTableUpdateCompanionBuilder,
+      (
+        LikedArtist,
+        BaseReferences<_$AppDatabase, $LikedArtistsTable, LikedArtist>,
+      ),
+      LikedArtist,
+      PrefetchHooks Function()
+    >;
+typedef $$DislikedArtistsTableCreateCompanionBuilder =
+    DislikedArtistsCompanion Function({
+      required String key,
+      required String name,
+      required DateTime dislikedAt,
+      Value<int> rowid,
+    });
+typedef $$DislikedArtistsTableUpdateCompanionBuilder =
+    DislikedArtistsCompanion Function({
+      Value<String> key,
+      Value<String> name,
+      Value<DateTime> dislikedAt,
+      Value<int> rowid,
+    });
+
+class $$DislikedArtistsTableFilterComposer
+    extends Composer<_$AppDatabase, $DislikedArtistsTable> {
+  $$DislikedArtistsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get key => $composableBuilder(
+    column: $table.key,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get dislikedAt => $composableBuilder(
+    column: $table.dislikedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$DislikedArtistsTableOrderingComposer
+    extends Composer<_$AppDatabase, $DislikedArtistsTable> {
+  $$DislikedArtistsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get key => $composableBuilder(
+    column: $table.key,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get dislikedAt => $composableBuilder(
+    column: $table.dislikedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$DislikedArtistsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $DislikedArtistsTable> {
+  $$DislikedArtistsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get key =>
+      $composableBuilder(column: $table.key, builder: (column) => column);
+
+  GeneratedColumn<String> get name =>
+      $composableBuilder(column: $table.name, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get dislikedAt => $composableBuilder(
+    column: $table.dislikedAt,
+    builder: (column) => column,
+  );
+}
+
+class $$DislikedArtistsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $DislikedArtistsTable,
+          DislikedArtist,
+          $$DislikedArtistsTableFilterComposer,
+          $$DislikedArtistsTableOrderingComposer,
+          $$DislikedArtistsTableAnnotationComposer,
+          $$DislikedArtistsTableCreateCompanionBuilder,
+          $$DislikedArtistsTableUpdateCompanionBuilder,
+          (
+            DislikedArtist,
+            BaseReferences<
+              _$AppDatabase,
+              $DislikedArtistsTable,
+              DislikedArtist
+            >,
+          ),
+          DislikedArtist,
+          PrefetchHooks Function()
+        > {
+  $$DislikedArtistsTableTableManager(
+    _$AppDatabase db,
+    $DislikedArtistsTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$DislikedArtistsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$DislikedArtistsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$DislikedArtistsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> key = const Value.absent(),
+                Value<String> name = const Value.absent(),
+                Value<DateTime> dislikedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => DislikedArtistsCompanion(
+                key: key,
+                name: name,
+                dislikedAt: dislikedAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String key,
+                required String name,
+                required DateTime dislikedAt,
+                Value<int> rowid = const Value.absent(),
+              }) => DislikedArtistsCompanion.insert(
+                key: key,
+                name: name,
+                dislikedAt: dislikedAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$DislikedArtistsTable, DislikedArtist>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $DislikedArtistsTable,
+                    DislikedArtist
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$DislikedArtistsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $DislikedArtistsTable,
+      DislikedArtist,
+      $$DislikedArtistsTableFilterComposer,
+      $$DislikedArtistsTableOrderingComposer,
+      $$DislikedArtistsTableAnnotationComposer,
+      $$DislikedArtistsTableCreateCompanionBuilder,
+      $$DislikedArtistsTableUpdateCompanionBuilder,
+      (
+        DislikedArtist,
+        BaseReferences<_$AppDatabase, $DislikedArtistsTable, DislikedArtist>,
+      ),
+      DislikedArtist,
+      PrefetchHooks Function()
+    >;
 typedef $$QueueItemsTableCreateCompanionBuilder = QueueItemsCompanion Function({
   Value<int> position,
   required String source,
@@ -3242,12 +5112,16 @@ typedef $$UserPlaylistsTableCreateCompanionBuilder =
       Value<int> id,
       required String name,
       required DateTime createdAt,
+      Value<int?> pinnedOrder,
+      Value<String?> coverPath,
     });
 typedef $$UserPlaylistsTableUpdateCompanionBuilder =
     UserPlaylistsCompanion Function({
       Value<int> id,
       Value<String> name,
       Value<DateTime> createdAt,
+      Value<int?> pinnedOrder,
+      Value<String?> coverPath,
     });
 
 class $$UserPlaylistsTableFilterComposer
@@ -3271,6 +5145,16 @@ class $$UserPlaylistsTableFilterComposer
 
   ColumnFilters<DateTime> get createdAt => $composableBuilder(
     column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get pinnedOrder => $composableBuilder(
+    column: $table.pinnedOrder,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get coverPath => $composableBuilder(
+    column: $table.coverPath,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -3298,6 +5182,16 @@ class $$UserPlaylistsTableOrderingComposer
     column: $table.createdAt,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<int> get pinnedOrder => $composableBuilder(
+    column: $table.pinnedOrder,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get coverPath => $composableBuilder(
+    column: $table.coverPath,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$UserPlaylistsTableAnnotationComposer
@@ -3317,6 +5211,14 @@ class $$UserPlaylistsTableAnnotationComposer
 
   GeneratedColumn<DateTime> get createdAt =>
       $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<int> get pinnedOrder => $composableBuilder(
+    column: $table.pinnedOrder,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get coverPath =>
+      $composableBuilder(column: $table.coverPath, builder: (column) => column);
 }
 
 class $$UserPlaylistsTableTableManager
@@ -3353,20 +5255,28 @@ class $$UserPlaylistsTableTableManager
                 Value<int> id = const Value.absent(),
                 Value<String> name = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
+                Value<int?> pinnedOrder = const Value.absent(),
+                Value<String?> coverPath = const Value.absent(),
               }) => UserPlaylistsCompanion(
                 id: id,
                 name: name,
                 createdAt: createdAt,
+                pinnedOrder: pinnedOrder,
+                coverPath: coverPath,
               ),
           createCompanionCallback:
               ({
                 Value<int> id = const Value.absent(),
                 required String name,
                 required DateTime createdAt,
+                Value<int?> pinnedOrder = const Value.absent(),
+                Value<String?> coverPath = const Value.absent(),
               }) => UserPlaylistsCompanion.insert(
                 id: id,
                 name: name,
                 createdAt: createdAt,
+                pinnedOrder: pinnedOrder,
+                coverPath: coverPath,
               ),
           withReferenceMapper: (p0) => p0
               .map(
@@ -3663,6 +5573,12 @@ class $AppDatabaseManager {
       $$HistoryEntriesTableTableManager(_db, _db.historyEntries);
   $$LikesTableTableManager get likes =>
       $$LikesTableTableManager(_db, _db.likes);
+  $$DislikesTableTableManager get dislikes =>
+      $$DislikesTableTableManager(_db, _db.dislikes);
+  $$LikedArtistsTableTableManager get likedArtists =>
+      $$LikedArtistsTableTableManager(_db, _db.likedArtists);
+  $$DislikedArtistsTableTableManager get dislikedArtists =>
+      $$DislikedArtistsTableTableManager(_db, _db.dislikedArtists);
   $$QueueItemsTableTableManager get queueItems =>
       $$QueueItemsTableTableManager(_db, _db.queueItems);
   $$LyricsCacheTableTableManager get lyricsCache =>

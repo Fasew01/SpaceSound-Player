@@ -51,7 +51,7 @@ abstract final class StreamProbe {
   static Future<bool> isPlayable(
     Dio dio,
     Uri uri, {
-    Duration timeout = const Duration(seconds: 4),
+    Duration timeout = const Duration(seconds: 2),
   }) async {
     if (!isFresh(uri)) return false;
     if (uri.scheme == 'file') return true;

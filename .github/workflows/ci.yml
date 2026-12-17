@@ -2,6 +2,9 @@ name: CI
 
 on:
   push:
+    paths-ignore:
+      - 'assets/mirrors.json'
+      - '.github/workflows/update-mirrors.yml'
   pull_request:
 
 jobs:

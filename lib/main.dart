@@ -22,10 +22,11 @@ import 'package:spacesound/core/providers/settings_providers.dart';
 import 'package:spacesound/core/storage/settings_repository.dart';
 import 'package:spacesound/core/theme/app_theme.dart';
 import 'package:spacesound/core/utils/app_logger.dart';
+import 'package:spacesound/features/my_space/domain/release_metadata.dart';
 import 'package:spacesound/features/player/playback_controller.dart';
+import 'package:spacesound/shared/widgets/window_title_bar.dart';
 import 'package:system_tray/system_tray.dart';
-import 'package:window_manager/src/legacy/window_manager.dart';
-import 'package:window_manager/src/legacy/window_listener.dart';
+import 'package:window_manager/legacy.dart';
 
 void main() {
   // Nothing heavy runs before runApp: the window paints on the first frame.
@@ -36,8 +37,23 @@ void main() {
   if (Platform.isWindows) {
     // Native libmpv backend; `just_audio_windows` never runs on Windows.
     MediaKit.ensureInitialized();
+    // The Flutter UI draws its own title bar on Windows.
+    AppWindowChrome.enabled = true;
+    unawaited(_prepareWindow());
   }
   runApp(const SpaceSoundBootstrap());
+}
+
+/// Prepares the dark frameless window. The native runner already creates it
+/// without WS_CAPTION, so no runtime title-bar style call is needed.
+Future<void> _prepareWindow() async {
+  try {
+    await windowManager.ensureInitialized();
+    await windowManager.setBackgroundColor(AppTheme.spaceBackground);
+    await windowManager.setMinimumSize(const Size(420, 640));
+  } catch (error) {
+    debugPrint('window chrome init failed: $error');
+  }
 }
 
 /// Paints immediately, then opens storage and starts the services.
@@ -87,6 +103,13 @@ class _SpaceSoundBootstrapState extends State<SpaceSoundBootstrap> {
           streamPrefetcherProvider.overrideWith(
             (ref) => ref.read(resolvedStreamCacheProvider).prefetch,
           ),
+          releaseMetadataClientProvider.overrideWith((ref) {
+            final logger = ref.read(loggerProvider);
+            return ReleaseMetadataClient(
+              dio: ref.read(dioProvider),
+              log: (message) => logger.debug(message),
+            );
+          }),
         ],
       );
       if (!mounted) {
@@ -98,6 +121,7 @@ class _SpaceSoundBootstrapState extends State<SpaceSoundBootstrap> {
       // Background work: never blocks the UI.
       unawaited(_warmUp(container));
       unawaited(_initBackgroundServices(container));
+      _startMirrorRefresh(container);
     } catch (error, stackTrace) {
       if (!mounted) return;
       setState(() => _failure = error);
@@ -193,6 +217,25 @@ Future<void> _warmUp(ProviderContainer container) async {
     await container.read(soundCloudClientProvider).clientId();
   } catch (_) {
     // Offline start is fine; the first request retries.
+  }
+}
+
+/// Starts the background mirror health check; a failure is logged only.
+void _startMirrorRefresh(ProviderContainer container) {
+  try {
+    container.read(mirrorAutoRefreshProvider).start();
+  } catch (error, stackTrace) {
+    try {
+      container
+          .read(loggerProvider)
+          .error(
+            'Mirror auto-refresh failed to start',
+            error: error,
+            stackTrace: stackTrace,
+          );
+    } catch (_) {
+      // Logger may not be available; ignore.
+    }
   }
 }
 
@@ -320,6 +363,10 @@ Future<void> _registerHotkeys(ProviderContainer container) async {
   await hotKeyManager.register(
     HotKey(key: PhysicalKeyboardKey.mediaTrackPrevious, modifiers: []),
     keyDownHandler: (_) => notifier.previous(),
+  );
+  await hotKeyManager.register(
+    HotKey(key: PhysicalKeyboardKey.mediaStop, modifiers: []),
+    keyDownHandler: (_) => notifier.pause(),
   );
 }
 

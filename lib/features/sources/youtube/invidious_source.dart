@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:dio/dio.dart';
 import 'package:spacesound/core/audio/audio_engine.dart';
+import 'package:spacesound/core/config/network_limits.dart';
+import 'package:spacesound/features/sources/models/artwork_url.dart';
 import 'package:spacesound/features/sources/models/source_track.dart';
 import 'package:spacesound/features/sources/music_source.dart';
 import 'package:spacesound/features/sources/stream_probe.dart';
@@ -14,9 +16,13 @@ import 'package:spacesound/features/sources/stream_probe.dart';
 final class InvidiousSource implements MusicSource {
   /// Creates the source. [instances] are tried in order; [baseUri] is a
   /// convenience for a single instance.
-  InvidiousSource({required this.dio, Uri? baseUri, List<Uri>? instances})
-    : instances =
-          instances ?? (baseUri != null ? <Uri>[baseUri] : const <Uri>[]);
+  InvidiousSource({
+    required this.dio,
+    Uri? baseUri,
+    List<Uri>? instances,
+    this.log,
+  }) : instances =
+           instances ?? (baseUri != null ? <Uri>[baseUri] : const <Uri>[]);
 
   /// HTTP client.
   final Dio dio;
@@ -26,6 +32,9 @@ final class InvidiousSource implements MusicSource {
 
   /// Fastest working instance from the last resolve, tried first next time.
   Uri? _preferred;
+
+  /// Optional log sink for mirror failures.
+  final void Function(String message)? log;
 
   @override
   Future<List<SourceTrack>> searchTracks(
@@ -41,6 +50,7 @@ final class InvidiousSource implements MusicSource {
         if (tracks.isNotEmpty) return tracks;
       } catch (error) {
         lastError = error;
+        log?.call('invidious search ${base.host} failed: $error');
       }
     }
     if (lastError != null) throw lastError;
@@ -86,8 +96,26 @@ final class InvidiousSource implements MusicSource {
       final thumbs = map['videoThumbnails'];
       String? thumb;
       if (thumbs is List && thumbs.isNotEmpty) {
-        final first = thumbs.first;
-        if (first is Map) thumb = first['url']?.toString();
+        Map? best;
+        var bestWidth = -1;
+        for (final entry in thumbs) {
+          if (entry is! Map) continue;
+          final width = (entry['width'] as num?)?.toInt() ?? 0;
+          final quality = '${entry['quality'] ?? ''}'.toLowerCase();
+          final qualityRank = quality.contains('maxres')
+              ? 4
+              : quality.contains('sd')
+              ? 3
+              : quality.contains('hq') || quality == 'high'
+              ? 2
+              : 1;
+          final rank = qualityRank * 10000 + width;
+          if (rank > bestWidth) {
+            bestWidth = rank;
+            best = entry;
+          }
+        }
+        if (best != null) thumb = best['url']?.toString();
       }
       thumb ??= map['thumbnail']?.toString();
       out.add(
@@ -97,7 +125,7 @@ final class InvidiousSource implements MusicSource {
           title: title,
           artist: author,
           duration: Duration(seconds: seconds),
-          artworkUrl: thumb,
+          artworkUrl: upgradeYouTubeThumbnail(thumb, videoId: videoId),
           isPreview: false,
         ),
       );
@@ -118,28 +146,52 @@ final class InvidiousSource implements MusicSource {
     final completer = Completer<Uri>();
     Object? lastError;
     var pending = ordered.length;
+    Timer? graceTimer;
+    var sawDefinitiveFailure = false;
+
+    void failNow() {
+      graceTimer?.cancel();
+      if (completer.isCompleted) return;
+      completer.completeError(
+        lastError ??
+            StateError('Invidious: no instance could resolve ${ref.sourceId}'),
+      );
+    }
 
     Future<void> attempt(Uri base) async {
       try {
-        final uri = await _resolveOne(base, ref.sourceId);
+        final uri = await _resolveOne(
+          base,
+          ref.sourceId,
+        ).timeout(NetworkLimits.routeTimeout);
         if (uri == null) {
           throw StateError('Invidious returned no audio for ${ref.sourceId}');
         }
-        if (!await StreamProbe.isPlayable(dio, uri)) {
+        if (!await StreamProbe.isPlayable(
+          dio,
+          uri,
+          timeout: NetworkLimits.routeTimeout,
+        )) {
           throw StateError('Invidious stream is not playable');
         }
         _preferred = base;
+        graceTimer?.cancel();
         if (!completer.isCompleted) completer.complete(uri);
       } catch (error) {
         lastError ??= error;
+        log?.call('invidious resolve ${base.host} failed: $error');
         pending--;
-        if (pending == 0 && !completer.isCompleted) {
-          completer.completeError(
-            lastError ??
-                StateError(
-                  'Invidious: no instance could resolve ${ref.sourceId}',
-                ),
-          );
+        if (completer.isCompleted) return;
+        if (pending == 0) {
+          failNow();
+          return;
+        }
+        // A fast mirror that answered "no audio" is a clear signal. Give the
+        // still-running instances a short grace window to answer, then fail
+        // instead of waiting the full route timeout for a dead mirror.
+        if (error is! TimeoutException && !sawDefinitiveFailure) {
+          sawDefinitiveFailure = true;
+          graceTimer = Timer(const Duration(milliseconds: 350), failNow);
         }
       }
     }

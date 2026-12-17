@@ -38,49 +38,50 @@ final class SoundCloudSource implements MusicSource {
   ///
   /// Windows (libmpv) cannot open SoundCloud HLS playlists directly, so the
   /// plain progressive MP3 stream comes first. When only HLS exists, the
-  /// playlist goes through the local bridge and the player talks to loopback.
+  /// playlist goes through the local streaming bridge, which returns at once
+  /// and delivers bytes as the segments download.
   @override
   Future<Uri> resolveStream(TrackRef ref) => resolveStreamUrl(ref);
 
-  /// Windows-aware stream resolution. Tries twice with a fresh `client_id`.
+  /// Windows-aware stream resolution.
+  ///
+  /// `SoundCloudClient` already refreshes a stale `client_id` on 401/403, so
+  /// no extra full web scrape is spent on unrelated failures.
   Future<Uri> resolveStreamUrl(TrackRef ref) async {
-    Object? lastError;
-    for (var attempt = 0; attempt < 2; attempt++) {
-      try {
-        final playable = await client.resolvePlayable(
-          ref,
-          preferProgressive: Platform.isWindows,
-        );
-        final value = playable.toString();
-        if (value.isEmpty) {
-          throw StateError('SoundCloud returned an empty stream URL');
-        }
-        if (_isHls(playable)) {
-          // Windows: libmpv cannot parse SoundCloud HLS playlists, so the
-          // bridge joins the segments into one local MP4 file.
-          if (Platform.isWindows) {
-            final stopwatch = Stopwatch()..start();
-            final local = await proxy.prepareProgressive(playable);
-            if (local != null) {
-              log?.call(
-                'soundcloud: local file ready in '
-                '${stopwatch.elapsedMilliseconds} ms for ${ref.sourceId}',
-              );
-              return local;
-            }
-            throw StateError('SoundCloud HLS track has no segments');
-          }
-          return proxy.bridge(playable);
-        }
-        return playable;
-      } catch (error) {
-        lastError = error;
-        if (attempt == 0) {
-          await client.clientId(refresh: true);
-        }
+    final stopwatch = Stopwatch()..start();
+    try {
+      final playable = await client.resolvePlayable(
+        ref,
+        preferProgressive: Platform.isWindows,
+      );
+      final value = playable.toString();
+      if (value.isEmpty) {
+        throw StateError('SoundCloud returned an empty stream URL');
       }
+      if (_isHls(playable)) {
+        if (Platform.isWindows) {
+          final local = await proxy.prepareProgressive(playable);
+          log?.call(
+            'soundcloud: stream ready resolveMs=${stopwatch.elapsedMilliseconds} '
+            'source=soundcloud cacheHit=${local.cacheHit} '
+            'for ${ref.sourceId}',
+          );
+          return local.uri;
+        }
+        return proxy.bridge(playable);
+      }
+      log?.call(
+        'soundcloud: stream ready resolveMs=${stopwatch.elapsedMilliseconds} '
+        'source=soundcloud cacheHit=false for ${ref.sourceId}',
+      );
+      return playable;
+    } catch (error) {
+      log?.call(
+        'soundcloud: stream failed resolveMs=${stopwatch.elapsedMilliseconds} '
+        'source=soundcloud cacheHit=false for ${ref.sourceId}: $error',
+      );
+      rethrow;
     }
-    throw lastError ?? StateError('SoundCloud stream unavailable');
   }
 
   /// `true` for a playlist address. The path is checked without the query,

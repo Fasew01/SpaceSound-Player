@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:spacesound/core/i18n/generated/app_localizations.dart';
 import 'package:spacesound/features/player/playback_controller.dart';
 import 'package:spacesound/features/sources/models/source_track.dart';
+import 'package:spacesound/shared/widgets/artist_link.dart';
 import 'package:spacesound/shared/widgets/cover_art.dart';
 
 /// Detail screen with a list of tracks in queue format and a "Play all"
@@ -47,11 +48,7 @@ class TrackListScreen extends ConsumerWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
-                  subtitle: Text(
-                    track.artist,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
+                  subtitle: ArtistLink(artist: track.artist, maxLines: 1),
                   onTap: () {
                     ref
                         .read(playbackProvider.notifier)

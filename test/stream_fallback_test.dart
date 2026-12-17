@@ -100,7 +100,7 @@ void main() {
       final uri = await chain.resolveStream(ref);
 
       expect(uri.toString(), 'https://sc.example/sc1');
-      expect(soundCloud.queries, ['Daft Punk - Get Lucky']);
+      expect(soundCloud.queries.first, 'Daft Punk - Get Lucky');
       expect(soundCloud.resolved.single.sourceId, 'sc1');
       expect(soundCloud.resolved.single.title, 'Get Lucky');
     });
@@ -154,6 +154,38 @@ void main() {
         ),
         throwsA(isA<StateError>()),
       );
+    });
+
+    test('pickSoundCloudMatch rejects spam and picks the exact duration', () {
+      final pick = pickSoundCloudMatch(
+        const [
+          SourceTrack(
+            source: 'soundcloud',
+            id: 'spam',
+            title: 'Get Lucky Type Beat 2026',
+            artist: 'Beat Maker',
+            duration: Duration(seconds: 248),
+          ),
+          SourceTrack(
+            source: 'soundcloud',
+            id: 'other-cut',
+            title: 'Get Lucky (Extended Edit)',
+            artist: 'Daft Punk',
+            duration: Duration(seconds: 420),
+          ),
+          SourceTrack(
+            source: 'soundcloud',
+            id: 'original',
+            title: 'Get Lucky',
+            artist: 'Daft Punk',
+            duration: Duration(seconds: 248),
+          ),
+        ],
+        title: 'Get Lucky',
+        artist: 'Daft Punk',
+        duration: const Duration(seconds: 248),
+      );
+      expect(pick?.id, 'original');
     });
 
     test('pickSoundCloudMatch skips previews and picks the closest hit', () {

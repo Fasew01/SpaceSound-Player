@@ -19,6 +19,8 @@ final class AppSettings {
     this.favoriteGenres = const <String>[],
     this.onboardingDone = false,
     this.sourcePriority = SourcePriority.auto,
+    this.volume = 1.0,
+    this.muted = false,
   });
 
   /// OLED black background.
@@ -42,6 +44,12 @@ final class AppSettings {
   /// Preferred audio source order.
   final SourcePriority sourcePriority;
 
+  /// Last player volume, from 0.0 to 1.0.
+  final double volume;
+
+  /// `true` when the player was muted.
+  final bool muted;
+
   /// Copy with changed fields.
   AppSettings copyWith({
     bool? oled,
@@ -51,6 +59,8 @@ final class AppSettings {
     List<String>? favoriteGenres,
     bool? onboardingDone,
     SourcePriority? sourcePriority,
+    double? volume,
+    bool? muted,
   }) => AppSettings(
     oled: oled ?? this.oled,
     language: language ?? this.language,
@@ -59,6 +69,8 @@ final class AppSettings {
     favoriteGenres: favoriteGenres ?? this.favoriteGenres,
     onboardingDone: onboardingDone ?? this.onboardingDone,
     sourcePriority: sourcePriority ?? this.sourcePriority,
+    volume: volume ?? this.volume,
+    muted: muted ?? this.muted,
   );
 }
 
@@ -83,6 +95,22 @@ final class SettingsRepository {
   static const String _favoriteGenresKey = 'settings.favoriteGenres';
   static const String _onboardingDoneKey = 'settings.onboardingDone';
   static const String _sourcePriorityKey = 'settings.sourcePriority';
+  static const String _volumeKey = 'player.volume';
+  static const String _mutedKey = 'player.muted';
+
+  /// Default volume when nothing is stored yet.
+  static const double defaultVolume = 1.0;
+
+  /// Returns a safe volume in the 0.0..1.0 range.
+  ///
+  /// Missing, non-finite and out-of-range values from disk fall back to
+  /// [defaultVolume] or are clamped to the nearest valid bound.
+  static double sanitizeVolume(num? raw, {double fallback = defaultVolume}) {
+    if (raw == null) return fallback;
+    final value = raw.toDouble();
+    if (!value.isFinite) return fallback;
+    return value.clamp(0.0, 1.0);
+  }
 
   /// Plain preferences.
   final SharedPreferences prefs;
@@ -120,6 +148,8 @@ final class SettingsRepository {
         (value) => value.name == prefs.getString(_sourcePriorityKey),
         orElse: () => SourcePriority.auto,
       ),
+      volume: sanitizeVolume(prefs.getDouble(_volumeKey)),
+      muted: prefs.getBool(_mutedKey) ?? false,
       language: AppLanguage.values.firstWhere(
         (value) => value.name == prefs.getString(_languageKey),
         orElse: () => AppLanguage.system,
@@ -140,6 +170,8 @@ final class SettingsRepository {
     await prefs.setStringList(_favoriteGenresKey, settings.favoriteGenres);
     await prefs.setBool(_onboardingDoneKey, settings.onboardingDone);
     await prefs.setString(_sourcePriorityKey, settings.sourcePriority.name);
+    await prefs.setDouble(_volumeKey, sanitizeVolume(settings.volume));
+    await prefs.setBool(_mutedKey, settings.muted);
     await prefs.setString(_languageKey, settings.language.name);
     await prefs.setString(_proxyKindKey, settings.proxy.kind.name);
     await prefs.setString(_proxyHostKey, settings.proxy.host);
@@ -157,4 +189,14 @@ final class SettingsRepository {
 
   /// Reads the proxy password from secure storage.
   Future<String?> proxyPassword() async => readProxyPassword?.call();
+
+  /// Saves only the player volume and mute state, without touching the rest
+  /// of the settings. Used by the debounced volume saver in the player.
+  Future<void> savePlaybackVolume({
+    required double volume,
+    required bool muted,
+  }) async {
+    await prefs.setDouble(_volumeKey, sanitizeVolume(volume));
+    await prefs.setBool(_mutedKey, muted);
+  }
 }

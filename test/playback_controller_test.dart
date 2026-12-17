@@ -150,6 +150,43 @@ void main() {
     await Future<void>.delayed(Duration.zero);
   });
 
+  test('a stale load cannot overwrite a newer skipped track', () async {
+    final gate = Completer<void>();
+    engine.loadGates['1'] = gate;
+    final controller = container.read(playbackProvider.notifier);
+
+    final slowFirst = controller.playAll([_tracks.first]);
+    await Future<void>.delayed(Duration.zero);
+    final fastSecond = controller.playAll([_tracks.last]);
+    await fastSecond;
+    expect(container.read(playbackProvider).current?.id, '2');
+
+    gate.complete();
+    await slowFirst;
+
+    final state = container.read(playbackProvider);
+    expect(state.current?.id, '2');
+    expect(state.playing, isTrue);
+    final history = await HistoryRepository(db).recent();
+    expect(history.map((entry) => entry.title), ['Second']);
+  });
+
+  test('a failed first load is retried immediately without skipping', () async {
+    engine.failOnceLoadIds.add('1');
+    final controller = container.read(playbackProvider.notifier);
+
+    await controller.playAll(_tracks);
+
+    final state = container.read(playbackProvider);
+    expect(state.current?.id, '1');
+    expect(state.playing, isTrue);
+    expect(
+      engine.loadAttempts.where((ref) => ref.sourceId == '1'),
+      hasLength(2),
+    );
+    expect(engine.loaded.single.sourceId, '1');
+  });
+
   test('shutdown disposes the audio engine', () async {
     final controller = container.read(playbackProvider.notifier);
 

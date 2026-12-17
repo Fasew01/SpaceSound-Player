@@ -10,6 +10,7 @@ import 'package:spacesound/core/db/library_repository.dart';
 import 'package:spacesound/core/i18n/generated/app_localizations.dart';
 import 'package:spacesound/core/providers/db_providers.dart';
 import 'package:spacesound/core/providers/network_providers.dart';
+import 'package:spacesound/core/providers/settings_providers.dart';
 import 'package:spacesound/features/sources/models/source_track.dart';
 import 'package:spacesound/features/sources/soundcloud/soundcloud_source.dart';
 import 'package:spacesound/shared/widgets/screen_body.dart';
@@ -88,7 +89,11 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       final db = ref.read(databaseProvider);
       final dir = await getApplicationDocumentsDirectory();
       final file = File('${dir.path}/spacesound_backup.json');
-      await ProfileBackup.toFile(db, file);
+      await ProfileBackup.toFile(
+        db,
+        file,
+        settings: ref.read(settingsRepositoryProvider),
+      );
       setState(() => _status = 'Exported to ${file.path}');
     } catch (error) {
       setState(() => _status = 'Export failed: $error');
@@ -106,7 +111,11 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
     });
     try {
       final db = ref.read(databaseProvider);
-      await ProfileBackup.fromFile(db, File(path));
+      await ProfileBackup.fromFile(
+        db,
+        File(path),
+        settings: ref.read(settingsRepositoryProvider),
+      );
       setState(() => _status = 'Imported profile');
     } catch (error) {
       setState(() => _status = 'Import failed: $error');
@@ -124,12 +133,13 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
     });
     try {
       final db = ref.read(databaseProvider);
+      final settings = ref.read(settingsRepositoryProvider);
       final dio = Dio();
       final auth = _webDavUserController.text.isNotEmpty
           ? 'Basic ${base64Encode(utf8.encode('${_webDavUserController.text}:${_webDavPassController.text}'))}'
           : null;
       if (upload) {
-        final data = await ProfileBackup.exportData(db);
+        final data = await ProfileBackup.exportData(db, settings: settings);
         await dio.put(
           url,
           data: data,
@@ -146,7 +156,11 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
           url,
           options: Options(headers: {'Authorization': ?auth}),
         );
-        await ProfileBackup.importData(db, response.data ?? const {});
+        await ProfileBackup.importData(
+          db,
+          response.data ?? const {},
+          settings: settings,
+        );
         setState(() => _status = 'Downloaded');
       }
     } catch (error) {

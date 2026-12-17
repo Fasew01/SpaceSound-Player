@@ -4,7 +4,7 @@ publish_to: 'none'
 
 # App version. Development builds stay at 0.0.1+1 until the first public
 # release (see docs/DECISIONS.md and the project spec, section 15.4).
-version: 1.6.2+1
+version: 1.6.3+1
 
 environment:
   sdk: ^3.14.3
@@ -50,6 +50,7 @@ dependencies:
   # Windows audio backend (libmpv). Android and iOS use just_audio.
   media_kit: 1.2.6
   media_kit_libs_windows_audio: 1.0.9
+  file_picker: 13.6.3
 
 dev_dependencies:
   flutter_test:
@@ -69,6 +70,10 @@ flutter:
   assets:
     - assets/mirrors.json
     - assets/brand/
+  fonts:
+    - family: Manrope
+      fonts:
+        - asset: assets/fonts/Manrope-Variable.ttf
 
 flutter_launcher_icons:
   image_path: "assets/brand/app_icon.png"

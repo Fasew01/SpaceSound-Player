@@ -37,6 +37,8 @@
   "playerAddToQueue": "В очередь",
   "playerLike": "В избранное",
   "playerUnlike": "Убрать из избранного",
+  "playerDislike": "Дизлайк",
+  "playerUndislike": "Убрать дизлайк",
   "playerMinimize": "Свернуть",
   "queueTitle": "Очередь",
   "queueEmptyTitle": "Очередь пуста",
@@ -107,6 +109,8 @@
   "mySpacePause": "Пауза",
   "mySpaceTune": "Настроить волну",
   "mySpaceQueue": "Очередь волны",
+  "mySpaceQuickRecent": "Последние треки",
+  "mySpaceQuickPlaylists": "Плейлисты",
   "mySpaceSad": "Грустно",
   "mySpaceDrive": "Драйв",
   "mySpaceAny": "Любое",
@@ -150,5 +154,66 @@
   "plTracks": "{count} треков",
   "plCreateAction": "Создать",
   "plDeleteAction": "Удалить",
-  "plCancel": "Отмена"
+  "plCancel": "Отмена",
+  "plAddedTo": "Добавлено в плейлист «{name}»",
+  "@plAddedTo": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "plAlreadyIn": "Трек уже есть в плейлисте «{name}»",
+  "@plAlreadyIn": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "plRemovedFrom": "Удалено из плейлиста «{name}»",
+  "@plRemovedFrom": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "plUpdateFailed": "Не удалось обновить плейлист",
+  "plPinHome": "Закрепить плейлист",
+  "plPin": "Закрепить на главном экране",
+  "plUnpin": "Открепить от главного экрана",
+  "plPinLimit": "Можно закрепить максимум 3 плейлиста",
+  "plPinDialogTitle": "Закрепить плейлист",
+  "plNoPlaylistsToPin": "Пока нет плейлистов для закрепления",
+  "plGoLibrary": "Открыть медиатеку",
+  "plChangeCover": "Изменить обложку",
+  "plResetCover": "Сбросить обложку",
+  "plCoverFailed": "Не удалось изменить обложку",
+  "artistWave": "Запустить волну по артисту",
+  "artistPopular": "Популярные треки",
+  "artistReleases": "Релизы и альбомы",
+  "artistEmpty": "Не удалось загрузить данные артиста",
+  "artistTracksEmpty": "Треки не найдены",
+  "artistOpenAlbum": "Открыть альбом",
+  "artistSubtitle": "Исполнитель",
+  "artistShuffle": "Перемешать",
+  "artistLoading": "Загружаем артиста…",
+  "artistNoData": "У артиста пока нет треков и релизов",
+  "artistAlbums": "Альбомы",
+  "artistSingles": "Синглы и EP",
+  "artistShowAll": "Показать все",
+  "artistShowLess": "Свернуть",
+  "artistLike": "Нравится",
+  "artistLiked": "В лайках",
+  "artistDislike": "Дизлайк артисту",
+  "artistUndislike": "Убрать дизлайк",
+  "settingsPreferences": "Предпочтения",
+  "settingsLikedArtists": "Лайкнутые артисты",
+  "settingsDislikes": "Дизлайки",
+  "settingsDislikedTracks": "Дизлайкнутые треки",
+  "settingsDislikedArtists": "Дизлайкнутые артисты",
+  "settingsNoLikedArtists": "Пока нет лайкнутых артистов",
+  "settingsNoDislikes": "Дизлайков пока нет",
+  "settingsRemove": "Убрать"
 }

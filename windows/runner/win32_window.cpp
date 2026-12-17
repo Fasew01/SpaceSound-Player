@@ -5,6 +5,8 @@
 
 #include "resource.h"
 
+#include <windowsx.h>
+
 namespace {
 
 /// Window attribute that enables dark mode window decorations.
@@ -15,16 +17,33 @@ namespace {
 #ifndef DWMWA_USE_IMMERSIVE_DARK_MODE
 #define DWMWA_USE_IMMERSIVE_DARK_MODE 20
 #endif
+#ifndef DWMWA_BORDER_COLOR
+#define DWMWA_BORDER_COLOR 34
+#endif
+#ifndef DWMWA_CAPTION_COLOR
+#define DWMWA_CAPTION_COLOR 35
+#endif
+#ifndef DWMWA_WINDOW_CORNER_PREFERENCE
+#define DWMWA_WINDOW_CORNER_PREFERENCE 33
+#endif
+
+constexpr COLORREF kAppBackgroundColor = RGB(9, 10, 15);
+constexpr int kResizeBorder = 6;
+HBRUSH g_background_brush = nullptr;
+
+// Keep the window frameless even if a plugin or the system tries to restore a
+// caption. The app draws its own dark title bar inside the client area.
+void EnforceFramelessStyle(HWND hwnd) {
+  const LONG_PTR style = GetWindowLongPtr(hwnd, GWL_STYLE);
+  const LONG_PTR frameless =
+      (style & ~static_cast<LONG_PTR>(WS_CAPTION)) | WS_POPUP | WS_THICKFRAME |
+      WS_MINIMIZEBOX | WS_MAXIMIZEBOX;
+  if (frameless != style) {
+    SetWindowLongPtr(hwnd, GWL_STYLE, frameless);
+  }
+}
 
 constexpr const wchar_t kWindowClassName[] = L"FLUTTER_RUNNER_WIN32_WINDOW";
-
-/// Registry key for app theme preference.
-///
-/// A value of 0 indicates apps should use dark mode. A non-zero or missing
-/// value indicates apps should use light mode.
-constexpr const wchar_t kGetPreferredBrightnessRegKey[] =
-  L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize";
-constexpr const wchar_t kGetPreferredBrightnessRegValue[] = L"AppsUseLightTheme";
 
 // The number of Win32Window objects that currently exist.
 static int g_active_window_count = 0;
@@ -97,7 +116,10 @@ const wchar_t* WindowClassRegistrar::GetWindowClass() {
     window_class.hInstance = GetModuleHandle(nullptr);
     window_class.hIcon =
         LoadIcon(window_class.hInstance, MAKEINTRESOURCE(IDI_APP_ICON));
-    window_class.hbrBackground = 0;
+    window_class.hbrBackground =
+        g_background_brush != nullptr
+            ? g_background_brush
+            : (g_background_brush = CreateSolidBrush(kAppBackgroundColor));
     window_class.lpszMenuName = nullptr;
     window_class.lpfnWndProc = Win32Window::WndProc;
     RegisterClass(&window_class);
@@ -108,6 +130,10 @@ const wchar_t* WindowClassRegistrar::GetWindowClass() {
 
 void WindowClassRegistrar::UnregisterWindowClass() {
   UnregisterClass(kWindowClassName, nullptr);
+  if (g_background_brush != nullptr) {
+    DeleteObject(g_background_brush);
+    g_background_brush = nullptr;
+  }
   class_registered_ = false;
 }
 
@@ -134,8 +160,12 @@ bool Win32Window::Create(const std::wstring& title,
   UINT dpi = FlutterDesktopGetDpiForMonitor(monitor);
   double scale_factor = dpi / 96.0;
 
+  // Frameless window: no WS_CAPTION, so Windows never draws its white title
+  // bar. WS_THICKFRAME keeps snap/resize, and WM_NCHITTEST handles the edges.
+  const DWORD window_style = WS_POPUP | WS_THICKFRAME | WS_MINIMIZEBOX |
+                             WS_MAXIMIZEBOX;
   HWND window = CreateWindow(
-      window_class, title.c_str(), WS_OVERLAPPEDWINDOW,
+      window_class, title.c_str(), window_style,
       Scale(origin.x, scale_factor), Scale(origin.y, scale_factor),
       Scale(size.width, scale_factor), Scale(size.height, scale_factor),
       nullptr, nullptr, GetModuleHandle(nullptr), this);
@@ -143,6 +173,12 @@ bool Win32Window::Create(const std::wstring& title,
   if (!window) {
     return false;
   }
+
+  // Apply the frameless style before the first frame and force a frame change.
+  EnforceFramelessStyle(window);
+  SetWindowPos(window, nullptr, 0, 0, 0, 0,
+               SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE |
+                   SWP_FRAMECHANGED);
 
   UpdateTheme(window);
 
@@ -186,6 +222,74 @@ Win32Window::MessageHandler(HWND hwnd,
         PostQuitMessage(0);
       }
       return 0;
+
+    case WM_GETMINMAXINFO: {
+      // Maximize to the monitor work area (above the taskbar), so the window
+      // rect and the client rect match and no non-client strip is left below
+      // the mini player.
+      auto* info = reinterpret_cast<MINMAXINFO*>(lparam);
+      MONITORINFO monitor_info{};
+      monitor_info.cbSize = sizeof(monitor_info);
+      if (info != nullptr &&
+          GetMonitorInfo(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST),
+                         &monitor_info)) {
+        info->ptMaxPosition.x = monitor_info.rcWork.left -
+                                 monitor_info.rcMonitor.left;
+        info->ptMaxPosition.y = monitor_info.rcWork.top -
+                                 monitor_info.rcMonitor.top;
+        info->ptMaxSize.x = monitor_info.rcWork.right -
+                             monitor_info.rcWork.left;
+        info->ptMaxSize.y = monitor_info.rcWork.bottom -
+                             monitor_info.rcWork.top;
+        return 0;
+      }
+      break;
+    }
+
+    case WM_NCCALCSIZE: {
+      // Keep the whole window as client area: there is no native caption and
+      // the maximized window rect is already clamped by WM_GETMINMAXINFO.
+      return 0;
+    }
+
+    case WM_STYLECHANGING: {
+      // Never let a caption style come back: strip WS_CAPTION from every
+      // style change, including those issued by plugins or window_manager.
+      auto* styles = reinterpret_cast<STYLESTRUCT*>(lparam);
+      if (styles != nullptr) {
+        styles->styleNew &= ~static_cast<DWORD>(WS_CAPTION);
+        styles->styleNew |= static_cast<DWORD>(WS_POPUP | WS_THICKFRAME |
+                                               WS_MINIMIZEBOX |
+                                               WS_MAXIMIZEBOX);
+      }
+      return 0;
+    }
+
+    case WM_NCHITTEST: {
+      if (IsZoomed(hwnd)) {
+        return HTCLIENT;
+      }
+      const POINT cursor = {GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
+      RECT window_rect;
+      GetWindowRect(hwnd, &window_rect);
+      const bool left = cursor.x >= window_rect.left &&
+                        cursor.x < window_rect.left + kResizeBorder;
+      const bool right = cursor.x < window_rect.right &&
+                         cursor.x >= window_rect.right - kResizeBorder;
+      const bool top = cursor.y >= window_rect.top &&
+                       cursor.y < window_rect.top + kResizeBorder;
+      const bool bottom = cursor.y < window_rect.bottom &&
+                          cursor.y >= window_rect.bottom - kResizeBorder;
+      if (top && left) return HTTOPLEFT;
+      if (top && right) return HTTOPRIGHT;
+      if (bottom && left) return HTBOTTOMLEFT;
+      if (bottom && right) return HTBOTTOMRIGHT;
+      if (left) return HTLEFT;
+      if (right) return HTRIGHT;
+      if (top) return HTTOP;
+      if (bottom) return HTBOTTOM;
+      return HTCLIENT;
+    }
 
     case WM_DPICHANGED: {
       auto newRectSize = reinterpret_cast<RECT*>(lparam);
@@ -273,16 +377,17 @@ void Win32Window::OnDestroy() {
 }
 
 void Win32Window::UpdateTheme(HWND const window) {
-  DWORD light_mode;
-  DWORD light_mode_size = sizeof(light_mode);
-  LSTATUS result = RegGetValue(HKEY_CURRENT_USER, kGetPreferredBrightnessRegKey,
-                               kGetPreferredBrightnessRegValue,
-                               RRF_RT_REG_DWORD, nullptr, &light_mode,
-                               &light_mode_size);
-
-  if (result == ERROR_SUCCESS) {
-    BOOL enable_dark_mode = light_mode == 0;
-    DwmSetWindowAttribute(window, DWMWA_USE_IMMERSIVE_DARK_MODE,
-                          &enable_dark_mode, sizeof(enable_dark_mode));
-  }
+  // The app is always dark, so keep the native frame dark as well.
+  const BOOL enable_dark_mode = TRUE;
+  DwmSetWindowAttribute(window, DWMWA_USE_IMMERSIVE_DARK_MODE,
+                        &enable_dark_mode, sizeof(enable_dark_mode));
+  const COLORREF caption_color = kAppBackgroundColor;
+  DwmSetWindowAttribute(window, DWMWA_CAPTION_COLOR, &caption_color,
+                        sizeof(caption_color));
+  const COLORREF border_color = kAppBackgroundColor;
+  DwmSetWindowAttribute(window, DWMWA_BORDER_COLOR, &border_color,
+                        sizeof(border_color));
+  const DWORD corner_preference = 2;  // DWMWCP_ROUND
+  DwmSetWindowAttribute(window, DWMWA_WINDOW_CORNER_PREFERENCE,
+                        &corner_preference, sizeof(corner_preference));
 }
