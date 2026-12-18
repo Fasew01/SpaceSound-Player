@@ -32,4 +32,27 @@ void main() {
     expect(MirrorsConfig.tryParse('{"schema_version": 2}'), isNull);
     expect(MirrorsConfig.tryParse('[]'), isNull);
   });
+
+  test('parses SoundCloud proxy prefixes and exposes defaults', () {
+    final config = MirrorsConfig.tryParse('''
+    {
+      "schema_version": 1,
+      "soundcloud": [
+        "https://corsproxy.io/?url=",
+        "https://api.allorigins.win/raw?url=",
+        "ftp://bad.example"
+      ]
+    }
+    ''');
+    expect(config, isNotNull);
+    expect(config!.piped, isEmpty);
+    expect(config.soundcloud, hasLength(2));
+    expect(config.soundcloud.first.toString(), 'https://corsproxy.io/?url=');
+    expect(config.hasMirrors, isTrue);
+    expect(config.toRoutes(), isEmpty);
+
+    final defaults = MirrorsConfig.defaults();
+    expect(defaults.soundcloud, isNotEmpty);
+    expect(MirrorsConfig.empty.hasMirrors, isFalse);
+  });
 }

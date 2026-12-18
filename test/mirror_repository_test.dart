@@ -218,6 +218,7 @@ void main() {
             Uri.parse('https://inv.dead.example'),
             Uri.parse('https://inv.good.example'),
           ],
+          soundcloud: [Uri.parse('https://corsproxy.io/?url=')],
         );
 
         final filtered = await repository.filterLive(config);
@@ -228,6 +229,10 @@ void main() {
         expect(filtered.piped.first.host, 'piped.good.example');
         expect(repository.fastest(RouteKind.piped)?.host, 'piped.good.example');
         expect(filtered.invidious.single.host, 'inv.good.example');
+        expect(
+          filtered.soundcloud.single.toString(),
+          'https://corsproxy.io/?url=',
+        );
       },
     );
 

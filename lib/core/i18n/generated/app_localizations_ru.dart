@@ -80,6 +80,18 @@ class AppLocalizationsRu extends AppLocalizations {
   String get searchRetry => 'Повторить';
 
   @override
+  String get searchFilterAll => 'Все';
+
+  @override
+  String get searchFilterTracks => 'Треки';
+
+  @override
+  String get searchFilterArtists => 'Артисты';
+
+  @override
+  String get searchFilterAlbums => 'Альбомы';
+
+  @override
   String get playerNowPlaying => 'Сейчас играет';
 
   @override

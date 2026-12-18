@@ -16,7 +16,8 @@ Uses only the Python standard library. The script:
 
 The output schema must stay compatible with MirrorsConfig in
 lib/features/sources/youtube/mirrors.dart: keys schema_version,
-updated_at, piped, invidious.
+updated_at, piped, invidious, soundcloud. The SoundCloud proxy prefix list
+is maintained by hand and is always preserved verbatim.
 """
 
 import json
@@ -43,18 +44,29 @@ def log(message):
     print(message)
 
 
+DEFAULT_SOUNDCLOUD = [
+    "https://corsproxy.io/?url=",
+    "https://api.allorigins.win/raw?url=",
+    "https://api.codetabs.com/v1/proxy?quest=",
+]
+
+
 def load_base():
     """Load the current pool from assets/mirrors.json."""
     try:
         with open(MIRRORS_PATH, "r", encoding="utf-8") as fh:
             data = json.load(fh)
+        soundcloud = data.get("soundcloud")
+        if not isinstance(soundcloud, list):
+            soundcloud = list(DEFAULT_SOUNDCLOUD)
         return (
             list(data.get("piped", [])),
             list(data.get("invidious", [])),
+            [url for url in soundcloud if isinstance(url, str)],
         )
     except (OSError, ValueError) as exc:
         log(f"warning: could not load base mirrors: {exc}")
-        return [], []
+        return [], [], list(DEFAULT_SOUNDCLOUD)
 
 
 def fetch_invidious_registry():
@@ -206,12 +218,13 @@ def select_mirrors(base, registry_candidates, kind):
     return final[:MAX_PER_CATEGORY]
 
 
-def write_mirrors(piped, invidious):
+def write_mirrors(piped, invidious, soundcloud):
     data = {
         "schema_version": 1,
         "updated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "piped": piped,
         "invidious": invidious,
+        "soundcloud": soundcloud,
     }
     with open(MIRRORS_PATH, "w", encoding="utf-8") as fh:
         json.dump(data, fh, indent=2)
@@ -219,7 +232,7 @@ def write_mirrors(piped, invidious):
 
 
 def main():
-    base_piped, base_invidious = load_base()
+    base_piped, base_invidious, soundcloud = load_base()
     registry_invidious = fetch_invidious_registry()
     # Piped has no public registry; the base list is the candidate pool.
     registry_piped = fetch_piped_registry()
@@ -240,9 +253,10 @@ def main():
     # Only update updated_at when the actual list changed.
     changed = new_piped != dedup(base_piped) or new_invidious != dedup(base_invidious)
     if changed:
-        write_mirrors(new_piped, new_invidious)
+        write_mirrors(new_piped, new_invidious, soundcloud)
         log(f"updated assets/mirrors.json ({len(new_piped)} piped, "
-            f"{len(new_invidious)} invidious)")
+            f"{len(new_invidious)} invidious, "
+            f"{len(soundcloud)} soundcloud proxies preserved)")
     else:
         log("assets/mirrors.json unchanged; no write")
     return 0

@@ -14,6 +14,30 @@ import 'package:spacesound/shared/widgets/cover_art.dart';
 import 'package:spacesound/shared/widgets/cover_backdrop.dart';
 import 'package:spacesound/features/sources/models/source_track.dart';
 
+/// Full-screen karaoke overlay bound to the currently playing track.
+///
+/// The [LyricsPanel] is keyed by [SourceTrack.id], so switching tracks while
+/// the overlay is open disposes the old scroll/line state, clears the previous
+/// text at once and starts loading lyrics for the new track from the top.
+class FullscreenLyrics extends ConsumerWidget {
+  /// Creates the overlay.
+  const FullscreenLyrics({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final track = ref.watch(playbackProvider.select((state) => state.current));
+    if (track == null) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.all(16),
+      child: LyricsPanel(
+        key: ValueKey('fullscreen_lyrics_${track.id}'),
+        track: track,
+        fullscreen: true,
+      ),
+    );
+  }
+}
+
 /// Lyrics from LrcLib with the current line highlighted (spec 8.5).
 class LyricsPanel extends ConsumerStatefulWidget {
   /// Creates the panel for [track].
@@ -55,6 +79,32 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
   double? _wrapFontSize;
 
   @override
+  void didUpdateWidget(covariant LyricsPanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final before = oldWidget.track?.id;
+    final after = widget.track?.id;
+    if (before != after) {
+      _lastTrackId = after;
+      _resetTrackState();
+    }
+  }
+
+  void _resetTrackState() {
+    _highlighted = -1;
+    _forceScroll = false;
+    _isUserScrolling = false;
+    _wrapCache.clear();
+    _lineKeys.clear();
+    _scrollIdleTimer?.cancel();
+    _scrollIdleTimer = null;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _controller.hasClients) {
+        _controller.jumpTo(0);
+      }
+    });
+  }
+
+  @override
   void dispose() {
     _scrollIdleTimer?.cancel();
     _controller.dispose();
@@ -72,16 +122,7 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
     // Reset the view when the track changes, so the text starts at the top.
     if (_lastTrackId != currentTrack.id) {
       _lastTrackId = currentTrack.id;
-      _highlighted = -1;
-      _forceScroll = false;
-      _isUserScrolling = false;
-      _wrapCache.clear();
-      _scrollIdleTimer?.cancel();
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _controller.hasClients) {
-          _controller.jumpTo(0);
-        }
-      });
+      _resetTrackState();
     }
 
     final lyrics = ref.watch(lyricsProvider(currentTrack));
@@ -146,39 +187,42 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
       );
     }
 
-    return Container(
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(16),
-      ),
-      padding: const EdgeInsets.all(12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // On short narrow players the lyrics panel gets only a few dozen
+        // pixels; drop the header instead of overflowing the column.
+        final compact = constraints.maxHeight < 110;
+        return Container(
+          decoration: BoxDecoration(
+            color: theme.colorScheme.surfaceContainerLow,
+            borderRadius: BorderRadius.circular(16),
+          ),
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(l10n.lyricsTitle, style: theme.textTheme.titleSmall),
-              const Spacer(),
-              IconButton(
-                icon: const Icon(Icons.fullscreen),
-                onPressed: () => showDialog<void>(
-                  context: context,
-                  builder: (context) => const Dialog.fullscreen(
-                    child: SafeArea(
-                      child: Padding(
-                        padding: EdgeInsets.all(16),
-                        child: LyricsPanel(fullscreen: true),
+              if (!compact) ...[
+                Row(
+                  children: [
+                    Text(l10n.lyricsTitle, style: theme.textTheme.titleSmall),
+                    const Spacer(),
+                    IconButton(
+                      icon: const Icon(Icons.fullscreen),
+                      onPressed: () => showDialog<void>(
+                        context: context,
+                        builder: (context) =>
+                            const Dialog.fullscreen(child: FullscreenLyrics()),
                       ),
                     ),
-                  ),
+                  ],
                 ),
-              ),
+                const SizedBox(height: 8),
+              ],
+              Expanded(child: body),
             ],
           ),
-          const SizedBox(height: 8),
-          Expanded(child: body),
-        ],
-      ),
+        );
+      },
     );
   }
 

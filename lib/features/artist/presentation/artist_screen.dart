@@ -855,10 +855,18 @@ class _ReleaseSectionState extends State<_ReleaseSection> {
   }
 
   void _openRelease(BuildContext context, ArtistRelease release) {
-    context.push(
-      '/artist/${Uri.encodeComponent(widget.artistName)}'
-      '/album/${Uri.encodeComponent(release.title)}',
-    );
+    final base =
+        '/artist/${Uri.encodeComponent(widget.artistName)}'
+        '/album/${Uri.encodeComponent(release.title)}';
+    final params = <String, String>{
+      'source': release.source,
+      if (release.id != null && release.id!.trim().isNotEmpty)
+        'id': release.id!.trim(),
+      if (release.artworkUrl != null && release.artworkUrl!.isNotEmpty)
+        'artwork': release.artworkUrl!,
+    };
+    final query = Uri(queryParameters: params).query;
+    context.push(query.isEmpty ? base : '$base?$query');
   }
 }
 
@@ -1185,6 +1193,9 @@ class AlbumTracksScreen extends ConsumerWidget {
     super.key,
     required this.artist,
     required this.album,
+    this.releaseId,
+    this.source,
+    this.artworkUrl,
   });
 
   /// Album artist.
@@ -1193,10 +1204,25 @@ class AlbumTracksScreen extends ConsumerWidget {
   /// Album title.
   final String album;
 
+  /// Catalogue collection id, when the release came from a catalogue.
+  final String? releaseId;
+
+  /// Catalogue name (`itunes` or `deezer`), when known.
+  final String? source;
+
+  /// Native artwork of the catalogue release, when known.
+  final String? artworkUrl;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
-    final query = (artist: artist, album: album);
+    final query = (
+      artist: artist,
+      album: album,
+      source: source,
+      id: releaseId,
+      artworkUrl: artworkUrl,
+    );
     final tracks = ref.watch(artistAlbumTracksProvider(query));
     final colors = Theme.of(context).colorScheme;
     return _ArtistPageFrame(
@@ -1225,18 +1251,37 @@ class AlbumTracksScreen extends ConsumerWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        album,
-                        style: Theme.of(context).textTheme.headlineMedium
-                            ?.copyWith(fontWeight: FontWeight.w800),
-                      ),
-                      const SizedBox(height: 6),
-                      ArtistLink(
-                        artist: artist,
-                        style: TextStyle(
-                          color: colors.onSurfaceVariant,
-                          fontSize: 14,
-                        ),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (artworkUrl != null && artworkUrl!.isNotEmpty) ...[
+                            CoverArt(url: artworkUrl, size: 96, radius: 14),
+                            const SizedBox(width: 16),
+                          ],
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  album,
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .headlineMedium
+                                      ?.copyWith(fontWeight: FontWeight.w800),
+                                ),
+                                const SizedBox(height: 6),
+                                ArtistLink(
+                                  artist: artist,
+                                  maxLines: 1,
+                                  style: TextStyle(
+                                    color: colors.onSurfaceVariant,
+                                    fontSize: 14,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
                       ),
                       const SizedBox(height: 18),
                       for (var i = 0; i < list.length; i++)

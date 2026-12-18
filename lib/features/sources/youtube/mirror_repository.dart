@@ -80,6 +80,7 @@ final class MirrorRepository {
     final filtered = MirrorsConfig(
       piped: piped.isNotEmpty ? piped : config.piped,
       invidious: invidious.isNotEmpty ? invidious : config.invidious,
+      soundcloud: config.soundcloud,
       updatedAt: config.updatedAt,
     );
     _cached = filtered;

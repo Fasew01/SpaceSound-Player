@@ -233,6 +233,30 @@ abstract class AppLocalizations {
   /// **'Повторить'**
   String get searchRetry;
 
+  /// No description provided for @searchFilterAll.
+  ///
+  /// In ru, this message translates to:
+  /// **'Все'**
+  String get searchFilterAll;
+
+  /// No description provided for @searchFilterTracks.
+  ///
+  /// In ru, this message translates to:
+  /// **'Треки'**
+  String get searchFilterTracks;
+
+  /// No description provided for @searchFilterArtists.
+  ///
+  /// In ru, this message translates to:
+  /// **'Артисты'**
+  String get searchFilterArtists;
+
+  /// No description provided for @searchFilterAlbums.
+  ///
+  /// In ru, this message translates to:
+  /// **'Альбомы'**
+  String get searchFilterAlbums;
+
   /// No description provided for @playerNowPlaying.
   ///
   /// In ru, this message translates to:

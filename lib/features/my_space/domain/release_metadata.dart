@@ -137,6 +137,64 @@ final class ArtistRelease {
   final String? id;
 }
 
+/// Normalises a release title for de-duplication across catalogues.
+///
+/// Drops ` - Single` / ` - EP` suffixes, extra bracket remarks and case
+/// differences, so the same release from iTunes and Deezer merges once.
+String normalizeReleaseTitle(String value) {
+  var text = value.toLowerCase().replaceAll('ё', 'е').trim();
+  text = text.replaceAll(
+    RegExp(r'\s*[-–—]\s*(?:single|ep|album)\s*$', caseSensitive: false),
+    '',
+  );
+  text = text.replaceAll(
+    RegExp(r'\s*[\(\[\{]\s*(?:single|ep)\s*[\)\]\}]\s*$', caseSensitive: false),
+    '',
+  );
+  text = text.replaceAll(RegExp(r'[\(\[\{][^\)\]\}]*[\)\]\}]'), ' ');
+  text = text.replaceAll(RegExp(r'[^a-zа-я0-9]+'), ' ').trim();
+  return text.replaceAll(RegExp(r'\s+'), ' ');
+}
+
+/// One track of an official catalogue release (iTunes lookup / Deezer album).
+final class ReleaseTrack {
+  /// Creates a catalogue track.
+  const ReleaseTrack({
+    required this.source,
+    required this.id,
+    required this.title,
+    required this.artist,
+    this.album,
+    this.duration,
+    this.artworkUrl,
+    this.trackNumber,
+  });
+
+  /// Catalogue name: `itunes` or `deezer`.
+  final String source;
+
+  /// Catalogue track id, when known.
+  final String id;
+
+  /// Official track title.
+  final String title;
+
+  /// Official artist name.
+  final String artist;
+
+  /// Release title, when known.
+  final String? album;
+
+  /// Official track length, when known.
+  final Duration? duration;
+
+  /// High-resolution cover URL, when known.
+  final String? artworkUrl;
+
+  /// Track position inside the release, when known.
+  final int? trackNumber;
+}
+
 /// Classifies a catalogue release by its type, track count and title.
 ArtistReleaseKind classifyReleaseKind({
   String? type,
@@ -349,7 +407,7 @@ final class ReleaseMetadataClient {
       if (norm != wanted && !norm.contains(wanted) && !wanted.contains(norm)) {
         return;
       }
-      final key = normalizeForMatch(release.title);
+      final key = normalizeReleaseTitle(release.title);
       if (key.isEmpty || !seen.add(key)) return;
       out.add(release);
     }
@@ -360,12 +418,205 @@ final class ReleaseMetadataClient {
     out.sort((a, b) {
       final da = a.releaseDate;
       final db = b.releaseDate;
-      if (da == null && db == null) return 0;
+      if (da == null && db == null) {
+        return normalizeReleaseTitle(a.title)
+            .compareTo(normalizeReleaseTitle(b.title));
+      }
       if (da == null) return 1;
       if (db == null) return -1;
-      return db.compareTo(da);
+      final byDate = db.compareTo(da);
+      if (byDate != 0) return byDate;
+      return normalizeReleaseTitle(a.title)
+          .compareTo(normalizeReleaseTitle(b.title));
     });
     return out.take(limit).toList(growable: false);
+  }
+
+  /// Loads the official track list of one release by its catalogue [id].
+  ///
+  /// [source] is `itunes` or `deezer`. Network errors are swallowed and
+  /// return an empty list.
+  Future<List<ReleaseTrack>> fetchReleaseTracks({
+    required String source,
+    required String id,
+    String? artworkUrl,
+  }) async {
+    final cleanId = id.trim();
+    if (cleanId.isEmpty) return const <ReleaseTrack>[];
+    final kind = source.trim().toLowerCase();
+    if (kind == 'itunes') {
+      return _fetchItunesTracks(cleanId, artworkUrl: artworkUrl);
+    }
+    if (kind == 'deezer') {
+      return _fetchDeezerTracks(cleanId, artworkUrl: artworkUrl);
+    }
+    return const <ReleaseTrack>[];
+  }
+
+  Future<List<ReleaseTrack>> _fetchItunesTracks(
+    String collectionId, {
+    String? artworkUrl,
+  }) async {
+    try {
+      final response = await dio
+          .get<dynamic>(
+            'https://itunes.apple.com/lookup',
+            queryParameters: {
+              'id': collectionId,
+              'entity': 'song',
+              'limit': '200',
+            },
+            options: Options(
+              responseType: ResponseType.json,
+              receiveTimeout: timeout,
+              sendTimeout: timeout,
+            ),
+          )
+          .timeout(timeout);
+      final data = response.data;
+      final results = data is Map ? data['results'] : null;
+      if (results is! List) return const <ReleaseTrack>[];
+      String? albumCover;
+      for (final raw in results) {
+        if (raw is! Map) continue;
+        final map = raw.cast<String, dynamic>();
+        final art = map['artworkUrl100']?.toString();
+        if (art != null && art.isNotEmpty) {
+          albumCover = art;
+          break;
+        }
+      }
+      final fallbackCover =
+          (albumCover ??
+                  (artworkUrl != null && artworkUrl.isNotEmpty
+                      ? artworkUrl
+                      : null))
+              ?.replaceAll('100x100bb', '600x600bb');
+      final out = <ReleaseTrack>[];
+      for (final raw in results) {
+        if (raw is! Map) continue;
+        final map = raw.cast<String, dynamic>();
+        final wrapper = map['wrapperType']?.toString() ?? '';
+        if (wrapper.isNotEmpty && wrapper != 'track') continue;
+        final title = map['trackName']?.toString() ?? '';
+        if (title.isEmpty) continue;
+        final artist = map['artistName']?.toString() ?? '';
+        final millis = map['trackTimeMillis'];
+        final cover = map['artworkUrl100']?.toString();
+        final number = map['trackNumber'];
+        out.add(
+          ReleaseTrack(
+            source: 'itunes',
+            id: map['trackId']?.toString() ?? '',
+            title: title,
+            artist: artist,
+            album: map['collectionName']?.toString(),
+            duration: millis is num
+                ? Duration(milliseconds: millis.toInt())
+                : null,
+            artworkUrl:
+                cover?.replaceAll('100x100bb', '600x600bb') ?? fallbackCover,
+            trackNumber: number is num
+                ? number.toInt()
+                : int.tryParse(number?.toString() ?? ''),
+          ),
+        );
+      }
+      _sortReleaseTracks(out);
+      return out;
+    } catch (error) {
+      log?.call('release metadata: itunes tracks failed: $error');
+      return const <ReleaseTrack>[];
+    }
+  }
+
+  Future<List<ReleaseTrack>> _fetchDeezerTracks(
+    String albumId, {
+    String? artworkUrl,
+  }) async {
+    try {
+      final response = await dio
+          .get<dynamic>(
+            'https://api.deezer.com/album/$albumId',
+            options: Options(
+              responseType: ResponseType.json,
+              receiveTimeout: timeout,
+              sendTimeout: timeout,
+            ),
+          )
+          .timeout(timeout);
+      final data = response.data;
+      if (data is! Map) return const <ReleaseTrack>[];
+      final albumMap = data.cast<String, dynamic>();
+      final albumTitle = albumMap['title']?.toString();
+      final albumArtist = albumMap['artist'];
+      final albumArtistName = albumArtist is Map
+          ? (albumArtist['name']?.toString() ?? '')
+          : '';
+      final albumCover = albumMap['cover_xl']?.toString() ?? artworkUrl;
+      final tracksMap = albumMap['tracks'];
+      final list = tracksMap is Map ? tracksMap['data'] : null;
+      if (list is! List) return const <ReleaseTrack>[];
+      final out = <ReleaseTrack>[];
+      for (final raw in list) {
+        if (raw is! Map) continue;
+        final map = raw.cast<String, dynamic>();
+        final title = map['title']?.toString() ?? '';
+        if (title.isEmpty) continue;
+        final artistMap = map['artist'];
+        final artist = artistMap is Map
+            ? (artistMap['name']?.toString() ?? albumArtistName)
+            : albumArtistName;
+        final seconds = map['duration'];
+        final position = map['track_position'];
+        final trackCover = map['album'] is Map
+            ? (map['album'] as Map)['cover_xl']?.toString()
+            : null;
+        out.add(
+          ReleaseTrack(
+            source: 'deezer',
+            id: map['id']?.toString() ?? '',
+            title: title,
+            artist: artist,
+            album: map['album'] is Map
+                ? ((map['album'] as Map)['title']?.toString() ?? albumTitle)
+                : albumTitle,
+            duration: seconds is num
+                ? Duration(seconds: seconds.toInt())
+                : null,
+            artworkUrl: (trackCover != null && trackCover.isNotEmpty)
+                ? trackCover
+                : albumCover,
+            trackNumber: position is num
+                ? position.toInt()
+                : int.tryParse(position?.toString() ?? ''),
+          ),
+        );
+      }
+      _sortReleaseTracks(out);
+      return out;
+    } catch (error) {
+      log?.call('release metadata: deezer tracks failed: $error');
+      return const <ReleaseTrack>[];
+    }
+  }
+
+  void _sortReleaseTracks(List<ReleaseTrack> tracks) {
+    final indexed = <(int, ReleaseTrack)>[];
+    for (var i = 0; i < tracks.length; i++) {
+      indexed.add((i, tracks[i]));
+    }
+    indexed.sort((a, b) {
+      final na = a.$2.trackNumber;
+      final nb = b.$2.trackNumber;
+      if (na != null && nb != null && na != nb) return na.compareTo(nb);
+      if (na != null && nb == null) return -1;
+      if (na == null && nb != null) return 1;
+      return a.$1.compareTo(b.$1);
+    });
+    tracks
+      ..clear()
+      ..addAll(indexed.map((entry) => entry.$2));
   }
 
   Future<List<ArtistRelease>> _searchItunesAlbums(

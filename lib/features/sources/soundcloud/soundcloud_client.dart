@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io' show SocketException;
 
 import 'package:dio/dio.dart';
 import 'package:spacesound/core/audio/audio_engine.dart';
@@ -12,7 +14,7 @@ import 'package:spacesound/features/sources/soundcloud/soundcloud_models.dart';
 /// Thin SoundCloud API client: `client_id` discovery, search, stream resolve.
 final class SoundCloudClient {
   /// Creates the client. [dio] carries proxy and timeout settings.
-  SoundCloudClient({required this.dio, this.store, this.log});
+  SoundCloudClient({required this.dio, this.store, this.log, this.loadMirrors});
 
   static final Uri _api = Uri.parse('https://api-v2.soundcloud.com');
   static final RegExp _scriptPattern = RegExp(
@@ -31,6 +33,10 @@ final class SoundCloudClient {
   /// Optional log sink.
   final void Function(String message)? log;
 
+  /// Loads proxy/mirror prefixes used when direct SoundCloud fails.
+  final Future<List<Uri>> Function()? loadMirrors;
+
+  List<Uri>? _mirrors;
   String? _memoryId;
   Future<String>? _clientIdFuture;
 
@@ -182,27 +188,14 @@ final class SoundCloudClient {
   }
 
   Future<String> _scrapeClientId() async {
-    final page = await dio.get<String>(
-      'https://soundcloud.com/',
-      options: Options(
-        responseType: ResponseType.plain,
-        headers: {'User-Agent': NetworkLimits.browserUserAgent},
-      ),
-    );
-    final html = page.data ?? '';
+    final html = await _getText(Uri.parse('https://soundcloud.com/'));
     final scripts = _scriptPattern
         .allMatches(html)
         .map((match) => match.group(1)!)
         .toList();
     for (final script in scripts.reversed) {
-      final js = await dio.get<String>(
-        script,
-        options: Options(
-          responseType: ResponseType.plain,
-          headers: {'User-Agent': NetworkLimits.browserUserAgent},
-        ),
-      );
-      final match = _clientIdPattern.firstMatch(js.data ?? '');
+      final js = await _getText(Uri.parse(script));
+      final match = _clientIdPattern.firstMatch(js);
       final id = match?.group(1);
       if (id != null) return id;
     }
@@ -235,8 +228,9 @@ final class SoundCloudClient {
     if (response.statusCode != 200) {
       throw StateError('SoundCloud HTTP ${response.statusCode} for $uri');
     }
-    final data = response.data;
+    final data = _decodeJson(response.data);
     if (data is Map<String, dynamic>) return data;
+    if (data is Map) return data.cast<String, dynamic>();
     throw const FormatException('SoundCloud returned a non-object body');
   }
 
@@ -244,10 +238,120 @@ final class SoundCloudClient {
     Uri uri, {
     required Map<String, String> query,
     CancelToken? cancelToken,
-  }) => dio.get<dynamic>(
-    uri.toString(),
-    queryParameters: query,
-    cancelToken: cancelToken,
-    options: Options(headers: {'User-Agent': NetworkLimits.browserUserAgent}),
-  );
+  }) {
+    final target = uri.replace(
+      queryParameters: {...uri.queryParameters, ...query},
+    );
+    return _request(target, cancelToken: cancelToken);
+  }
+
+  Future<String> _getText(Uri target) async {
+    final response = await _request(target, responseType: ResponseType.plain);
+    final data = response.data;
+    if (data is String) return data;
+    return data?.toString() ?? '';
+  }
+
+  /// Performs one SoundCloud GET with its own timeouts. When the direct
+  /// connection times out or fails, the configured proxy mirrors are tried.
+  Future<Response<dynamic>> _request(
+    Uri target, {
+    ResponseType responseType = ResponseType.json,
+    CancelToken? cancelToken,
+  }) async {
+    final options = Options(
+      responseType: responseType,
+      connectTimeout: NetworkLimits.soundCloudConnectTimeout,
+      receiveTimeout: NetworkLimits.soundCloudReceiveTimeout,
+      sendTimeout: NetworkLimits.soundCloudSendTimeout,
+      headers: const {'User-Agent': NetworkLimits.browserUserAgent},
+    );
+    try {
+      return await dio.get<dynamic>(
+        target.toString(),
+        cancelToken: cancelToken,
+        options: options,
+      );
+    } on DioException catch (error, stack) {
+      if (!_isConnectionFailure(error) || (cancelToken?.isCancelled ?? false)) {
+        rethrow;
+      }
+      final mirrors = await _mirrorsForFallback();
+      Object lastError = error;
+      StackTrace lastStack = stack;
+      for (final mirror in mirrors) {
+        final proxied = _proxyUri(mirror, target);
+        if (proxied == null) continue;
+        try {
+          final response = await dio.get<dynamic>(
+            proxied.toString(),
+            cancelToken: cancelToken,
+            options: options,
+          );
+          log?.call(
+            'soundcloud: mirror ${mirror.host} served '
+            '${target.host}${target.path}',
+          );
+          return response;
+        } on DioException catch (mirrorError, mirrorStack) {
+          if (cancelToken?.isCancelled ?? false) rethrow;
+          lastError = mirrorError;
+          lastStack = mirrorStack;
+        } catch (mirrorError, mirrorStack) {
+          lastError = mirrorError;
+          lastStack = mirrorStack;
+        }
+      }
+      Error.throwWithStackTrace(lastError, lastStack);
+    }
+  }
+
+  Future<List<Uri>> _mirrorsForFallback() async {
+    final cached = _mirrors;
+    if (cached != null) return cached;
+    try {
+      final loaded = await loadMirrors?.call() ?? const <Uri>[];
+      if (loaded.isNotEmpty) _mirrors = loaded;
+      return loaded;
+    } catch (_) {
+      return const <Uri>[];
+    }
+  }
+
+  static bool _isConnectionFailure(DioException error) {
+    switch (error.type) {
+      case DioExceptionType.connectionTimeout:
+      case DioExceptionType.sendTimeout:
+      case DioExceptionType.receiveTimeout:
+      case DioExceptionType.connectionError:
+        return true;
+      case DioExceptionType.unknown:
+        return error.error is SocketException;
+      case DioExceptionType.badResponse:
+      case DioExceptionType.cancel:
+      case DioExceptionType.badCertificate:
+      case DioExceptionType.transformTimeout:
+        return false;
+    }
+  }
+
+  static Uri? _proxyUri(Uri mirror, Uri target) {
+    final template = mirror.toString();
+    final encoded = Uri.encodeComponent(target.toString());
+    final raw = template.contains('{url}')
+        ? template.replaceAll('{url}', encoded)
+        : '$template$encoded';
+    return Uri.tryParse(raw);
+  }
+
+  static Object? _decodeJson(Object? data) {
+    if (data is String) {
+      try {
+        return jsonDecode(data);
+      } on FormatException {
+        return data;
+      }
+    }
+    return data;
+  }
 }

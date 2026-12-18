@@ -60,20 +60,50 @@ final class _AlbumAdapter implements HttpClientAdapter {
     Stream<List<int>>? requestStream,
     Future<void>? cancelFuture,
   ) async {
+    final isLookup = options.uri.path.contains('/lookup');
+    final lookupId = options.uri.queryParameters['id'];
     final isAlbumSearch = options.uri.queryParameters['entity'] == 'album';
-    final body = isAlbumSearch
-        ? {
-            'results': [
-              {
-                'collectionName': 'Discovery',
-                'artistName': 'Daft Punk',
-                'artworkUrl100': 'https://img.example/100x100bb.jpg',
-                'releaseDate': '2001-03-12T08:00:00Z',
-                'collectionId': 42,
-              },
-            ],
-          }
-        : {'results': <Object>[], 'data': <Object>[]};
+    final Object body;
+    if (isLookup && lookupId == '42') {
+      body = {
+        'results': [
+          {
+            'wrapperType': 'track',
+            'trackId': 101,
+            'trackName': 'One More Time',
+            'artistName': 'Daft Punk',
+            'collectionName': 'Discovery',
+            'trackNumber': 1,
+            'trackTimeMillis': 320000,
+            'artworkUrl100': 'https://img.example/100x100bb.jpg',
+          },
+          {
+            'wrapperType': 'track',
+            'trackId': 102,
+            'trackName': 'Digital Love',
+            'artistName': 'Daft Punk',
+            'collectionName': 'Discovery',
+            'trackNumber': 2,
+            'trackTimeMillis': 301000,
+            'artworkUrl100': 'https://img.example/100x100bb.jpg',
+          },
+        ],
+      };
+    } else if (isAlbumSearch) {
+      body = {
+        'results': [
+          {
+            'collectionName': 'Discovery',
+            'artistName': 'Daft Punk',
+            'artworkUrl100': 'https://img.example/100x100bb.jpg',
+            'releaseDate': '2001-03-12T08:00:00Z',
+            'collectionId': 42,
+          },
+        ],
+      };
+    } else {
+      body = {'results': <Object>[], 'data': <Object>[]};
+    }
     return ResponseBody.fromString(
       jsonEncode(body),
       200,

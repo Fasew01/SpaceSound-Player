@@ -25,6 +25,7 @@ import 'package:spacesound/features/sources/soundcloud/soundcloud_match_source.d
 import 'package:spacesound/features/sources/soundcloud/soundcloud_source.dart';
 import 'package:spacesound/features/sources/youtube/mirror_auto_refresh.dart';
 import 'package:spacesound/features/sources/youtube/mirror_repository.dart';
+import 'package:spacesound/features/sources/youtube/mirrors.dart';
 import 'package:spacesound/features/sources/youtube/piped_source.dart';
 import 'package:spacesound/features/sources/youtube/invidious_source.dart';
 import 'package:spacesound/features/sources/youtube/youtube_music_source.dart';
@@ -115,6 +116,15 @@ final soundCloudClientProvider = Provider<SoundCloudClient>(
       },
     ),
     log: (message) => _log(ref, message),
+    loadMirrors: () async {
+      try {
+        final config = await ref.read(mirrorRepositoryProvider).load();
+        if (config.soundcloud.isNotEmpty) return config.soundcloud;
+      } catch (_) {
+        // Fall through to the built-in defaults.
+      }
+      return MirrorsConfig.defaults().soundcloud;
+    },
   ),
 );
 
@@ -174,6 +184,11 @@ final youtubeMusicSourceProvider = Provider<YouTubeMusicSource>(
     dio: ref.watch(dioProvider),
     log: (message) => _log(ref, message),
   ),
+);
+
+/// Search source for the combined smart search. Overridable in tests.
+final searchYoutubeSourceProvider = Provider<MusicSource>(
+  (ref) => ref.watch(youtubeMusicSourceProvider),
 );
 
 /// Combined YouTube source: InnerTube search and direct stream resolve, then

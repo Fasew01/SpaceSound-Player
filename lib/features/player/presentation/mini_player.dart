@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart' hide RepeatMode;
@@ -17,7 +19,12 @@ import 'package:spacesound/features/sources/models/source_track.dart';
 /// It keeps the last track while it fades out, so the layout never jumps.
 class MiniPlayer extends ConsumerStatefulWidget {
   /// Creates the mini player.
-  const MiniPlayer({super.key});
+  ///
+  /// [android] overrides the platform check in widget tests.
+  const MiniPlayer({super.key, this.android});
+
+  /// Forces the Android mini player layout when set.
+  final bool? android;
 
   @override
   ConsumerState<MiniPlayer> createState() => _MiniPlayerState();
@@ -37,10 +44,13 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer> {
     final l10n = AppLocalizations.of(context);
     final colors = Theme.of(context).colorScheme;
     final width = MediaQuery.sizeOf(context).width;
-    final wide = width >= 900;
+    final android = widget.android ?? (!kIsWeb && Platform.isAndroid);
+    // Android has a single compact bar: back, play/pause, forward, like and
+    // dislike only, no desktop extras.
+    final wide = !android && width >= 900;
     final roomy = width >= 600;
     final narrow = width < 360;
-    final barHeight = wide ? 92.0 : (roomy ? 76.0 : 68.0);
+    final barHeight = wide ? 92.0 : (roomy && !android ? 76.0 : 68.0);
     final notifier = ref.read(playbackProvider.notifier);
 
     return Material(
@@ -91,6 +101,7 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer> {
                         notifier,
                         roomy: roomy,
                         narrow: narrow,
+                        android: android,
                       ),
               ),
             ],
@@ -300,8 +311,10 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer> {
     PlaybackController notifier, {
     required bool roomy,
     required bool narrow,
+    required bool android,
   }) {
     final iconSize = roomy ? 26.0 : (narrow ? 22.0 : 24.0);
+    final artistText = TrackArtistLine(track: track, android: android);
     final buttonConstraints = BoxConstraints.tightFor(
       width: roomy ? 40 : (narrow ? 28 : 32),
       height: roomy ? 40 : 36,
@@ -342,12 +355,7 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer> {
                   ),
                 ),
                 const SizedBox(height: 2),
-                ArtistLink(
-                  artist: track.artist,
-                  maxLines: 1,
-                  style: Theme.of(context).textTheme.bodySmall
-                      ?.copyWith(color: colors.onSurfaceVariant),
-                ),
+                artistText,
               ],
             ),
           ),
@@ -437,27 +445,67 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer> {
               onPressed: notifier.toggleDislike,
             ),
           ),
-          SpringTap(
-            scale: 0.86,
-            child: PlaylistActionButton(
-              track: track,
-              iconSize: iconSize,
-              visualDensity: VisualDensity.compact,
-              style: buttonStyle,
-              padding: EdgeInsets.zero,
-              constraints: buttonConstraints,
+          if (!android) ...[
+            SpringTap(
+              scale: 0.86,
+              child: PlaylistActionButton(
+                track: track,
+                iconSize: iconSize,
+                visualDensity: VisualDensity.compact,
+                style: buttonStyle,
+                padding: EdgeInsets.zero,
+                constraints: buttonConstraints,
+              ),
             ),
-          ),
-          _VolumeControl(
-            volume: snapshot.volume,
-            compact: !roomy,
-            narrow: narrow,
-            onVolumeChanged: notifier.setVolume,
-            onMuteToggle: notifier.toggleMute,
-          ),
+            _VolumeControl(
+              volume: snapshot.volume,
+              compact: !roomy,
+              narrow: narrow,
+              onVolumeChanged: notifier.setVolume,
+              onMuteToggle: notifier.toggleMute,
+            ),
+          ],
         ],
       ),
     );
+  }
+}
+
+/// Artist line of the compact mini player.
+///
+/// On Android a tap must only open the full-screen player, never the artist
+/// page, so the line is plain text with a player tap handler.
+class TrackArtistLine extends StatelessWidget {
+  /// Creates the artist line for [track].
+  const TrackArtistLine({
+    super.key,
+    required this.track,
+    required this.android,
+  });
+
+  /// Current track.
+  final SourceTrack track;
+
+  /// `true` on Android.
+  final bool android;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = Theme.of(context).textTheme.bodySmall
+        ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant);
+    if (android) {
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => context.push('/player'),
+        child: Text(
+          track.artist,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: style,
+        ),
+      );
+    }
+    return ArtistLink(artist: track.artist, maxLines: 1, style: style);
   }
 }
 

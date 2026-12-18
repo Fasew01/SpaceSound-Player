@@ -81,6 +81,18 @@ class AppLocalizationsEn extends AppLocalizations {
   String get searchRetry => 'Retry';
 
   @override
+  String get searchFilterAll => 'All';
+
+  @override
+  String get searchFilterTracks => 'Tracks';
+
+  @override
+  String get searchFilterArtists => 'Artists';
+
+  @override
+  String get searchFilterAlbums => 'Albums';
+
+  @override
   String get playerNowPlaying => 'Now playing';
 
   @override

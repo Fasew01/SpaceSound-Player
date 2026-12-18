@@ -852,19 +852,13 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
         return;
       }
       _showError('$error');
-      final queue = [...state.queue];
-      if (queue.length > 1) {
-        queue.removeAt(state.index.clamp(0, queue.length - 1));
-        if (queue.isEmpty) {
-          state = const PlaybackSnapshot();
-          return;
-        }
-        state = state.copyWith(
-          queue: queue,
-          index: state.index.clamp(0, queue.length - 1),
-          position: Duration.zero,
-        );
+      // Keep the failed track in the queue so lists and the wave never blink
+      // or lose an entry; just move playback to the next track.
+      if (state.index + 1 < state.queue.length) {
+        state = state.copyWith(index: state.index + 1, position: Duration.zero);
         await _loadCurrent();
+      } else {
+        state = state.copyWith(playing: false);
       }
       return;
     }
@@ -978,18 +972,8 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
     _loadingStream = false;
     _playRequested = false;
     _showError(reason);
-    final queue = [...state.queue];
-    if (queue.length > 1) {
-      queue.removeAt(state.index.clamp(0, queue.length - 1));
-      if (queue.isEmpty) {
-        state = const PlaybackSnapshot();
-        return;
-      }
-      state = state.copyWith(
-        queue: queue,
-        index: state.index.clamp(0, queue.length - 1),
-        position: Duration.zero,
-      );
+    if (state.index + 1 < state.queue.length) {
+      state = state.copyWith(index: state.index + 1, position: Duration.zero);
       await _loadCurrent();
     } else {
       state = state.copyWith(playing: false);

@@ -146,10 +146,6 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                     onPressed: () => openQueueSheet(context),
                   ),
                 ),
-                SpringTap(
-                  scale: 0.86,
-                  child: PlaylistActionButton(track: track),
-                ),
                 _LikeButton(
                   liked: state.liked,
                   tooltip: state.liked ? l10n.playerUnlike : l10n.playerLike,
@@ -273,12 +269,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                         onLyrics: () => showDialog<void>(
                           context: context,
                           builder: (context) => const Dialog.fullscreen(
-                            child: SafeArea(
-                              child: Padding(
-                                padding: EdgeInsets.all(16),
-                                child: LyricsPanel(fullscreen: true),
-                              ),
-                            ),
+                            child: FullscreenLyrics(),
                           ),
                         ),
                       ),
@@ -392,7 +383,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     double seconds,
   ) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       child: Column(
         children: [
           Expanded(
@@ -419,11 +410,13 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                 child: Text(
                   track.title,
                   style: Theme.of(context).textTheme.headlineSmall,
-                  maxLines: 2,
+                  maxLines: 3,
+                  softWrap: true,
                   textAlign: TextAlign.center,
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
+              const SizedBox(width: 4),
               TrackContextMenu(
                 track: track,
                 onAddToQueue: () => notifier.enqueue(track),
@@ -436,7 +429,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
             artist: track.artist,
             style: Theme.of(context).textTheme.bodyLarge
                 ?.copyWith(color: colors.onSurfaceVariant),
-            maxLines: 1,
+            maxLines: 2,
             textAlign: TextAlign.center,
           ),
           if (track.album != null && track.album!.trim().isNotEmpty) ...[
@@ -446,7 +439,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
               album: track.album!,
               style: Theme.of(context).textTheme.bodyMedium
                   ?.copyWith(color: colors.onSurfaceVariant),
-              maxLines: 1,
+              maxLines: 2,
               textAlign: TextAlign.center,
             ),
           ],

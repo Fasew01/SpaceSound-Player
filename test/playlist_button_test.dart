@@ -148,10 +148,14 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Now playing'), findsOneWidget);
-      expect(find.byIcon(Icons.playlist_add_rounded), findsOneWidget);
+      // The redundant playlist icon was removed from the narrow top bar.
+      expect(find.byIcon(Icons.playlist_add_rounded), findsNothing);
       expect(find.byIcon(Icons.thumb_down_outlined), findsOneWidget);
 
-      await tester.tap(find.byIcon(Icons.playlist_add_rounded));
+      // The working action now lives in the track context menu.
+      await tester.tap(find.byIcon(Icons.more_vert));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Add to playlist'));
       await tester.pumpAndSettle();
       expect(find.text('Add to playlist'), findsOneWidget);
       expect(find.text('Favorites'), findsOneWidget);
@@ -163,7 +167,6 @@ void main() {
 
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
-      expect(find.byIcon(Icons.playlist_add_check_rounded), findsOneWidget);
 
       await tester.pump(const Duration(seconds: 5));
       await tester.pumpAndSettle();
@@ -289,4 +292,38 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'narrow full player wraps long title and many artists without overflow',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 640);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final container = await _setup(
+        tester,
+        queue: const [
+          SourceTrack(
+            source: 'soundcloud',
+            id: 'long-1',
+            title:
+                'A Very Long Track Title That Keeps Going And Going For Lines',
+            artist:
+                'Artist One, Artist Two, Artist Three, Artist Four, '
+                'Artist Five & Artist Six',
+            album: 'An Equally Long Album Name For Layout Testing',
+            duration: Duration(seconds: 200),
+          ),
+        ],
+      );
+
+      await tester.pumpWidget(_fullPlayer(container));
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('Now playing'), findsOneWidget);
+      expect(find.byIcon(Icons.playlist_add_rounded), findsNothing);
+      expect(find.byIcon(Icons.more_vert), findsOneWidget);
+    },
+  );
 }

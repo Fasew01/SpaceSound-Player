@@ -19,6 +19,15 @@ abstract final class NetworkLimits {
   /// returns a live streaming URI at once, so only API resolution is covered.
   static const Duration soundCloudResolveTimeout = Duration(seconds: 12);
 
+  /// Connect timeout for one direct SoundCloud request.
+  static const Duration soundCloudConnectTimeout = Duration(seconds: 7);
+
+  /// Receive timeout for one direct SoundCloud request.
+  static const Duration soundCloudReceiveTimeout = Duration(seconds: 10);
+
+  /// Send timeout for one direct SoundCloud request.
+  static const Duration soundCloudSendTimeout = Duration(seconds: 10);
+
   /// How long a prefetched stream URL stays valid in the resolve cache.
   static const Duration streamCacheTtl = Duration(minutes: 10);
 

@@ -9,6 +9,7 @@ final class MirrorsConfig {
   const MirrorsConfig({
     required this.piped,
     required this.invidious,
+    this.soundcloud = const <Uri>[],
     this.updatedAt,
   });
 
@@ -16,6 +17,7 @@ final class MirrorsConfig {
   static const MirrorsConfig empty = MirrorsConfig(
     piped: <Uri>[],
     invidious: <Uri>[],
+    soundcloud: <Uri>[],
   );
 
   /// Built-in fallback mirrors, used when `mirrors.json` is unavailable.
@@ -32,6 +34,11 @@ final class MirrorsConfig {
       Uri.parse('https://invidious.nerdvpn.de'),
       Uri.parse('https://invidious.projectsegfau.lt'),
     ],
+    soundcloud: [
+      Uri.parse('https://corsproxy.io/?url='),
+      Uri.parse('https://api.allorigins.win/raw?url='),
+      Uri.parse('https://api.codetabs.com/v1/proxy?quest='),
+    ],
   );
 
   /// Piped API base addresses.
@@ -40,11 +47,16 @@ final class MirrorsConfig {
   /// Invidious API base addresses.
   final List<Uri> invidious;
 
+  /// SoundCloud proxy prefixes / mirrors. A target URL is appended to the
+  /// prefix (URL-encoded), or replaces a `{url}` placeholder when present.
+  final List<Uri> soundcloud;
+
   /// Timestamp from the file, if present.
   final DateTime? updatedAt;
 
   /// `true` when the config has at least one usable mirror.
-  bool get hasMirrors => piped.isNotEmpty || invidious.isNotEmpty;
+  bool get hasMirrors =>
+      piped.isNotEmpty || invidious.isNotEmpty || soundcloud.isNotEmpty;
 
   /// Parses and validates a `mirrors.json` body.
   ///
@@ -57,10 +69,12 @@ final class MirrorsConfig {
       if (json['schema_version'] != 1) return null;
       final piped = _uris(json['piped']);
       final invidious = _uris(json['invidious']);
-      if (piped.isEmpty && invidious.isEmpty) return null;
+      final soundcloud = _uris(json['soundcloud']);
+      if (piped.isEmpty && invidious.isEmpty && soundcloud.isEmpty) return null;
       return MirrorsConfig(
         piped: piped,
         invidious: invidious,
+        soundcloud: soundcloud,
         updatedAt: DateTime.tryParse('${json['updated_at'] ?? ''}'),
       );
     } on FormatException {

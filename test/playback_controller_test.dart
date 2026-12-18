@@ -118,6 +118,21 @@ void main() {
     expect(state.current?.title, 'Second');
     expect(state.playing, isTrue);
     expect(engine.loaded.single.sourceId, '2');
+    // The failed track stays in the queue so lists never blink or shrink.
+    expect(state.queue.map((track) => track.id), ['1', '2']);
+    expect(state.index, 1);
+  });
+
+  test('keeps the last track in the queue when its stream fails', () async {
+    engine.failLoadIds.add('2');
+    final controller = container.read(playbackProvider.notifier);
+
+    await controller.playAll([_tracks.last]);
+
+    final state = container.read(playbackProvider);
+    expect(state.queue.map((track) => track.id), ['2']);
+    expect(state.current?.id, '2');
+    expect(state.playing, isFalse);
   });
 
   test('prefetches the next queue track in the background', () async {

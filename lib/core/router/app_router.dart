@@ -148,6 +148,9 @@ final routerProvider = Provider<GoRouter>((ref) {
               AlbumTracksScreen(
                 artist: state.pathParameters['name'] ?? '',
                 album: state.pathParameters['album'] ?? '',
+                releaseId: state.uri.queryParameters['id'],
+                source: state.uri.queryParameters['source'],
+                artworkUrl: state.uri.queryParameters['artwork'],
               ),
             ),
           ),

@@ -54,107 +54,74 @@ final class SoundCloudMatchSource implements MusicSource {
     if (queries.isEmpty) {
       throw StateError('No track metadata for SoundCloud match of $ref');
     }
-    // Search every query variant in parallel: the first valid match wins, so
-    // one slow query never delays playback behind a working one.
+    // Search at most two query variants, one after another. The backup query
+    // runs only when the primary found no usable match or its stream failed.
     final stopwatch = Stopwatch()..start();
-    final completer = Completer<Uri>();
-    final matches = <({String query, SourceTrack match, Stopwatch watch})>[];
     final triedIds = <String>{};
     final triedProfiles = <String>{};
-    var searching = queries.length;
-    var resolving = false;
     Object? lastError;
     StackTrace? lastStack;
-
-    void finishIfExhausted() {
-      if (completer.isCompleted) return;
-      if (!resolving && matches.isEmpty && searching == 0) {
-        final error =
-            lastError ??
-            StateError('No SoundCloud match for "$title" by "$artist"');
-        completer.completeError(error, lastStack ?? StackTrace.current);
+    for (final query in queries.take(2)) {
+      final queryWatch = Stopwatch()..start();
+      final List<SourceTrack> results;
+      try {
+        results = await soundCloud.searchTracks(query, limit: limit);
+      } catch (error, stack) {
+        lastError = error;
+        lastStack = stack;
+        log?.call(
+          'soundcloud-match: "$query" failed in '
+          '${queryWatch.elapsedMilliseconds} ms: $error',
+        );
+        continue;
+      }
+      final match = pickSoundCloudMatch(
+        results,
+        title: title,
+        artist: artist,
+        duration: ref.duration,
+      );
+      if (match == null) {
+        log?.call(
+          'soundcloud-match: "$query" no match in '
+          '${queryWatch.elapsedMilliseconds} ms',
+        );
+        continue;
+      }
+      final idKey = '${match.source}:${match.id}';
+      final profile = normalizeText(match.artist);
+      // Cut off duplicate hits and repeated attempts on one uploader
+      // profile: a broken profile usually fails for all its tracks.
+      if (!triedIds.add(idKey)) continue;
+      if (profile.isNotEmpty && !triedProfiles.add(profile)) {
+        log?.call(
+          'soundcloud-match: "$query" skipped same profile '
+          '${match.artist}',
+        );
+        continue;
+      }
+      try {
+        final uri = await soundCloud.resolveStream(match.ref);
+        log?.call(
+          'soundcloud-match: "$query" -> ${match.id} '
+          'resolveMs=${stopwatch.elapsedMilliseconds} '
+          'source=soundcloud-match cacheHit=false '
+          'queryMs=${queryWatch.elapsedMilliseconds}',
+        );
+        return uri;
+      } catch (error, stack) {
+        lastError = error;
+        lastStack = stack;
+        log?.call(
+          'soundcloud-match: "$query" resolve failed '
+          'in ${queryWatch.elapsedMilliseconds} ms: $error',
+        );
       }
     }
-
-    Future<void> resolveNext() async {
-      if (resolving) return;
-      resolving = true;
-      while (matches.isNotEmpty && !completer.isCompleted) {
-        final candidate = matches.removeAt(0);
-        final idKey = '${candidate.match.source}:${candidate.match.id}';
-        final profile = normalizeText(candidate.match.artist);
-        // Cut off duplicate hits and repeated attempts on one uploader
-        // profile: a broken profile usually fails for all its tracks.
-        if (!triedIds.add(idKey)) continue;
-        if (profile.isNotEmpty && !triedProfiles.add(profile)) {
-          log?.call(
-            'soundcloud-match: "${candidate.query}" skipped same profile '
-            '${candidate.match.artist}',
-          );
-          continue;
-        }
-        try {
-          final uri = await soundCloud.resolveStream(candidate.match.ref);
-          if (!completer.isCompleted) {
-            log?.call(
-              'soundcloud-match: "${candidate.query}" -> '
-              '${candidate.match.id} resolveMs=${stopwatch.elapsedMilliseconds} '
-              'source=soundcloud-match cacheHit=false '
-              'queryMs=${candidate.watch.elapsedMilliseconds}',
-            );
-            completer.complete(uri);
-          }
-          resolving = false;
-          return;
-        } catch (error, stack) {
-          lastError = error;
-          lastStack = stack;
-          log?.call(
-            'soundcloud-match: "${candidate.query}" resolve failed '
-            'in ${candidate.watch.elapsedMilliseconds} ms: $error',
-          );
-        }
-      }
-      resolving = false;
-      finishIfExhausted();
+    if (lastError != null) {
+      Error.throwWithStackTrace(lastError, lastStack ?? StackTrace.current);
     }
-
-    for (final query in queries) {
-      unawaited(() async {
-        final queryWatch = Stopwatch()..start();
-        try {
-          final results = await soundCloud.searchTracks(query, limit: limit);
-          searching--;
-          if (completer.isCompleted) return;
-          final match = pickSoundCloudMatch(
-            results,
-            title: title,
-            artist: artist,
-            duration: ref.duration,
-          );
-          if (match == null) {
-            log?.call(
-              'soundcloud-match: "$query" no match in '
-              '${queryWatch.elapsedMilliseconds} ms',
-            );
-            finishIfExhausted();
-            return;
-          }
-          matches.add((query: query, match: match, watch: queryWatch));
-          unawaited(resolveNext());
-        } catch (error, stack) {
-          searching--;
-          lastError = error;
-          lastStack = stack;
-          log?.call(
-            'soundcloud-match: "$query" failed in '
-            '${queryWatch.elapsedMilliseconds} ms: $error',
-          );
-          finishIfExhausted();
-        }
-      }());
-    }
-    return completer.future;
+    throw StateError('No SoundCloud match for "$title" by "$artist"');
   }
 
   static bool _genericArtist(String artist) {
