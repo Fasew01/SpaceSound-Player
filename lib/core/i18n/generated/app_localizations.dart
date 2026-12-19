@@ -782,13 +782,13 @@ abstract class AppLocalizations {
   /// No description provided for @mySpaceTune.
   ///
   /// In ru, this message translates to:
-  /// **'Настроить волну'**
+  /// **'Настроить поток'**
   String get mySpaceTune;
 
   /// No description provided for @mySpaceQueue.
   ///
   /// In ru, this message translates to:
-  /// **'Очередь волны'**
+  /// **'Очередь потока'**
   String get mySpaceQueue;
 
   /// No description provided for @mySpaceQuickRecent.
@@ -908,7 +908,7 @@ abstract class AppLocalizations {
   /// No description provided for @onboardingSubtitle.
   ///
   /// In ru, this message translates to:
-  /// **'Мы настроим волну под ваш вкус с первой секунды.'**
+  /// **'Мы настроим поток под ваш вкус с первой секунды.'**
   String get onboardingSubtitle;
 
   /// No description provided for @onboardingSearchHint.
@@ -1178,7 +1178,7 @@ abstract class AppLocalizations {
   /// No description provided for @artistWave.
   ///
   /// In ru, this message translates to:
-  /// **'Запустить волну по артисту'**
+  /// **'Запустить поток по артисту'**
   String get artistWave;
 
   /// No description provided for @artistPopular.

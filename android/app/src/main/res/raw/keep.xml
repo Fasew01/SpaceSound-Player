@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Keep notification action icons: resources are looked up by name at runtime. -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@drawable/ic_stat_like,@drawable/ic_stat_like_filled,@drawable/ic_stat_dislike,@drawable/ic_stat_dislike_filled,@drawable/ic_stat_notify,@drawable/audio_service_*" />

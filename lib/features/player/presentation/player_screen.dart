@@ -346,21 +346,24 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       child: Column(
         children: [
           // Compact header above the cover: back, crisp "Now playing" label
-          // and only the two real actions (add to queue, queue). The track
-          // menu and like/dislike live elsewhere.
+          // strictly centered and the two real actions (add to queue, queue)
+          // in a right slot balanced by the back slot.
           SizedBox(
             height: 40,
-            child: Row(
+            child: Stack(
+              alignment: Alignment.center,
               children: [
                 if (Navigator.canPop(context))
-                  _HeaderIconButton(
-                    icon: Icons.arrow_back_rounded,
-                    tooltip: l10n.playerMinimize,
-                    onPressed: () => context.pop(),
-                  )
-                else
-                  const SizedBox(width: 36),
-                Expanded(
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: _HeaderIconButton(
+                      icon: Icons.arrow_back_rounded,
+                      tooltip: l10n.playerMinimize,
+                      onPressed: () => context.pop(),
+                    ),
+                  ),
+                Align(
+                  alignment: Alignment.center,
                   child: Text(
                     l10n.playerNowPlaying,
                     maxLines: 1,
@@ -373,41 +376,55 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                     ),
                   ),
                 ),
-                PlaylistActionButton(
-                  track: track,
-                  iconSize: 22,
-                  constraints: const BoxConstraints.tightFor(
-                    width: 36,
-                    height: 36,
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      PlaylistActionButton(
+                        track: track,
+                        iconSize: 22,
+                        constraints: const BoxConstraints.tightFor(
+                          width: 36,
+                          height: 36,
+                        ),
+                        style: IconButton.styleFrom(
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                      ),
+                      _HeaderIconButton(
+                        icon: Icons.queue_music_rounded,
+                        tooltip: l10n.queueTitle,
+                        onPressed: () => openQueueSheet(context),
+                      ),
+                    ],
                   ),
-                  style: IconButton.styleFrom(
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-                ),
-                _HeaderIconButton(
-                  icon: Icons.queue_music_rounded,
-                  tooltip: l10n.queueTitle,
-                  onPressed: () => openQueueSheet(context),
                 ),
               ],
             ),
           ),
           const SizedBox(height: 4),
+          // The square cover takes all remaining height, so it stays large
+          // and true to its aspect ratio on every phone.
           Expanded(
-            flex: 3,
-            child: LayoutBuilder(
-              builder: (context, box) {
-                final side = math.min(box.maxWidth, box.maxHeight) * 0.95;
-                return Center(
-                  child: CoverArt(
-                    url: track.artworkUrl,
-                    size: side,
-                    radius: 24,
-                    memCacheWidth: 500,
-                    memCacheHeight: 500,
-                  ),
-                );
-              },
+            child: Center(
+              child: AspectRatio(
+                aspectRatio: 1,
+                child: LayoutBuilder(
+                  builder: (context, box) {
+                    final side = math.min(box.maxWidth, box.maxHeight);
+                    return Center(
+                      child: CoverArt(
+                        url: track.artworkUrl,
+                        size: side,
+                        radius: 24,
+                        memCacheWidth: 500,
+                        memCacheHeight: 500,
+                      ),
+                    );
+                  },
+                ),
+              ),
             ),
           ),
           const SizedBox(height: 12),
@@ -554,7 +571,12 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
             ),
           ),
           const SizedBox(height: 2),
-          Expanded(flex: 4, child: LyricsPanel(track: track)),
+          // Compact three-line lyrics preview; its fixed height frees room for
+          // the cover and moves the transport controls lower on screen.
+          SizedBox(
+            height: 172,
+            child: LyricsPanel(track: track, preview: true),
+          ),
         ],
       ),
     );

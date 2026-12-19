@@ -270,7 +270,9 @@ Future<void> _initBackgroundServices(ProviderContainer container) async {
             container.read(playbackProvider.notifier).toggleDislike(),
       ),
       config: const AudioServiceConfig(
+        androidNotificationChannelId: 'com.fasew01.spacesound.channel',
         androidNotificationChannelName: 'SpaceSound',
+        androidNotificationIcon: 'drawable/ic_stat_notify',
         androidNotificationOngoing: true,
       ),
     ).timeout(const Duration(seconds: 3));

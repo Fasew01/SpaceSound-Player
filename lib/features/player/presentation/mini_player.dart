@@ -315,26 +315,34 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer> {
   }) {
     final colors = Theme.of(context).colorScheme;
     final iconSize = android
-        ? (roomy ? 28.0 : 26.0)
+        ? (roomy ? 30.0 : 28.0)
         : (roomy ? 26.0 : (narrow ? 22.0 : 24.0));
+    final playIconSize = android ? (roomy ? 34.0 : 32.0) : iconSize;
+    final likeIconSize = android ? (roomy ? 25.0 : 24.0) : iconSize;
     final artistText = TrackArtistLine(track: track, android: android);
-    // Android: five comfortable 40+ dp touch targets (like, dislike,
-    // previous, play/pause, next) with clear 24-28 dp glyphs.
-    final buttonConstraints = android
+    // Android: five comfortable 40-46 dp touch targets; previous/next and
+    // play/pause are larger than like/dislike, with clear 24-34 dp glyphs.
+    final transportConstraints = android
         ? BoxConstraints.tightFor(
-            width: roomy ? 44 : 40,
-            height: roomy ? 44 : 40,
+            width: roomy ? 48 : 46,
+            height: roomy ? 48 : 46,
           )
         : BoxConstraints.tightFor(
             width: roomy ? 40 : (narrow ? 28 : 32),
             height: roomy ? 40 : 36,
           );
+    final reactionConstraints = android
+        ? BoxConstraints.tightFor(
+            width: roomy ? 42 : 40,
+            height: roomy ? 42 : 40,
+          )
+        : transportConstraints;
     final buttonStyle = IconButton.styleFrom(
       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
     );
     return Padding(
       padding: EdgeInsets.symmetric(
-        horizontal: android ? 6 : (roomy ? 12 : (narrow ? 4 : 8)),
+        horizontal: android ? 4 : (roomy ? 12 : (narrow ? 4 : 8)),
       ),
       child: Row(
         children: [
@@ -377,10 +385,12 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer> {
             child: IconButton(
               tooltip: '${l10n.playerPrevious} (Ctrl+←)',
               iconSize: iconSize,
-              visualDensity: VisualDensity.compact,
+              visualDensity: android
+                  ? VisualDensity.standard
+                  : VisualDensity.compact,
               style: buttonStyle,
               padding: EdgeInsets.zero,
-              constraints: buttonConstraints,
+              constraints: transportConstraints,
               icon: const Icon(Icons.skip_previous_rounded),
               onPressed: notifier.previous,
             ),
@@ -391,8 +401,10 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer> {
               tooltip: snapshot.playing
                   ? '${l10n.playerPause} (Space)'
                   : '${l10n.playerPlay} (Space)',
-              iconSize: android ? (roomy ? 30.0 : 28.0) : iconSize,
-              visualDensity: VisualDensity.compact,
+              iconSize: playIconSize,
+              visualDensity: android
+                  ? VisualDensity.standard
+                  : VisualDensity.compact,
               style: android
                   ? IconButton.styleFrom(
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -403,7 +415,7 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer> {
                     )
                   : buttonStyle,
               padding: EdgeInsets.zero,
-              constraints: buttonConstraints,
+              constraints: transportConstraints,
               icon: Icon(
                 snapshot.playing
                     ? Icons.pause_rounded
@@ -417,10 +429,12 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer> {
             child: IconButton(
               tooltip: '${l10n.playerNext} (Ctrl+→)',
               iconSize: iconSize,
-              visualDensity: VisualDensity.compact,
+              visualDensity: android
+                  ? VisualDensity.standard
+                  : VisualDensity.compact,
               style: buttonStyle,
               padding: EdgeInsets.zero,
-              constraints: buttonConstraints,
+              constraints: transportConstraints,
               icon: const Icon(Icons.skip_next_rounded),
               onPressed: notifier.next,
             ),
@@ -431,11 +445,13 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer> {
               tooltip: snapshot.liked
                   ? '${l10n.playerUnlike} (L)'
                   : '${l10n.playerLike} (L)',
-              iconSize: iconSize,
-              visualDensity: VisualDensity.compact,
+              iconSize: likeIconSize,
+              visualDensity: android
+                  ? VisualDensity.standard
+                  : VisualDensity.compact,
               style: buttonStyle,
               padding: EdgeInsets.zero,
-              constraints: buttonConstraints,
+              constraints: reactionConstraints,
               icon: Icon(
                 snapshot.liked
                     ? Icons.favorite_rounded
@@ -451,11 +467,13 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer> {
               tooltip: snapshot.disliked
                   ? '${l10n.playerUndislike} (Ctrl+Shift+D)'
                   : '${l10n.playerDislike} (Ctrl+Shift+D)',
-              iconSize: iconSize,
-              visualDensity: VisualDensity.compact,
+              iconSize: likeIconSize,
+              visualDensity: android
+                  ? VisualDensity.standard
+                  : VisualDensity.compact,
               style: buttonStyle,
               padding: EdgeInsets.zero,
-              constraints: buttonConstraints,
+              constraints: reactionConstraints,
               icon: Icon(
                 snapshot.disliked
                     ? Icons.thumb_down_rounded
@@ -471,10 +489,12 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer> {
               child: PlaylistActionButton(
                 track: track,
                 iconSize: iconSize,
-                visualDensity: VisualDensity.compact,
+                visualDensity: android
+                    ? VisualDensity.standard
+                    : VisualDensity.compact,
                 style: buttonStyle,
                 padding: EdgeInsets.zero,
-                constraints: buttonConstraints,
+                constraints: transportConstraints,
               ),
             ),
             _VolumeControl(

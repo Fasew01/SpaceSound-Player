@@ -1124,7 +1124,9 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
             MediaAction.skipToNext,
             MediaAction.skipToPrevious,
           },
-          androidCompactActionIndices: const [1, 2, 4],
+          // Indexes into the native notification actions (custom like/dislike
+          // controls are added as custom actions, not native actions).
+          androidCompactActionIndices: const [0, 1, 3],
           processingState: _mapAudioProcessing(processing ?? state.processing),
           playing: playing ?? state.playing,
           updatePosition: position ?? state.position,

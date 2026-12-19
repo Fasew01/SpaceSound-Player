@@ -48,6 +48,7 @@ class LyricsPanel extends ConsumerStatefulWidget {
     this.track,
     this.fullscreen = false,
     this.embedded = false,
+    this.preview = false,
   });
 
   /// Track that is playing now. When null, follows [playbackProvider].
@@ -58,6 +59,9 @@ class LyricsPanel extends ConsumerStatefulWidget {
 
   /// Whether the panel is embedded in a wide player column.
   final bool embedded;
+
+  /// Compact three-line preview used at the bottom of the narrow player.
+  final bool preview;
 
   @override
   ConsumerState<LyricsPanel> createState() => _LyricsPanelState();
@@ -160,13 +164,15 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
         if (!value.isSynced) {
           return SingleChildScrollView(
             child: Padding(
-              padding: const EdgeInsets.all(16),
+              padding: widget.preview
+                  ? const EdgeInsets.all(4)
+                  : const EdgeInsets.all(16),
               child: Text(
                 value.plain ?? '',
                 softWrap: true,
                 style: theme.textTheme.bodyLarge?.copyWith(
-                  fontSize: 20,
-                  height: 1.6,
+                  fontSize: widget.preview ? 16 : 20,
+                  height: widget.preview ? 1.35 : 1.6,
                   color: Colors.white.withValues(alpha: 0.92),
                 ),
               ),
@@ -186,6 +192,46 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
         shaderCallback: _fadeShader,
         blendMode: BlendMode.dstIn,
         child: body,
+      );
+    }
+
+    if (widget.preview) {
+      return Container(
+        decoration: BoxDecoration(
+          color: theme.colorScheme.surfaceContainerLow,
+          borderRadius: BorderRadius.circular(16),
+        ),
+        padding: const EdgeInsets.fromLTRB(12, 4, 6, 6),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(
+              height: 30,
+              child: Row(
+                children: [
+                  Text(l10n.lyricsTitle, style: theme.textTheme.titleSmall),
+                  const Spacer(),
+                  IconButton(
+                    iconSize: 18,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints.tightFor(
+                      width: 32,
+                      height: 30,
+                    ),
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.fullscreen),
+                    onPressed: () => showDialog<void>(
+                      context: context,
+                      builder: (context) =>
+                          const Dialog.fullscreen(child: FullscreenLyrics()),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(child: body),
+          ],
+        ),
       );
     }
 
@@ -315,100 +361,113 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
                   ],
                 ),
                 const SizedBox(height: 8),
-                // Centered compact controls: previous, play, next, repeat,
-                // shuffle, like, dislike, queue and sleep timer all fit on a
-                // phone without overflowing the row.
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      _FullscreenAction(
-                        tooltip: l10n.playerPrevious,
-                        icon: const Icon(Icons.skip_previous_rounded),
-                        onPressed: notifier.previous,
+                // Main transport controls are large and comfortable on a
+                // phone; secondary actions sit in their own row below so
+                // every button keeps a real 48x48 dp touch target.
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    _FullscreenAction(
+                      tooltip: l10n.playerPrevious,
+                      icon: const Icon(Icons.skip_previous_rounded),
+                      iconSize: 30,
+                      onPressed: notifier.previous,
+                    ),
+                    const SizedBox(width: 14),
+                    _FullscreenAction(
+                      tooltip: state.playing
+                          ? l10n.playerPause
+                          : l10n.playerPlay,
+                      icon: Icon(
+                        state.playing
+                            ? Icons.pause_rounded
+                            : Icons.play_arrow_rounded,
                       ),
-                      _FullscreenAction(
-                        tooltip: state.playing
-                            ? l10n.playerPause
-                            : l10n.playerPlay,
-                        icon: Icon(
-                          state.playing
-                              ? Icons.pause_rounded
-                              : Icons.play_arrow_rounded,
-                        ),
-                        filled: true,
-                        iconSize: 30,
-                        onPressed: notifier.togglePlay,
+                      filled: true,
+                      size: 56,
+                      iconSize: 34,
+                      onPressed: notifier.togglePlay,
+                    ),
+                    const SizedBox(width: 14),
+                    _FullscreenAction(
+                      tooltip: l10n.playerNext,
+                      icon: const Icon(Icons.skip_next_rounded),
+                      iconSize: 30,
+                      onPressed: notifier.next,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  children: [
+                    _FullscreenAction(
+                      tooltip: 'Repeat',
+                      icon: Icon(
+                        state.repeat == RepeatMode.one
+                            ? Icons.repeat_one_rounded
+                            : Icons.repeat_rounded,
+                        color: state.repeat == RepeatMode.off
+                            ? null
+                            : colors.primary,
                       ),
-                      _FullscreenAction(
-                        tooltip: l10n.playerNext,
-                        icon: const Icon(Icons.skip_next_rounded),
-                        onPressed: notifier.next,
+                      iconSize: 26,
+                      onPressed: () {
+                        final next = switch (state.repeat) {
+                          RepeatMode.off => RepeatMode.all,
+                          RepeatMode.all => RepeatMode.one,
+                          RepeatMode.one => RepeatMode.off,
+                        };
+                        notifier.setRepeat(next);
+                      },
+                    ),
+                    _FullscreenAction(
+                      tooltip: 'Shuffle',
+                      icon: Icon(
+                        Icons.shuffle_rounded,
+                        color: state.shuffle ? colors.primary : null,
                       ),
-                      _FullscreenAction(
-                        tooltip: 'Repeat',
-                        icon: Icon(
-                          state.repeat == RepeatMode.one
-                              ? Icons.repeat_one_rounded
-                              : Icons.repeat_rounded,
-                          color: state.repeat == RepeatMode.off
-                              ? null
-                              : colors.primary,
-                        ),
-                        onPressed: () {
-                          final next = switch (state.repeat) {
-                            RepeatMode.off => RepeatMode.all,
-                            RepeatMode.all => RepeatMode.one,
-                            RepeatMode.one => RepeatMode.off,
-                          };
-                          notifier.setRepeat(next);
-                        },
+                      iconSize: 26,
+                      onPressed: notifier.toggleShuffle,
+                    ),
+                    _FullscreenAction(
+                      tooltip: state.liked
+                          ? l10n.playerUnlike
+                          : l10n.playerLike,
+                      icon: Icon(
+                        state.liked
+                            ? Icons.favorite_rounded
+                            : Icons.favorite_border_rounded,
+                        color: state.liked ? colors.error : null,
                       ),
-                      _FullscreenAction(
-                        tooltip: 'Shuffle',
-                        icon: Icon(
-                          Icons.shuffle_rounded,
-                          color: state.shuffle ? colors.primary : null,
-                        ),
-                        onPressed: notifier.toggleShuffle,
+                      iconSize: 26,
+                      onPressed: notifier.toggleLike,
+                    ),
+                    _FullscreenAction(
+                      tooltip: state.disliked
+                          ? l10n.playerUndislike
+                          : l10n.playerDislike,
+                      icon: Icon(
+                        state.disliked
+                            ? Icons.thumb_down_rounded
+                            : Icons.thumb_down_outlined,
+                        color: state.disliked ? colors.primary : null,
                       ),
-                      _FullscreenAction(
-                        tooltip: state.liked
-                            ? l10n.playerUnlike
-                            : l10n.playerLike,
-                        icon: Icon(
-                          state.liked
-                              ? Icons.favorite_rounded
-                              : Icons.favorite_border_rounded,
-                          color: state.liked ? colors.error : null,
-                        ),
-                        onPressed: notifier.toggleLike,
-                      ),
-                      _FullscreenAction(
-                        tooltip: state.disliked
-                            ? l10n.playerUndislike
-                            : l10n.playerDislike,
-                        icon: Icon(
-                          state.disliked
-                              ? Icons.thumb_down_rounded
-                              : Icons.thumb_down_outlined,
-                          color: state.disliked ? colors.primary : null,
-                        ),
-                        onPressed: notifier.toggleDislike,
-                      ),
-                      _FullscreenAction(
-                        tooltip: l10n.queueTitle,
-                        icon: const Icon(Icons.queue_music_rounded),
-                        onPressed: () => openQueueSheet(context),
-                      ),
-                      SleepTimerMenu(
-                        state: state,
-                        notifier: notifier,
-                        iconSize: 22,
-                      ),
-                    ],
-                  ),
+                      iconSize: 26,
+                      onPressed: notifier.toggleDislike,
+                    ),
+                    _FullscreenAction(
+                      tooltip: l10n.queueTitle,
+                      icon: const Icon(Icons.queue_music_rounded),
+                      iconSize: 26,
+                      onPressed: () => openQueueSheet(context),
+                    ),
+                    SleepTimerMenu(
+                      state: state,
+                      notifier: notifier,
+                      iconSize: 26,
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -489,11 +548,14 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
         child: LayoutBuilder(
           builder: (context, constraints) {
             final bool wideColumn = constraints.maxWidth >= 520;
-            final double baseFontSize = wideColumn
-                ? 31.0
-                : (constraints.maxWidth >= 600 ? 27.0 : 23.0);
+            final double baseFontSize = widget.preview
+                ? 17.0
+                : (wideColumn
+                      ? 31.0
+                      : (constraints.maxWidth >= 600 ? 27.0 : 23.0));
+            final double itemVertical = widget.preview ? 8.0 : 22.0;
             _lastViewportHeight = constraints.maxHeight;
-            _avgLineHeight = 1.35 * baseFontSize + 44;
+            _avgLineHeight = 1.35 * baseFontSize + itemVertical * 2;
 
             // The active line is scaled around its left edge. Reserve room for
             // the full scale so wrapped text never crosses the panel bounds or
@@ -536,7 +598,12 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
                 parent: AlwaysScrollableScrollPhysics(),
               ),
               padding: EdgeInsets.symmetric(
-                vertical: constraints.maxHeight * 0.42,
+                vertical: widget.preview
+                    ? math.max(
+                        0.0,
+                        (constraints.maxHeight - _avgLineHeight) / 2,
+                      )
+                    : constraints.maxHeight * 0.42,
                 horizontal: listHorizontal,
               ),
               itemCount: lines.length,
@@ -606,7 +673,7 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
                       ref.read(playbackProvider.notifier).seek(lines[i].time),
                   child: Padding(
                     padding: EdgeInsets.symmetric(
-                      vertical: 22,
+                      vertical: itemVertical,
                       horizontal: itemHorizontal,
                     ),
                     child: Align(
@@ -810,7 +877,8 @@ class _FullscreenAction extends StatelessWidget {
     required this.icon,
     required this.onPressed,
     this.filled = false,
-    this.iconSize = 22,
+    this.iconSize = 26,
+    this.size = 48,
   });
 
   final String tooltip;
@@ -818,6 +886,7 @@ class _FullscreenAction extends StatelessWidget {
   final VoidCallback onPressed;
   final bool filled;
   final double iconSize;
+  final double size;
 
   @override
   Widget build(BuildContext context) {
@@ -825,12 +894,11 @@ class _FullscreenAction extends StatelessWidget {
       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
       padding: EdgeInsets.zero,
     );
-    final constraints = const BoxConstraints.tightFor(width: 36, height: 40);
+    final constraints = BoxConstraints.tightFor(width: size, height: size);
     if (filled) {
       return IconButton.filled(
         tooltip: tooltip,
         iconSize: iconSize,
-        visualDensity: VisualDensity.compact,
         style: style,
         padding: EdgeInsets.zero,
         constraints: constraints,
@@ -841,7 +909,6 @@ class _FullscreenAction extends StatelessWidget {
     return IconButton(
       tooltip: tooltip,
       iconSize: iconSize,
-      visualDensity: VisualDensity.compact,
       style: style,
       padding: EdgeInsets.zero,
       constraints: constraints,

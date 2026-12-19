@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -6,6 +7,7 @@ import 'package:spacesound/core/audio/audio_engine.dart';
 import 'package:spacesound/features/library/domain/playlist_import.dart';
 import 'package:spacesound/features/sources/models/source_track.dart';
 import 'package:spacesound/features/sources/music_source.dart';
+import 'package:spacesound/features/sources/soundcloud/client_id_store.dart';
 import 'package:spacesound/features/sources/soundcloud/soundcloud_client.dart';
 
 final class _PageAdapter implements HttpClientAdapter {
@@ -30,6 +32,53 @@ final class _PageAdapter implements HttpClientAdapter {
 
   @override
   void close({bool force = false}) {}
+}
+
+final class _RouteAdapter implements HttpClientAdapter {
+  _RouteAdapter(this.handle);
+
+  final ({int status, String body}) Function(RequestOptions options) handle;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<List<int>>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    final response = handle(options);
+    final json = response.status == 200;
+    return ResponseBody.fromString(
+      response.body,
+      response.status,
+      headers: {
+        Headers.contentTypeHeader: [
+          json
+              ? 'application/json; charset=utf-8'
+              : 'text/plain; charset=utf-8',
+        ],
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
+Map<String, dynamic> _scTrack(int id, String title, String artist) => {
+  'id': id,
+  'title': title,
+  'duration': 180000,
+  'streamable': true,
+  'user': {'username': artist},
+  'media': {'transcodings': []},
+};
+
+Future<SoundCloudClient> _apiSoundCloud(Dio dio) async {
+  final dir = await Directory.systemTemp.createTemp('spacesound-sc-id-');
+  addTearDown(() => dir.delete(recursive: true));
+  final store = ClientIdStore(directory: () async => dir);
+  await store.write('a' * 32);
+  return SoundCloudClient(dio: dio, store: store);
 }
 
 final class _SearchSource implements MusicSource {
@@ -277,5 +326,180 @@ void main() {
     expect(imported.name, 'SoundCloud - Выходной плейлист');
     expect(imported.tracks.single.id, '777');
     expect(imported.tracks.single.artist, 'Исполнитель');
+  });
+
+  test(
+    'imports a SoundCloud profile via API v2 with a query/utm link',
+    () async {
+      final calls = <String>[];
+      final dio = Dio()
+        ..httpClientAdapter = _RouteAdapter((options) {
+          final uri = options.uri;
+          calls.add(uri.toString());
+          if (uri.host == 'api-v2.soundcloud.com') {
+            if (uri.path == '/resolve') {
+              final target = uri.queryParameters['url'] ?? '';
+              if (target.contains('?')) {
+                return (status: 400, body: '');
+              }
+              return (
+                status: 200,
+                body: jsonEncode({
+                  'kind': 'user',
+                  'id': 4242,
+                  'username': 'DJ Test',
+                }),
+              );
+            }
+            if (uri.path == '/users/4242/tracks') {
+              return (
+                status: 200,
+                body: jsonEncode({
+                  'collection': [
+                    _scTrack(1001, 'One', 'DJ Test'),
+                    _scTrack(1002, 'Two', 'DJ Test'),
+                  ],
+                }),
+              );
+            }
+          }
+          if (uri.host == 'soundcloud.com') {
+            return (status: 200, body: '<html></html>');
+          }
+          return (status: 404, body: '');
+        });
+      final client = await _apiSoundCloud(dio);
+      final service = _service(dio, const {}, soundCloud: client);
+      final imported = await service.importUrl(
+        'https://soundcloud.com/dj-test?utm_source=share&si=abc',
+      );
+      expect(imported.name, 'SoundCloud - DJ Test');
+      expect(imported.tracks.map((t) => t.id), ['1001', '1002']);
+      expect(calls.any((call) => call.contains('/users/4242/tracks')), isTrue);
+    },
+  );
+
+  test('SoundCloud set hydrates numeric track stubs in one batch', () async {
+    final calls = <Uri>[];
+    final dio = Dio()
+      ..httpClientAdapter = _RouteAdapter((options) {
+        final uri = options.uri;
+        calls.add(uri);
+        if (uri.host == 'api-v2.soundcloud.com' && uri.path == '/resolve') {
+          return (status: 404, body: '');
+        }
+        if (uri.host == 'api-v2.soundcloud.com' && uri.path == '/tracks') {
+          return (
+            status: 200,
+            body: jsonEncode([
+              _scTrack(201, 'First', 'Artist A'),
+              _scTrack(202, 'Second', 'Artist B'),
+            ]),
+          );
+        }
+        if (uri.host == 'soundcloud.com') {
+          final hydration = [
+            {
+              'hydratable': 'playlist',
+              'data': {
+                'title': 'Night Set',
+                'tracks': [201, 202],
+              },
+            },
+          ];
+          return (
+            status: 200,
+            body:
+                '<html><script>window.__sc_hydration = '
+                '${jsonEncode(hydration)};</script></html>',
+          );
+        }
+        return (status: 404, body: '');
+      });
+    final client = await _apiSoundCloud(dio);
+    final service = _service(dio, const {}, soundCloud: client);
+    final imported = await service.importUrl(
+      'https://soundcloud.com/artist/sets/night-set',
+    );
+    expect(imported.name, 'SoundCloud - Night Set');
+    expect(imported.tracks.map((t) => t.id), ['201', '202']);
+    final batch = calls.where((uri) => uri.path == '/tracks').toList();
+    expect(batch, hasLength(1));
+    expect(batch.single.queryParameters['ids'], '201,202');
+    expect(batch.single.queryParameters['client_id'], isNotEmpty);
+  });
+
+  test(
+    'SoundCloud profile without tracks fails instead of empty list',
+    () async {
+      final dio = Dio()
+        ..httpClientAdapter = _RouteAdapter((options) {
+          final uri = options.uri;
+          if (uri.host == 'api-v2.soundcloud.com' && uri.path == '/resolve') {
+            return (
+              status: 200,
+              body: jsonEncode({'kind': 'user', 'id': 77, 'username': 'Empty'}),
+            );
+          }
+          if (uri.host == 'api-v2.soundcloud.com' &&
+              uri.path == '/users/77/tracks') {
+            return (status: 200, body: jsonEncode({'collection': []}));
+          }
+          return (status: 404, body: '');
+        });
+      final client = await _apiSoundCloud(dio);
+      final service = _service(dio, const {}, soundCloud: client);
+      await expectLater(
+        service.importUrl('https://soundcloud.com/empty'),
+        throwsA(isA<StateError>()),
+      );
+    },
+  );
+
+  test('parses the new Yandex playlists/lk.<uuid> link via handler', () async {
+    final handlerQueries = <Map<String, String>>[];
+    final dio = Dio()
+      ..httpClientAdapter = _RouteAdapter((options) {
+        final uri = options.uri;
+        if (uri.host == 'music.yandex.ru' &&
+            uri.path == '/handlers/playlist.jsx') {
+          handlerQueries.add(uri.queryParameters);
+          return (
+            status: 200,
+            body: jsonEncode({
+              'playlist': {
+                'title': 'Ночной поток',
+                'trackCount': 1,
+                'tracks': [
+                  {
+                    'id': 1,
+                    'title': 'Song C',
+                    'artists': [
+                      {'name': 'Artist C'},
+                    ],
+                  },
+                ],
+              },
+            }),
+          );
+        }
+        if (uri.host == 'music.yandex.ru' &&
+            uri.path.startsWith('/playlists/')) {
+          return (status: 200, body: '<html></html>');
+        }
+        return (status: 404, body: '');
+      });
+    final service = _service(dio, {'Artist C Song C': _trackC});
+    final imported = await service.importUrl(
+      'https://music.yandex.ru/playlists/'
+      'lk.0f4c1a2b-1111-2222-3333-444455556666',
+    );
+    expect(imported.name, 'Yandex Music - Ночной поток');
+    expect(imported.tracks.single.id, 'c');
+    expect(handlerQueries, isNotEmpty);
+    expect(
+      handlerQueries.first['playlistUuid'],
+      '0f4c1a2b-1111-2222-3333-444455556666',
+    );
   });
 }

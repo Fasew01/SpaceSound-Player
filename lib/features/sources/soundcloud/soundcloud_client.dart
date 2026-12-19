@@ -157,40 +157,177 @@ final class SoundCloudClient {
     } catch (_) {
       // Keep the original URL when redirect resolution fails.
     }
-    try {
-      final json = await _apiGet('/resolve', query: {'url': canonical});
-      final title = json['title'];
-      if (json['tracks'] is List) {
-        final collection = json['tracks'] as List;
-        final tracks = [
-          for (final raw in collection)
-            if (raw is Map<String, dynamic>)
-              if (SoundCloudTrack.tryParse(raw) case final track?)
-                track.toSourceTrack(),
-        ];
-        return (
-          title: title is String && title.trim().isNotEmpty
-              ? title.trim()
-              : null,
-          tracks: tracks,
+    final parsed = Uri.tryParse(canonical);
+    final cleaned =
+        parsed == null || (parsed.query.isEmpty && parsed.fragment.isEmpty)
+        ? canonical
+        : Uri(
+            scheme: parsed.scheme,
+            userInfo: parsed.userInfo,
+            host: parsed.host,
+            port: parsed.hasPort ? parsed.port : null,
+            path: parsed.path,
+          ).toString();
+    final candidates = <String>[canonical];
+    if (cleaned != canonical) candidates.add(cleaned);
+
+    for (final url in candidates) {
+      try {
+        final json = await _apiGet('/resolve', query: {'url': url});
+        final kind = json['kind'];
+        if (kind == 'user' ||
+            (json['username'] is String && json['tracks'] is! List)) {
+          final userId = json['id'];
+          final username = json['username'] ?? json['permalink'];
+          if (userId is num) {
+            final tracks = await _fetchUserTracks(userId.toInt());
+            return (
+              title: username is String && username.trim().isNotEmpty
+                  ? username.trim()
+                  : null,
+              tracks: tracks,
+            );
+          }
+        }
+        final title = json['title'];
+        if (json['tracks'] is List) {
+          final tracks = await _resolveRawTracks(json['tracks'] as List);
+          return (
+            title: title is String && title.trim().isNotEmpty
+                ? title.trim()
+                : null,
+            tracks: tracks,
+          );
+        }
+        final track = SoundCloudTrack.tryParse(json);
+        if (track != null) {
+          return (title: null, tracks: [track.toSourceTrack()]);
+        }
+      } catch (error) {
+        log?.call('soundcloud: API resolve failed for $url: $error');
+      }
+      // Hydration fallback: the public page embeds the playlist JSON even when
+      // the API requires a fresh client_id or rejects the share link.
+      try {
+        final html = await _getText(Uri.parse(url));
+        final hydrated = await _parseHydration(html);
+        if (hydrated.title != null || hydrated.tracks.isNotEmpty) {
+          return hydrated;
+        }
+      } catch (error) {
+        log?.call('soundcloud: hydration resolve failed for $url: $error');
+      }
+    }
+    return (title: null, tracks: const <SourceTrack>[]);
+  }
+
+  /// Loads all public tracks of a SoundCloud user profile.
+  Future<List<SourceTrack>> _fetchUserTracks(int userId) async {
+    final tracks = <SourceTrack>[];
+    final seen = <String>{};
+    var offset = 0;
+    while (offset < 2000) {
+      final json = await _apiGet(
+        '/users/$userId/tracks',
+        query: {
+          'limit': '200',
+          'offset': '$offset',
+          'linked_partitioning': '1',
+        },
+      );
+      final rawCollection = json['collection'] ?? json['tracks'];
+      if (rawCollection is! List || rawCollection.isEmpty) break;
+      for (final raw in rawCollection) {
+        if (raw is! Map) continue;
+        final track = SoundCloudTrack.tryParse(raw.cast<String, dynamic>());
+        if (track == null) continue;
+        final parsed = track.toSourceTrack();
+        if (seen.add(parsed.id)) tracks.add(parsed);
+      }
+      if (rawCollection.length < 200) break;
+      offset += rawCollection.length;
+    }
+    return tracks;
+  }
+
+  /// Resolves playlist track entries, hydrating `{id: ...}` stubs that
+  /// SoundCloud returns for all but the first few playlist tracks.
+  Future<List<SourceTrack>> _resolveRawTracks(List rawTracks) async {
+    final orderedIds = <int>[];
+    final byId = <int, SourceTrack>{};
+    final pending = <int>{};
+    for (final raw in rawTracks) {
+      int? id;
+      Map? sound;
+      if (raw is num) {
+        id = raw.toInt();
+      } else if (raw is Map) {
+        final wrapped = raw['track'];
+        sound = wrapped is Map ? wrapped : raw;
+        final rawId = sound['id'];
+        if (rawId is num) {
+          id = rawId.toInt();
+        } else if (rawId is String) {
+          id = int.tryParse(rawId);
+        }
+      }
+      if (id == null) continue;
+      orderedIds.add(id);
+      final title = sound?['title'];
+      if (sound != null && title is String && title.trim().isNotEmpty) {
+        final parsed = SoundCloudTrack.tryParse(sound.cast<String, dynamic>());
+        if (parsed != null) {
+          byId[id] = parsed.toSourceTrack();
+          continue;
+        }
+      }
+      pending.add(id);
+    }
+    if (pending.isNotEmpty) {
+      final fetched = await _fetchTracksByIds(pending.toList());
+      byId.addAll(fetched);
+    }
+    final result = <SourceTrack>[];
+    final seen = <String>{};
+    for (final id in orderedIds) {
+      final track = byId[id];
+      if (track == null) continue;
+      if (seen.add(track.id)) result.add(track);
+    }
+    return result;
+  }
+
+  /// Fetches full track objects by numeric id in batches of 50.
+  Future<Map<int, SourceTrack>> _fetchTracksByIds(List<int> ids) async {
+    final result = <int, SourceTrack>{};
+    const batchSize = 50;
+    for (var start = 0; start < ids.length; start += batchSize) {
+      final batch = ids.sublist(
+        start,
+        start + batchSize > ids.length ? ids.length : start + batchSize,
+      );
+      try {
+        final response = await _apiGetAny(
+          '/tracks',
+          query: {'ids': batch.join(',')},
         );
+        final list = response is List
+            ? response
+            : (response is Map && response['collection'] is List
+                  ? response['collection'] as List
+                  : const <Object>[]);
+        for (final raw in list) {
+          if (raw is! Map) continue;
+          final track = SoundCloudTrack.tryParse(raw.cast<String, dynamic>());
+          if (track != null) {
+            result[track.id] = track.toSourceTrack();
+          }
+        }
+      } catch (error) {
+        log?.call('soundcloud: batch track hydration failed: $error');
       }
-      final track = SoundCloudTrack.tryParse(json);
-      if (track != null) {
-        return (title: null, tracks: [track.toSourceTrack()]);
-      }
-    } catch (error) {
-      log?.call('soundcloud: API resolve failed for $canonical: $error');
     }
-    // Hydration fallback: the public page embeds the playlist JSON even when
-    // the API requires a fresh client_id or rejects the share link.
-    try {
-      final html = await _getText(Uri.parse(canonical));
-      return _parseHydration(html);
-    } catch (error) {
-      log?.call('soundcloud: hydration resolve failed for $canonical: $error');
-      return (title: null, tracks: const <SourceTrack>[]);
-    }
+    return result;
   }
 
   Future<String> _resolveRedirect(Uri uri) async {
@@ -219,9 +356,9 @@ final class SoundCloudClient {
     return current.toString();
   }
 
-  static ({String? title, List<SourceTrack> tracks}) _parseHydration(
+  Future<({String? title, List<SourceTrack> tracks})> _parseHydration(
     String html,
-  ) {
+  ) async {
     const marker = 'window.__sc_hydration = ';
     final start = html.indexOf(marker);
     if (start < 0) return (title: null, tracks: const <SourceTrack>[]);
@@ -245,45 +382,25 @@ final class SoundCloudClient {
         if (name is String && name.trim().isNotEmpty) title = name.trim();
         final list = data['tracks'];
         if (list is List) {
-          for (final rawTrack in list) {
-            if (rawTrack is! Map) continue;
-            final track = rawTrack.cast<String, dynamic>();
-            // Some hydration variants wrap the real sound in `track`.
-            final sound = track['track'] is Map
-                ? (track['track'] as Map).cast<String, dynamic>()
-                : track;
-            final id = sound['id'];
-            final name = sound['title'];
-            if (id == null || name is! String || name.isEmpty) continue;
-            final sourceId = id is int ? id.toString() : '$id';
-            if (!seen.add(sourceId)) continue;
-            final user = sound['user'];
-            final artist = user is Map && user['username'] is String
-                ? user['username'] as String
-                : (sound['publisher_metadata'] is Map &&
-                          (sound['publisher_metadata'] as Map)['artist']
-                              is String
-                      ? (sound['publisher_metadata'] as Map)['artist'] as String
-                      : '');
-            final artwork = sound['artwork_url'];
-            final duration = sound['duration'];
-            tracks.add(
-              SourceTrack(
-                source: 'soundcloud',
-                id: sourceId,
-                title: name,
-                artist: artist,
-                artworkUrl: artwork is String ? artwork : null,
-                duration: duration is num
-                    ? Duration(milliseconds: duration.round())
-                    : null,
-              ),
-            );
+          for (final track in await _resolveRawTracks(list)) {
+            if (seen.add(track.id)) tracks.add(track);
+          }
+        }
+      } else if (kind == 'user' && data is Map) {
+        final name = data['username'] ?? data['permalink'];
+        if (name is String && name.trim().isNotEmpty) title = name.trim();
+        final id = data['id'];
+        if (id is num) {
+          for (final track in await _fetchUserTracks(id.toInt())) {
+            if (seen.add(track.id)) tracks.add(track);
           }
         }
       } else if (kind == 'sound' && data is Map) {
         final track = SoundCloudTrack.tryParse(data.cast<String, dynamic>());
-        if (track != null) tracks.add(track.toSourceTrack());
+        if (track != null) {
+          final parsed = track.toSourceTrack();
+          if (seen.add(parsed.id)) tracks.add(parsed);
+        }
       }
     }
     return (title: title, tracks: tracks);
@@ -369,6 +486,23 @@ final class SoundCloudClient {
     CancelToken? cancelToken,
     bool absolute = false,
   }) async {
+    final data = await _apiGetAny(
+      path,
+      query: query,
+      cancelToken: cancelToken,
+      absolute: absolute,
+    );
+    if (data is Map<String, dynamic>) return data;
+    if (data is Map) return data.cast<String, dynamic>();
+    throw const FormatException('SoundCloud returned a non-object body');
+  }
+
+  Future<dynamic> _apiGetAny(
+    String path, {
+    Map<String, String> query = const <String, String>{},
+    CancelToken? cancelToken,
+    bool absolute = false,
+  }) async {
     final uri = absolute ? Uri.parse(path) : _api.resolve(path);
     var id = await clientId();
     var response = await _get(
@@ -389,10 +523,7 @@ final class SoundCloudClient {
     if (response.statusCode != 200) {
       throw StateError('SoundCloud HTTP ${response.statusCode} for $uri');
     }
-    final data = _decodeJson(response.data);
-    if (data is Map<String, dynamic>) return data;
-    if (data is Map) return data.cast<String, dynamic>();
-    throw const FormatException('SoundCloud returned a non-object body');
+    return _decodeJson(response.data);
   }
 
   Future<Response<dynamic>> _get(

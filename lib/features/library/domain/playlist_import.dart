@@ -124,7 +124,10 @@ final class PlaylistImportService {
         lower.contains('youtu.be') ||
         lower.contains('spotify.com') ||
         lower.contains('music.yandex') ||
-        lower.contains('yandex.ru/music');
+        lower.contains('yandex.ru') ||
+        lower.contains('yandex.com') ||
+        lower.contains('yandex.by') ||
+        lower.contains('yandex.kz');
   }
 
   _TrackRequest _parseLine(String line) {
@@ -239,25 +242,29 @@ final class PlaylistImportService {
     Uri uri,
     void Function(int done, int total)? onProgress,
   ) async {
-    final html = await _fetchText(uri.toString());
-    Object? state = _extractJsonAssignment(html, '__INITIAL_STATE__');
-    if (state == null) {
-      // Some builds embed the state in a JSON script tag.
-      final scripts = RegExp(
-        r'<script[^>]*type="application/json"[^>]*>([\s\S]*?)</script>',
-      ).allMatches(html);
-      for (final match in scripts) {
-        try {
-          state = jsonDecode(match.group(1) ?? '');
-          if (state != null) break;
-        } catch (_) {
-          // Try the next script block.
-        }
-      }
-    }
     final requests = <_TrackRequest>[];
     final seen = <String>{};
     String? title;
+    String? owner = uri.queryParameters['owner'];
+    String? kind = uri.queryParameters['kind'];
+    String? uuid =
+        uri.queryParameters['playlistUuid'] ?? uri.queryParameters['uuid'];
+    final segments = uri.pathSegments.where((s) => s.isNotEmpty).toList();
+    for (var i = 0; i < segments.length; i++) {
+      if (segments[i] == 'users' && i + 1 < segments.length) {
+        owner ??= Uri.decodeComponent(segments[i + 1]);
+      }
+      if (segments[i] == 'playlists' && i + 1 < segments.length) {
+        final raw = Uri.decodeComponent(segments[i + 1]);
+        if (raw.startsWith('lk.')) {
+          uuid ??= raw.substring(3);
+          kind ??= raw;
+        } else {
+          kind ??= raw;
+        }
+      }
+    }
+
     void walk(Object? node) {
       if (node is List) {
         for (final item in node) {
@@ -267,6 +274,20 @@ final class PlaylistImportService {
       }
       if (node is! Map) return;
       final map = node;
+      if (owner == null && map['owner'] is num) {
+        owner = '${map['owner']}';
+      }
+      if (kind == null && map['kind'] is String) {
+        final value = map['kind'] as String;
+        if (value.isNotEmpty && value.length < 128) kind = value;
+      }
+      if (uuid == null) {
+        if (map['playlistUuid'] is String) {
+          uuid = map['playlistUuid'] as String;
+        } else if (map['uuid'] is String) {
+          uuid = map['uuid'] as String;
+        }
+      }
       final hasPlaylistShape =
           map['title'] is String &&
           (map['tracks'] is List ||
@@ -303,8 +324,81 @@ final class PlaylistImportService {
       }
     }
 
-    walk(state);
-    title ??= _metaTitle(html);
+    String? html;
+    try {
+      html = await _fetchText(uri.toString());
+    } catch (_) {
+      // Some short/new links have no server-rendered page; the handler below
+      // still resolves them.
+    }
+    if (html != null) {
+      Object? state = _extractJsonAssignment(html, '__INITIAL_STATE__');
+      if (state == null) {
+        final scripts = RegExp(
+          r'<script[^>]*type="application/json"[^>]*>([\s\S]*?)</script>',
+        ).allMatches(html);
+        for (final match in scripts) {
+          try {
+            state = jsonDecode(match.group(1) ?? '');
+            if (state != null) break;
+          } catch (_) {
+            // Try the next script block.
+          }
+        }
+      }
+      if (state != null) walk(state);
+      title ??= _metaTitle(html);
+      owner ??=
+          _firstGroup(html, r'"owner"\s*:\s*"?(\d+)"?') ??
+          _firstGroup(html, r'"owner"\s*:\s*\{\s*"uid"\s*:\s*"?(\d+)"?');
+      kind ??= _firstGroup(html, r'"kind"\s*:\s*"([^"]+)"');
+      uuid ??=
+          _firstGroup(html, r'"playlistUuid"\s*:\s*"([^"]+)"') ??
+          _firstGroup(html, r'"uuid"\s*:\s*"([0-9a-fA-F-]{8,})"');
+    }
+
+    // Public Yandex Music playlist handler: resolves links whose page is
+    // client-rendered (including the `playlists/lk.<uuid>` format).
+    if (requests.isEmpty || title == null) {
+      final attempts = <String>[];
+      if (owner != null && kind != null) {
+        final base = StringBuffer()
+          ..write('owner=${Uri.encodeQueryComponent(owner!)}');
+        if (uuid != null) {
+          base.write('&playlistUuid=${Uri.encodeQueryComponent(uuid!)}');
+        }
+        // Yandex has used both `kind` and `kinds` for the same parameter.
+        for (final key in const ['kind', 'kinds']) {
+          attempts.add(
+            'https://music.yandex.ru/handlers/playlist.jsx'
+            '?$base&$key=${Uri.encodeQueryComponent(kind!)}',
+          );
+        }
+      }
+      if (uuid != null) {
+        attempts.add(
+          'https://music.yandex.ru/handlers/playlist.jsx'
+          '?playlistUuid=${Uri.encodeQueryComponent(uuid!)}',
+        );
+        if (kind == null && owner != null) {
+          attempts.add(
+            'https://music.yandex.ru/handlers/playlist.jsx'
+            '?owner=${Uri.encodeQueryComponent(owner!)}'
+            '&kind=${Uri.encodeQueryComponent('lk.$uuid')}',
+          );
+        }
+      }
+      for (final url in attempts) {
+        try {
+          final data = await _fetchJson(url);
+          if (data != null) walk(data);
+        } catch (_) {
+          // Try the next handler variant.
+        }
+        if (requests.isNotEmpty && title != null) break;
+      }
+    }
+
     if (requests.isEmpty) {
       throw StateError('Yandex Music returned no playlist tracks');
     }
@@ -315,6 +409,41 @@ final class PlaylistImportService {
           'Yandex Music - ${title?.trim().isNotEmpty == true ? title : 'Playlist'}',
       tracks: tracks,
     );
+  }
+
+  static String? _firstGroup(String source, String pattern) {
+    final match = RegExp(pattern, caseSensitive: false).firstMatch(source);
+    final value = match?.group(1)?.trim();
+    return value == null || value.isEmpty ? null : value;
+  }
+
+  Future<Object?> _fetchJson(String url) async {
+    final response = await dio.get<dynamic>(
+      url,
+      options: Options(
+        responseType: ResponseType.plain,
+        followRedirects: true,
+        maxRedirects: 5,
+        connectTimeout: NetworkLimits.soundCloudConnectTimeout,
+        receiveTimeout: NetworkLimits.soundCloudReceiveTimeout,
+        headers: const {
+          'User-Agent': NetworkLimits.browserUserAgent,
+          'Accept': 'application/json, text/plain, */*',
+          'Accept-Language': 'ru,en;q=0.8',
+        },
+      ),
+    );
+    final data = response.data;
+    if (data is String) {
+      final trimmed = data.trim();
+      if (trimmed.isEmpty) return null;
+      try {
+        return jsonDecode(trimmed);
+      } catch (_) {
+        return null;
+      }
+    }
+    return data;
   }
 
   Future<ImportedPlaylist> _importSpotify(

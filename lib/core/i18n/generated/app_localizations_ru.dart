@@ -362,10 +362,10 @@ class AppLocalizationsRu extends AppLocalizations {
   String get mySpacePause => 'Пауза';
 
   @override
-  String get mySpaceTune => 'Настроить волну';
+  String get mySpaceTune => 'Настроить поток';
 
   @override
-  String get mySpaceQueue => 'Очередь волны';
+  String get mySpaceQueue => 'Очередь потока';
 
   @override
   String get mySpaceQuickRecent => 'Последние треки';
@@ -426,7 +426,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get onboardingSubtitle =>
-      'Мы настроим волну под ваш вкус с первой секунды.';
+      'Мы настроим поток под ваш вкус с первой секунды.';
 
   @override
   String get onboardingSearchHint => 'Найти исполнителя';
@@ -573,7 +573,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get plCoverFailed => 'Не удалось изменить обложку';
 
   @override
-  String get artistWave => 'Запустить волну по артисту';
+  String get artistWave => 'Запустить поток по артисту';
 
   @override
   String get artistPopular => 'Популярные треки';
