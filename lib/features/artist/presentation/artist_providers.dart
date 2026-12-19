@@ -1,6 +1,10 @@
+import 'dart:convert';
 import 'dart:math' as math;
 
+import 'package:dio/dio.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:spacesound/core/config/network_limits.dart';
 import 'package:spacesound/core/providers/network_providers.dart';
 import 'package:spacesound/features/my_space/domain/release_metadata.dart';
 import 'package:spacesound/features/my_space/domain/track_fingerprint.dart';
@@ -213,6 +217,194 @@ String? _avatarFromTracks(List<SourceTrack> tracks) {
   }
   return null;
 }
+
+/// Upper bound for one artist photo lookup; the page never waits forever.
+const Duration _avatarTimeout = Duration(seconds: 4);
+
+Future<String?> _deezerArtistAvatar(Ref ref, String name) async {
+  final dio = ref.read(dioProvider);
+  final response = await dio.get<dynamic>(
+    'https://api.deezer.com/search/artist',
+    queryParameters: {'q': name, 'limit': 5},
+  );
+  var data = response.data;
+  if (data is String) data = jsonDecode(data);
+  if (data is! Map) return null;
+  final list = data['data'];
+  if (list is! List) return null;
+  for (final raw in list) {
+    if (raw is! Map) continue;
+    final candidateName = raw['name'];
+    if (candidateName is String && candidateName.isNotEmpty) {
+      if (!_sameArtist(candidateName, name)) continue;
+    }
+    final picture = raw['picture_xl'] ?? raw['picture_big'];
+    if (picture is String && picture.isNotEmpty) return picture;
+  }
+  // No exact name match: still better than a track cover when it is the
+  // single top search result for the artist.
+  if (list.length == 1 && list.first is Map) {
+    final picture =
+        (list.first as Map)['picture_xl'] ?? (list.first as Map)['picture_big'];
+    if (picture is String && picture.isNotEmpty) return picture;
+  }
+  return null;
+}
+
+Future<String?> _youtubeChannelAvatar(Ref ref, String name) async {
+  final dio = ref.read(dioProvider);
+  final response = await dio.get<String>(
+    'https://www.youtube.com/results',
+    queryParameters: {'search_query': name, 'sp': 'EgIQAg%3D%3D'},
+    options: Options(
+      responseType: ResponseType.plain,
+      headers: const {
+        'User-Agent': NetworkLimits.browserUserAgent,
+        'Accept-Language': 'ru,en;q=0.8',
+      },
+    ),
+  );
+  final html = response.data ?? '';
+  const marker = 'ytInitialData';
+  final index = html.indexOf(marker);
+  if (index < 0) return null;
+  final braceStart = html.indexOf('{', index);
+  if (braceStart < 0) return null;
+  var depth = 0;
+  var inString = false;
+  var escaped = false;
+  var end = -1;
+  for (var i = braceStart; i < html.length; i++) {
+    final char = html.codeUnitAt(i);
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (char == 0x5C) {
+        escaped = true;
+      } else if (char == 0x22) {
+        inString = false;
+      }
+      continue;
+    }
+    if (char == 0x22) {
+      inString = true;
+    } else if (char == 0x7B) {
+      depth++;
+    } else if (char == 0x7D) {
+      depth--;
+      if (depth == 0) {
+        end = i;
+        break;
+      }
+    }
+  }
+  if (end < 0) return null;
+  Object? data;
+  try {
+    data = jsonDecode(html.substring(braceStart, end + 1));
+  } catch (_) {
+    return null;
+  }
+  String? found;
+  String? looseFallback;
+  void walk(Object? node) {
+    if (found != null) return;
+    if (node is List) {
+      for (final item in node) {
+        walk(item);
+      }
+      return;
+    }
+    if (node is! Map) return;
+    final channel = node['channelRenderer'];
+    if (channel is Map) {
+      final thumbnails = (channel['thumbnail'] is Map)
+          ? (channel['thumbnail'] as Map)['thumbnails']
+          : null;
+      String? url;
+      if (thumbnails is List) {
+        for (final thumb in thumbnails) {
+          if (thumb is Map && thumb['url'] is String) {
+            url = thumb['url'] as String;
+          }
+        }
+      }
+      if (url != null && url.isNotEmpty) {
+        final titleNode = channel['title'];
+        String? title;
+        if (titleNode is Map) {
+          if (titleNode['simpleText'] is String) {
+            title = titleNode['simpleText'] as String;
+          } else if (titleNode['runs'] is List) {
+            title = (titleNode['runs'] as List)
+                .whereType<Map>()
+                .map((run) => run['text'])
+                .whereType<String>()
+                .join();
+          }
+        }
+        if (title != null && artistsMatch(title, name)) {
+          found = url;
+          return;
+        }
+        looseFallback ??= url;
+      }
+    }
+    for (final value in node.values) {
+      if (value is Map || value is List) walk(value);
+    }
+  }
+
+  walk(data);
+  return found ?? looseFallback;
+}
+
+Future<String?> _youtubeArtistAvatar(Ref ref, String name) async {
+  final source = ref.read(artistYoutubeSourceProvider);
+  final tracks = await source.searchTracks(name, limit: 10);
+  for (final track in tracks) {
+    if (_sameArtist(track.artist, name) &&
+        track.artworkUrl != null &&
+        track.artworkUrl!.isNotEmpty) {
+      return track.artworkUrl;
+    }
+  }
+  return null;
+}
+
+/// Real artist photo: Deezer artist picture, then SoundCloud profile avatar,
+/// then a YouTube Music channel/track image. `null` when nothing is found;
+/// callers fall back to the most popular track cover.
+final artistAvatarProvider = FutureProvider.family<String?, String>((
+  ref,
+  artist,
+) async {
+  final name = artist.trim();
+  if (name.isEmpty) return null;
+  // Widget tests run without a network; never leave hanging lookups behind.
+  if (WidgetsBinding.instance.runtimeType.toString().contains('Test')) {
+    return null;
+  }
+  Future<String?> guard(Future<String?> Function() load) async {
+    try {
+      final url = await load().timeout(_avatarTimeout);
+      if (url != null && url.trim().isNotEmpty) return url.trim();
+    } catch (_) {
+      // One provider failing must not stop the next fallback.
+    }
+    return null;
+  }
+
+  final deezer = await guard(() => _deezerArtistAvatar(ref, name));
+  if (deezer != null) return deezer;
+  final soundCloud = await guard(
+    () => ref.read(soundCloudClientProvider).searchUserAvatar(name),
+  );
+  if (soundCloud != null) return soundCloud;
+  final channel = await guard(() => _youtubeChannelAvatar(ref, name));
+  if (channel != null) return channel;
+  return guard(() => _youtubeArtistAvatar(ref, name));
+});
 
 /// Artist header and popular tracks.
 ///

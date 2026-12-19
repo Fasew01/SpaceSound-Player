@@ -27,8 +27,10 @@ class FullscreenLyrics extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final track = ref.watch(playbackProvider.select((state) => state.current));
     if (track == null) return const SizedBox.shrink();
-    return Padding(
-      padding: const EdgeInsets.all(16),
+    // No outer padding: the blurred cover backdrop stretches edge-to-edge
+    // behind the status and navigation bars; SafeArea keeps content clear of
+    // system insets.
+    return SizedBox.expand(
       child: LyricsPanel(
         key: ValueKey('fullscreen_lyrics_${track.id}'),
         track: track,
@@ -313,108 +315,100 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
                   ],
                 ),
                 const SizedBox(height: 8),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                  children: [
-                    IconButton(
-                      tooltip: l10n.playerPrevious,
-                      icon: const Icon(Icons.skip_previous),
-                      onPressed: notifier.previous,
-                    ),
-                    IconButton.filled(
-                      tooltip: state.playing
-                          ? l10n.playerPause
-                          : l10n.playerPlay,
-                      iconSize: 44,
-                      icon: Icon(
-                        state.playing ? Icons.pause : Icons.play_arrow,
+                // Centered compact controls: previous, play, next, repeat,
+                // shuffle, like, dislike, queue and sleep timer all fit on a
+                // phone without overflowing the row.
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _FullscreenAction(
+                        tooltip: l10n.playerPrevious,
+                        icon: const Icon(Icons.skip_previous_rounded),
+                        onPressed: notifier.previous,
                       ),
-                      onPressed: notifier.togglePlay,
-                    ),
-                    IconButton(
-                      tooltip: l10n.playerNext,
-                      icon: const Icon(Icons.skip_next),
-                      onPressed: notifier.next,
-                    ),
-                    IconButton(
-                      tooltip: 'Repeat',
-                      icon: Icon(
-                        state.repeat == RepeatMode.one
-                            ? Icons.repeat_one
-                            : Icons.repeat,
-                        color: state.repeat == RepeatMode.off
-                            ? null
-                            : colors.primary,
+                      _FullscreenAction(
+                        tooltip: state.playing
+                            ? l10n.playerPause
+                            : l10n.playerPlay,
+                        icon: Icon(
+                          state.playing
+                              ? Icons.pause_rounded
+                              : Icons.play_arrow_rounded,
+                        ),
+                        filled: true,
+                        iconSize: 30,
+                        onPressed: notifier.togglePlay,
                       ),
-                      onPressed: () {
-                        final next = switch (state.repeat) {
-                          RepeatMode.off => RepeatMode.all,
-                          RepeatMode.all => RepeatMode.one,
-                          RepeatMode.one => RepeatMode.off,
-                        };
-                        notifier.setRepeat(next);
-                      },
-                    ),
-                    IconButton(
-                      tooltip: 'Shuffle',
-                      icon: Icon(
-                        Icons.shuffle,
-                        color: state.shuffle ? colors.primary : null,
+                      _FullscreenAction(
+                        tooltip: l10n.playerNext,
+                        icon: const Icon(Icons.skip_next_rounded),
+                        onPressed: notifier.next,
                       ),
-                      onPressed: notifier.toggleShuffle,
-                    ),
-                    IconButton(
-                      tooltip: state.liked
-                          ? l10n.playerUnlike
-                          : l10n.playerLike,
-                      icon: Icon(
-                        state.liked ? Icons.favorite : Icons.favorite_border,
-                        color: state.liked ? colors.error : null,
+                      _FullscreenAction(
+                        tooltip: 'Repeat',
+                        icon: Icon(
+                          state.repeat == RepeatMode.one
+                              ? Icons.repeat_one_rounded
+                              : Icons.repeat_rounded,
+                          color: state.repeat == RepeatMode.off
+                              ? null
+                              : colors.primary,
+                        ),
+                        onPressed: () {
+                          final next = switch (state.repeat) {
+                            RepeatMode.off => RepeatMode.all,
+                            RepeatMode.all => RepeatMode.one,
+                            RepeatMode.one => RepeatMode.off,
+                          };
+                          notifier.setRepeat(next);
+                        },
                       ),
-                      onPressed: notifier.toggleLike,
-                    ),
-                    IconButton(
-                      tooltip: l10n.queueTitle,
-                      icon: const Icon(Icons.queue_music),
-                      onPressed: () => openQueueSheet(context),
-                    ),
-                    PopupMenuButton<SleepTimer>(
-                      tooltip: 'Sleep timer',
-                      icon: Icon(
-                        Icons.bedtime,
-                        color: state.sleepTimer == SleepTimer.off
-                            ? null
-                            : colors.primary,
+                      _FullscreenAction(
+                        tooltip: 'Shuffle',
+                        icon: Icon(
+                          Icons.shuffle_rounded,
+                          color: state.shuffle ? colors.primary : null,
+                        ),
+                        onPressed: notifier.toggleShuffle,
                       ),
-                      onSelected: notifier.setSleepTimer,
-                      itemBuilder: (context) => const [
-                        PopupMenuItem(
-                          value: SleepTimer.off,
-                          child: Text('Off'),
+                      _FullscreenAction(
+                        tooltip: state.liked
+                            ? l10n.playerUnlike
+                            : l10n.playerLike,
+                        icon: Icon(
+                          state.liked
+                              ? Icons.favorite_rounded
+                              : Icons.favorite_border_rounded,
+                          color: state.liked ? colors.error : null,
                         ),
-                        PopupMenuItem(
-                          value: SleepTimer.m15,
-                          child: Text('15 min'),
+                        onPressed: notifier.toggleLike,
+                      ),
+                      _FullscreenAction(
+                        tooltip: state.disliked
+                            ? l10n.playerUndislike
+                            : l10n.playerDislike,
+                        icon: Icon(
+                          state.disliked
+                              ? Icons.thumb_down_rounded
+                              : Icons.thumb_down_outlined,
+                          color: state.disliked ? colors.primary : null,
                         ),
-                        PopupMenuItem(
-                          value: SleepTimer.m30,
-                          child: Text('30 min'),
-                        ),
-                        PopupMenuItem(
-                          value: SleepTimer.m45,
-                          child: Text('45 min'),
-                        ),
-                        PopupMenuItem(
-                          value: SleepTimer.m60,
-                          child: Text('60 min'),
-                        ),
-                        PopupMenuItem(
-                          value: SleepTimer.endOfTrack,
-                          child: Text('End of track'),
-                        ),
-                      ],
-                    ),
-                  ],
+                        onPressed: notifier.toggleDislike,
+                      ),
+                      _FullscreenAction(
+                        tooltip: l10n.queueTitle,
+                        icon: const Icon(Icons.queue_music_rounded),
+                        onPressed: () => openQueueSheet(context),
+                      ),
+                      SleepTimerMenu(
+                        state: state,
+                        notifier: notifier,
+                        iconSize: 22,
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),
@@ -806,6 +800,54 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
     return value.inHours > 0
         ? '${value.inHours}:$minutes:$seconds'
         : '$minutes:$seconds';
+  }
+}
+
+/// Small round action button used in the fullscreen lyrics control row.
+class _FullscreenAction extends StatelessWidget {
+  const _FullscreenAction({
+    required this.tooltip,
+    required this.icon,
+    required this.onPressed,
+    this.filled = false,
+    this.iconSize = 22,
+  });
+
+  final String tooltip;
+  final Widget icon;
+  final VoidCallback onPressed;
+  final bool filled;
+  final double iconSize;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = IconButton.styleFrom(
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      padding: EdgeInsets.zero,
+    );
+    final constraints = const BoxConstraints.tightFor(width: 36, height: 40);
+    if (filled) {
+      return IconButton.filled(
+        tooltip: tooltip,
+        iconSize: iconSize,
+        visualDensity: VisualDensity.compact,
+        style: style,
+        padding: EdgeInsets.zero,
+        constraints: constraints,
+        icon: icon,
+        onPressed: onPressed,
+      );
+    }
+    return IconButton(
+      tooltip: tooltip,
+      iconSize: iconSize,
+      visualDensity: VisualDensity.compact,
+      style: style,
+      padding: EdgeInsets.zero,
+      constraints: constraints,
+      icon: icon,
+      onPressed: onPressed,
+    );
   }
 }
 

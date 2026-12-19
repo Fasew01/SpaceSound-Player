@@ -624,16 +624,19 @@ class _ArtistHeader extends StatelessWidget {
   }
 }
 
-class _ArtistAvatar extends StatelessWidget {
+class _ArtistAvatar extends ConsumerWidget {
   const _ArtistAvatar({required this.profile, required this.size});
 
   final ArtistProfile profile;
   final double size;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final colors = Theme.of(context).colorScheme;
-    final avatar = profile.avatarUrl;
+    final realPhoto = ref.watch(artistAvatarProvider(profile.name)).value;
+    final avatar = (realPhoto != null && realPhoto.isNotEmpty)
+        ? realPhoto
+        : profile.avatarUrl;
     final initial = profile.name.trim().isEmpty
         ? '?'
         : profile.name.trim().characters.first.toUpperCase();

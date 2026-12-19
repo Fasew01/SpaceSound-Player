@@ -32,7 +32,11 @@ final class SettingsNotifier extends Notifier<AppSettings> {
   void setFavoriteGenres(List<String> genres) =>
       _update(state.copyWith(favoriteGenres: genres));
 
-  /// Marks the onboarding genre picker as completed.
+  /// Saves the favorite artists chosen during onboarding.
+  void setFavoriteArtists(List<String> artists) =>
+      _update(state.copyWith(favoriteArtists: artists));
+
+  /// Marks the onboarding picker as completed.
   void setOnboardingDone(bool done) =>
       _update(state.copyWith(onboardingDone: done));
 

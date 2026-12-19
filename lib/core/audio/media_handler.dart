@@ -1,5 +1,9 @@
 import 'package:audio_service/audio_service.dart';
 
+/// Custom notification action names handled by [MediaHandler].
+const String mediaActionLike = 'spacesound.like';
+const String mediaActionDislike = 'spacesound.dislike';
+
 /// Bridges system media controls (notification, lock screen) to the app's
 /// playback controller.
 class MediaHandler extends BaseAudioHandler {
@@ -10,6 +14,8 @@ class MediaHandler extends BaseAudioHandler {
     required this.onNext,
     required this.onPrevious,
     required this.onSeek,
+    this.onLike,
+    this.onDislike,
   });
 
   /// Starts or resumes playback.
@@ -27,6 +33,12 @@ class MediaHandler extends BaseAudioHandler {
   /// Seeks to [position].
   final Future<void> Function(Duration position) onSeek;
 
+  /// Toggles the like of the current track.
+  final Future<void> Function()? onLike;
+
+  /// Toggles the dislike of the current track.
+  final Future<void> Function()? onDislike;
+
   @override
   Future<void> play() => onPlay();
 
@@ -41,4 +53,21 @@ class MediaHandler extends BaseAudioHandler {
 
   @override
   Future<void> skipToPrevious() => onPrevious();
+
+  @override
+  Future<dynamic> customAction(
+    String name, [
+    Map<String, dynamic>? extras,
+  ]) async {
+    switch (name) {
+      case mediaActionLike:
+        await onLike?.call();
+        return null;
+      case mediaActionDislike:
+        await onDislike?.call();
+        return null;
+      default:
+        return super.customAction(name, extras);
+    }
+  }
 }

@@ -43,24 +43,28 @@ class SettingsScreen extends ConsumerWidget {
             title: Text(l10n.settingsLanguage),
             subtitle: Padding(
               padding: const EdgeInsets.only(top: 8),
-              child: SegmentedButton<AppLanguage>(
-                segments: [
-                  ButtonSegment(
-                    value: AppLanguage.system,
-                    label: Text(l10n.languageSystem),
-                  ),
-                  ButtonSegment(
-                    value: AppLanguage.ru,
-                    label: Text(l10n.languageRu),
-                  ),
-                  ButtonSegment(
-                    value: AppLanguage.en,
-                    label: Text(l10n.languageEn),
-                  ),
-                ],
-                selected: {settings.language},
-                onSelectionChanged: (value) =>
-                    notifier.setLanguage(value.first),
+              child: _SettingsSegments(
+                child: SegmentedButton<AppLanguage>(
+                  showSelectedIcon: false,
+                  style: _segmentStyle,
+                  segments: [
+                    ButtonSegment(
+                      value: AppLanguage.system,
+                      label: _SegmentLabel(l10n.languageSystem),
+                    ),
+                    ButtonSegment(
+                      value: AppLanguage.ru,
+                      label: _SegmentLabel(l10n.languageRu),
+                    ),
+                    ButtonSegment(
+                      value: AppLanguage.en,
+                      label: _SegmentLabel(l10n.languageEn),
+                    ),
+                  ],
+                  selected: {settings.language},
+                  onSelectionChanged: (value) =>
+                      notifier.setLanguage(value.first),
+                ),
               ),
             ),
           ),
@@ -90,44 +94,38 @@ class SettingsScreen extends ConsumerWidget {
             title: Text(l10n.settingsCoverCache),
             subtitle: Padding(
               padding: const EdgeInsets.only(top: 8),
-              child: SegmentedButton<int>(
-                segments: const [
-                  ButtonSegment(
-                    value: 50,
-                    label: Text(
-                      '50',
-                      softWrap: false,
-                      overflow: TextOverflow.ellipsis,
+              child: _SettingsSegments(
+                child: SegmentedButton<int>(
+                  showSelectedIcon: false,
+                  style: _segmentStyle,
+                  segments: [
+                    ButtonSegment(
+                      value: 50,
+                      label: _SegmentLabel('50 ${l10n.settingsMegabytesShort}'),
                     ),
-                  ),
-                  ButtonSegment(
-                    value: 100,
-                    label: Text(
-                      '100',
-                      softWrap: false,
-                      overflow: TextOverflow.ellipsis,
+                    ButtonSegment(
+                      value: 100,
+                      label: _SegmentLabel(
+                        '100 ${l10n.settingsMegabytesShort}',
+                      ),
                     ),
-                  ),
-                  ButtonSegment(
-                    value: 200,
-                    label: Text(
-                      '200',
-                      softWrap: false,
-                      overflow: TextOverflow.ellipsis,
+                    ButtonSegment(
+                      value: 200,
+                      label: _SegmentLabel(
+                        '200 ${l10n.settingsMegabytesShort}',
+                      ),
                     ),
-                  ),
-                  ButtonSegment(
-                    value: 500,
-                    label: Text(
-                      '500',
-                      softWrap: false,
-                      overflow: TextOverflow.ellipsis,
+                    ButtonSegment(
+                      value: 500,
+                      label: _SegmentLabel(
+                        '500 ${l10n.settingsMegabytesShort}',
+                      ),
                     ),
-                  ),
-                ],
-                selected: {settings.coverCacheLimitMb},
-                onSelectionChanged: (value) =>
-                    notifier.setCoverCacheLimit(value.first),
+                  ],
+                  selected: {settings.coverCacheLimitMb},
+                  onSelectionChanged: (value) =>
+                      notifier.setCoverCacheLimit(value.first),
+                ),
               ),
             ),
           ),
@@ -153,10 +151,9 @@ class SettingsScreen extends ConsumerWidget {
           ListTile(
             contentPadding: EdgeInsets.zero,
             leading: const Icon(Icons.interests_outlined),
-            title: Text(l10n.settingsFavoriteGenres),
+            title: Text(l10n.settingsFavoriteArtists),
             onTap: () {
               ref.read(settingsProvider.notifier).setOnboardingDone(false);
-              ref.read(settingsProvider.notifier).setFavoriteGenres(const []);
               context.push('/onboarding');
             },
           ),
@@ -170,6 +167,51 @@ class SettingsScreen extends ConsumerWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Horizontal wrapper for segmented controls: never wraps or clips labels on
+/// narrow phones; the row can scroll sideways if a system font is huge.
+class _SettingsSegments extends StatelessWidget {
+  const _SettingsSegments({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: child,
+      ),
+    );
+  }
+}
+
+const ButtonStyle _segmentStyle = ButtonStyle(
+  visualDensity: VisualDensity(horizontal: -2, vertical: -2),
+  padding: WidgetStatePropertyAll(
+    EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+  ),
+  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+);
+
+/// Single-line label for a settings segment: no wrapping, no ellipsis.
+class _SegmentLabel extends StatelessWidget {
+  const _SegmentLabel(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Text(
+      text,
+      maxLines: 1,
+      softWrap: false,
+      overflow: TextOverflow.visible,
+      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
     );
   }
 }

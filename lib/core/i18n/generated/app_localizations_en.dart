@@ -202,6 +202,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsCoverCache => 'Cover cache, MB';
 
   @override
+  String get settingsMegabytesShort => 'MB';
+
+  @override
   String get settingsClearCoverCache => 'Clear cover cache';
 
   @override
@@ -230,6 +233,58 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get backupDownload => 'Download';
+
+  @override
+  String get backupImportHint =>
+      'Playlist link (SoundCloud, YouTube Music, Yandex Music, Spotify) or a track list, one “Artist - Title” per line';
+
+  @override
+  String backupPlaylistImporting(Object done, Object total) {
+    return 'Importing tracks: $done of $total…';
+  }
+
+  @override
+  String backupPlaylistDone(Object count, Object name) {
+    return 'Playlist “$name” imported: $count tracks';
+  }
+
+  @override
+  String get backupPlaylistEmpty => 'No tracks found';
+
+  @override
+  String get backupJsonExport => 'Export to JSON';
+
+  @override
+  String get backupJsonImport => 'Import from JSON';
+
+  @override
+  String get backupWebDavUrl => 'WebDAV URL';
+
+  @override
+  String get backupUsername => 'Username';
+
+  @override
+  String get backupPassword => 'Password';
+
+  @override
+  String get backupShowPassword => 'Show password';
+
+  @override
+  String get backupHidePassword => 'Hide password';
+
+  @override
+  String backupExportDone(Object path) {
+    return 'Backup saved: $path';
+  }
+
+  @override
+  String get backupImported => 'Profile imported';
+
+  @override
+  String get backupUploaded => 'Uploaded';
+
+  @override
+  String get backupDownloaded => 'Downloaded';
 
   @override
   String get settingsCoverCacheCleared => 'Cache cleared';
@@ -369,10 +424,24 @@ class AppLocalizationsEn extends AppLocalizations {
   String get mySpaceApply => 'Apply';
 
   @override
-  String get onboardingTitle => 'Pick your favorite genres';
+  String get onboardingTitle => 'Pick your favorite artists';
 
   @override
-  String get onboardingSubtitle => 'We will tune the wave to your taste.';
+  String get onboardingSubtitle =>
+      'We will tune the wave to your taste from the first second.';
+
+  @override
+  String get onboardingSearchHint => 'Find an artist';
+
+  @override
+  String onboardingAddArtist(Object name) {
+    return 'Add “$name”';
+  }
+
+  @override
+  String onboardingSelectedCount(Object count) {
+    return 'Selected: $count';
+  }
 
   @override
   String get onboardingStart => 'Start listening';
@@ -382,6 +451,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsFavoriteGenres => 'Favorite genres';
+
+  @override
+  String get settingsFavoriteArtists => 'Favorite artists';
 
   @override
   String get lyricsCollapse => 'Collapse';

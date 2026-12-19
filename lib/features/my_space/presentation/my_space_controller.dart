@@ -1342,6 +1342,21 @@ final class MySpaceController extends Notifier<MySpaceState> {
       for (final entry in ordered.take(_seedLimit))
         _originalName(entry.key, likes, history),
     ];
+    // Favorite artists picked during onboarding seed the very first wave,
+    // even before the user has any likes or history.
+    try {
+      for (final artist in ref.read(settingsProvider).favoriteArtists) {
+        final trimmed = artist.trim();
+        if (trimmed.isEmpty) continue;
+        if (!artists.any(
+          (name) => normalizeText(name) == normalizeText(trimmed),
+        )) {
+          artists.add(trimmed);
+        }
+      }
+    } catch (_) {
+      // Settings storage is unavailable in isolated tests.
+    }
 
     // Russian UI with no fixed language filter: the start of the wave leans
     // on Russian tracks, then blends in foreign hits and the user's taste.
@@ -1724,6 +1739,17 @@ final class MySpaceController extends Notifier<MySpaceState> {
       add('similar to $artist');
       add('$artist radio');
       add('$artist feat');
+    }
+    // Favorite artists from onboarding also shape Discover-style queries.
+    try {
+      for (final artist in ref.read(settingsProvider).favoriteArtists.take(4)) {
+        final trimmed = artist.trim();
+        if (trimmed.isEmpty) continue;
+        add('similar to $trimmed');
+        add('$trimmed radio');
+      }
+    } catch (_) {
+      // Settings storage is unavailable in isolated tests.
     }
     // Positive style tags from the taste profile sharpen the search.
     final positiveTags =

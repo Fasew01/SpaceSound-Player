@@ -10,6 +10,7 @@ import 'package:spacesound/features/player/playback_controller.dart';
 import 'package:spacesound/features/sources/models/source_track.dart';
 import 'package:spacesound/shared/widgets/artist_link.dart';
 import 'package:spacesound/shared/widgets/cover_art.dart';
+import 'package:spacesound/shared/widgets/marquee_text.dart';
 
 /// Detail screen for a user playlist: cover, tracks in queue format, play
 /// all, pin, cover, rename, delete and remove track actions.
@@ -37,10 +38,12 @@ class PlaylistDetailScreen extends ConsumerWidget {
         : null;
     return Scaffold(
       appBar: AppBar(
-        title: Text(
+        title: MarqueeText(
           playlist.name,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
+          key: const ValueKey('playlist_detail_title'),
+          textAlign: TextAlign.left,
+          style: Theme.of(context).textTheme.titleMedium
+              ?.copyWith(fontWeight: FontWeight.w700),
         ),
         actions: [
           IconButton(

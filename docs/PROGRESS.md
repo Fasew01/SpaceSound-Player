@@ -842,3 +842,54 @@ Workflow `.github/workflows/ios-smoke.yml`: `workflow_dispatch` и push в ве�
   локально.
 - **Версия.** `pubspec.yaml` — `1.6.4+1`, `windows/installer/spacesound.iss` —
   `AppVersion=1.6.4`; README, CHANGELOG и документация обновлены.
+
+## Релиз v1.6.5 — импорт плейлистов, любимые артисты, полировка плеера — 19.12.2026
+
+- **Импорт плейлистов.** Новый `PlaylistImportService` (`lib/features/library/domain/playlist_import.dart`):
+  - SoundCloud (полные и короткие `on.soundcloud.com` ссылки) — через `SoundCloudClient.resolvePlaylistDetails`
+    с редиректами и hydration-fallback; YouTube Music / YouTube (`playlist?list=...`) — парсинг
+    `ytInitialData` и `musicPlaylistShelfRenderer`; Яндекс Музыка — `__INITIAL_STATE__`;
+    Spotify — embed-плейлист (`__NEXT_DATA__`) и `og:title`.
+  - Название плейлиста формируется как `Площадка - Название`; строки `Исполнитель - Название`
+    или пары из страницы разрешаются через поиск по источникам (`MusicSource`), прогресс
+    передаётся в UI (`onProgress`).
+  - Длинные имена плейлистов в библиотеке — до двух строк (`_TileShell`), в шапке
+    `PlaylistDetailScreen` — `MarqueeText` при реальном переполнении.
+- **Резервная копия.** `BackupScreen` переписан: `maxWidth: 680`, три карточки — импорт
+  плейлиста с `LinearProgressIndicator`, JSON-экспорт/импорт через `file_picker`
+  (`FilePicker.saveFile`/`pickFiles`), WebDAV (URL, логин, пароль с показать/скрыть,
+  выгрузка/загрузка через `ProfileBackup.exportData/importData`).
+- **Любимые артисты.** В `AppSettings` добавлено `favoriteArtists` (SharedPreferences
+  `settings.favoriteArtists`), `SettingsNotifier.setFavoriteArtists`; в настройках —
+  пункт «Любимые исполнители», открывающий онбординг. Выбранные артисты идут
+  seeds в `_buildPlan` и `_discoverQueries` «Моей волны».
+- **Онбординг.** Кураторский список из 18 популярных разножанровых артистов (The Weeknd,
+  Taylor Swift, Billie Eilish, Ed Sheeran, Drake, Ariana Grande, Eminem, Rihanna,
+  Coldplay, Imagine Dragons, Linkin Park, Dua Lipa, Post Malone, Kanye West, SZA,
+  Bad Bunny, Баста, Скриптонит) с реальными фото, плитка «Добавить <query>» и живой
+  поиск; карточка `maxWidth: 620`, сетка 3–4 колонки, кнопки «Начать слушать» и
+  «Пропустить».
+- **Аватарки артистов.** `artistAvatarProvider`: Deezer Artist API (`picture_xl`/`picture_big`)
+  → SoundCloud `/search/users` → YouTube-канал → обложка популярного трека; используется
+  в поиске, онбординге и шапке `artist_screen`.
+- **Плеер и Android.** Мини-плеер: кнопки ≥40×40 dp, иконки 24–28 dp, выразительная
+  Play/Pause, правый блок; в уведомлении Android — `MediaControl.custom` для лайка и
+  дизлайка с drawable `ic_stat_like(_filled)`/`ic_stat_dislike(_filled)`. Большой плеер:
+  компактная шапка «Сейчас играет» без `⋮`, название/артисты по центру, `MarqueeText`
+  только при реальном overflow, Лайк/Дизлайк в нижнем ряду, `SleepTimerMenu` с остатком
+  времени. «Моя волна»: Play по центру планеты на мобильных виден до старта и плавно
+  скрывается при `playing`.
+- **Тексты и настройки.** `FullscreenLyrics` — edge-to-edge фон, `SafeArea` только для
+  контента, отцентрированный нижний ряд кнопок с Дизлайком. `SegmentedButton` языка и
+  кэша обложек с `showSelectedIcon: false`, `softWrap: false`, горизонтальным скроллом
+  и подписями `50`/`100`/`200`/`500 МБ`.
+- **Таймер сна.** `PlaybackSnapshot.sleepTimerRemaining`; по истечении таймер ставит
+  воспроизведение на паузу через `pause()` и `_syncPlaybackState`, `endOfTrack`
+  сбрасывает таймер. Исправлен на Android и Windows.
+- **Приватность.** `PRIVACY.md` синхронизирован с кодом: удалён ListenBrainz, добавлены
+  iTunes/Deezer, импорт YouTube/Яндекс/Spotify, прокси-зеркала SoundCloud и хранение
+  любимых артистов.
+- **Проверки.** `dart format lib test`, `flutter analyze` — 0 замечаний,
+  `flutter test` — 246 тестов зелёные, `flutter build windows --release` собран локально.
+- **Версия.** `pubspec.yaml` — `1.6.5+1`, `windows/installer/spacesound.iss` —
+  `AppVersion=1.6.5`; README, CHANGELOG и документация обновлены.

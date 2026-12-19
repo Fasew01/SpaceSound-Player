@@ -200,6 +200,9 @@ class AppLocalizationsRu extends AppLocalizations {
   String get settingsCoverCache => 'Кэш обложек, МБ';
 
   @override
+  String get settingsMegabytesShort => 'МБ';
+
+  @override
   String get settingsClearCoverCache => 'Очистить кэш обложек';
 
   @override
@@ -228,6 +231,58 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get backupDownload => 'Загрузить';
+
+  @override
+  String get backupImportHint =>
+      'Ссылка на плейлист (SoundCloud, YouTube Music, Яндекс Музыка, Spotify) или список треков «Исполнитель - Название» построчно';
+
+  @override
+  String backupPlaylistImporting(Object done, Object total) {
+    return 'Импорт треков: $done из $total…';
+  }
+
+  @override
+  String backupPlaylistDone(Object count, Object name) {
+    return 'Плейлист «$name» импортирован: $count треков';
+  }
+
+  @override
+  String get backupPlaylistEmpty => 'Треки не найдены';
+
+  @override
+  String get backupJsonExport => 'Экспорт в JSON';
+
+  @override
+  String get backupJsonImport => 'Импорт из JSON';
+
+  @override
+  String get backupWebDavUrl => 'WebDAV URL';
+
+  @override
+  String get backupUsername => 'Логин';
+
+  @override
+  String get backupPassword => 'Пароль';
+
+  @override
+  String get backupShowPassword => 'Показать пароль';
+
+  @override
+  String get backupHidePassword => 'Скрыть пароль';
+
+  @override
+  String backupExportDone(Object path) {
+    return 'Резервная копия сохранена: $path';
+  }
+
+  @override
+  String get backupImported => 'Профиль импортирован';
+
+  @override
+  String get backupUploaded => 'Выгружено';
+
+  @override
+  String get backupDownloaded => 'Загружено';
 
   @override
   String get settingsCoverCacheCleared => 'Кэш очищен';
@@ -367,10 +422,24 @@ class AppLocalizationsRu extends AppLocalizations {
   String get mySpaceApply => 'Применить';
 
   @override
-  String get onboardingTitle => 'Выберите любимые жанры';
+  String get onboardingTitle => 'Выберите любимых исполнителей';
 
   @override
-  String get onboardingSubtitle => 'Мы подстроим волну под ваши вкусы.';
+  String get onboardingSubtitle =>
+      'Мы настроим волну под ваш вкус с первой секунды.';
+
+  @override
+  String get onboardingSearchHint => 'Найти исполнителя';
+
+  @override
+  String onboardingAddArtist(Object name) {
+    return 'Добавить «$name»';
+  }
+
+  @override
+  String onboardingSelectedCount(Object count) {
+    return 'Выбрано: $count';
+  }
 
   @override
   String get onboardingStart => 'Начать слушать';
@@ -380,6 +449,9 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get settingsFavoriteGenres => 'Любимые жанры';
+
+  @override
+  String get settingsFavoriteArtists => 'Любимые исполнители';
 
   @override
   String get lyricsCollapse => 'Свернуть';

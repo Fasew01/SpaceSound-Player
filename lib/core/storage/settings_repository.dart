@@ -17,6 +17,7 @@ final class AppSettings {
     this.proxy = ProxyConfig.none,
     this.coverCacheLimitMb = 200,
     this.favoriteGenres = const <String>[],
+    this.favoriteArtists = const <String>[],
     this.onboardingDone = false,
     this.sourcePriority = SourcePriority.auto,
     this.volume = 1.0,
@@ -38,7 +39,10 @@ final class AppSettings {
   /// Favorite genres chosen during onboarding.
   final List<String> favoriteGenres;
 
-  /// Whether the onboarding genre picker has been completed.
+  /// Favorite artists chosen during onboarding; used as recommendation seeds.
+  final List<String> favoriteArtists;
+
+  /// Whether the onboarding picker has been completed.
   final bool onboardingDone;
 
   /// Preferred audio source order.
@@ -57,6 +61,7 @@ final class AppSettings {
     ProxyConfig? proxy,
     int? coverCacheLimitMb,
     List<String>? favoriteGenres,
+    List<String>? favoriteArtists,
     bool? onboardingDone,
     SourcePriority? sourcePriority,
     double? volume,
@@ -67,6 +72,7 @@ final class AppSettings {
     proxy: proxy ?? this.proxy,
     coverCacheLimitMb: coverCacheLimitMb ?? this.coverCacheLimitMb,
     favoriteGenres: favoriteGenres ?? this.favoriteGenres,
+    favoriteArtists: favoriteArtists ?? this.favoriteArtists,
     onboardingDone: onboardingDone ?? this.onboardingDone,
     sourcePriority: sourcePriority ?? this.sourcePriority,
     volume: volume ?? this.volume,
@@ -93,6 +99,7 @@ final class SettingsRepository {
   static const String _proxyPasswordKey = 'proxy.password';
   static const String _coverCacheLimitKey = 'settings.coverCacheLimitMb';
   static const String _favoriteGenresKey = 'settings.favoriteGenres';
+  static const String _favoriteArtistsKey = 'settings.favoriteArtists';
   static const String _onboardingDoneKey = 'settings.onboardingDone';
   static const String _sourcePriorityKey = 'settings.sourcePriority';
   static const String _volumeKey = 'player.volume';
@@ -143,6 +150,8 @@ final class SettingsRepository {
       coverCacheLimitMb: prefs.getInt(_coverCacheLimitKey) ?? 200,
       favoriteGenres:
           prefs.getStringList(_favoriteGenresKey) ?? const <String>[],
+      favoriteArtists:
+          prefs.getStringList(_favoriteArtistsKey) ?? const <String>[],
       onboardingDone: prefs.getBool(_onboardingDoneKey) ?? false,
       sourcePriority: SourcePriority.values.firstWhere(
         (value) => value.name == prefs.getString(_sourcePriorityKey),
@@ -168,6 +177,7 @@ final class SettingsRepository {
     await prefs.setBool(_oledKey, settings.oled);
     await prefs.setInt(_coverCacheLimitKey, settings.coverCacheLimitMb);
     await prefs.setStringList(_favoriteGenresKey, settings.favoriteGenres);
+    await prefs.setStringList(_favoriteArtistsKey, settings.favoriteArtists);
     await prefs.setBool(_onboardingDoneKey, settings.onboardingDone);
     await prefs.setString(_sourcePriorityKey, settings.sourcePriority.name);
     await prefs.setDouble(_volumeKey, sanitizeVolume(settings.volume));

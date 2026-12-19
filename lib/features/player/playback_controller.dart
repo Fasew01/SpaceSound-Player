@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:spacesound/core/audio/audio_engine.dart';
+import 'package:spacesound/core/audio/media_handler.dart';
 import 'package:spacesound/core/config/network_limits.dart';
 import 'package:spacesound/core/providers/app_providers.dart';
 import 'package:spacesound/core/providers/audio_providers.dart';
@@ -40,6 +41,7 @@ final class PlaybackSnapshot {
     this.repeat = RepeatMode.off,
     this.shuffle = false,
     this.sleepTimer = SleepTimer.off,
+    this.sleepTimerRemaining,
     this.wave = false,
     this.volume = 1.0,
     this.muted = false,
@@ -83,6 +85,9 @@ final class PlaybackSnapshot {
   /// Sleep timer.
   final SleepTimer sleepTimer;
 
+  /// Time left until the sleep timer pauses playback, when known.
+  final Duration? sleepTimerRemaining;
+
   /// `true` when the queue comes from the My Space wave.
   final bool wave;
 
@@ -121,6 +126,8 @@ final class PlaybackSnapshot {
     RepeatMode? repeat,
     bool? shuffle,
     SleepTimer? sleepTimer,
+    Duration? sleepTimerRemaining,
+    bool clearSleepTimerRemaining = false,
     bool? wave,
     double? volume,
     bool? muted,
@@ -139,6 +146,9 @@ final class PlaybackSnapshot {
       repeat: repeat ?? this.repeat,
       shuffle: shuffle ?? this.shuffle,
       sleepTimer: sleepTimer ?? this.sleepTimer,
+      sleepTimerRemaining: clearSleepTimerRemaining
+          ? null
+          : (sleepTimerRemaining ?? this.sleepTimerRemaining),
       wave: wave ?? this.wave,
       volume: volume ?? this.volume,
       muted: muted ?? this.muted,
@@ -160,6 +170,8 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
   final ListenTracker _listenTracker = ListenTracker();
   final List<StreamSubscription<Object?>> _subscriptions = [];
   Timer? _sleepTimer;
+  Timer? _sleepTick;
+  DateTime? _sleepEndsAt;
   Timer? _errorTimer;
   Timer? _startWatchdog;
   int _stallRetries = 0;
@@ -188,6 +200,7 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
     }
     ref.onDispose(() {
       _sleepTimer?.cancel();
+      _sleepTick?.cancel();
       _errorTimer?.cancel();
       _startWatchdog?.cancel();
       _volumeSaveTimer?.cancel();
@@ -582,6 +595,7 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
       liked: liked,
       disliked: liked ? false : state.disliked,
     );
+    _syncPlaybackState();
     ref.invalidate(likesProvider);
     ref.invalidate(likesWithArtworkProvider);
     ref.invalidate(dislikesProvider);
@@ -602,6 +616,7 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
       liked: disliked ? false : state.liked,
       disliked: disliked,
     );
+    _syncPlaybackState();
     ref.invalidate(likesProvider);
     ref.invalidate(likesWithArtworkProvider);
     ref.invalidate(dislikesProvider);
@@ -688,14 +703,13 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
 
   /// Sets the sleep timer.
   void setSleepTimer(SleepTimer value) {
-    _sleepTimer?.cancel();
-    _sleepTimer = null;
+    _cancelSleepTimer();
     if (value == SleepTimer.off) {
-      state = state.copyWith(sleepTimer: value);
+      state = state.copyWith(sleepTimer: value, clearSleepTimerRemaining: true);
       return;
     }
     if (value == SleepTimer.endOfTrack) {
-      state = state.copyWith(sleepTimer: value);
+      state = state.copyWith(sleepTimer: value, clearSleepTimerRemaining: true);
       return;
     }
     final minutes = switch (value) {
@@ -705,17 +719,45 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
       SleepTimer.m60 => 60,
       _ => 0,
     };
-    state = state.copyWith(sleepTimer: value);
-    _sleepTimer = Timer(Duration(minutes: minutes), () async {
-      await _engine?.pause();
-      state = state.copyWith(playing: false, sleepTimer: SleepTimer.off);
+    final total = Duration(minutes: minutes);
+    _sleepEndsAt = DateTime.now().add(total);
+    state = state.copyWith(sleepTimer: value, sleepTimerRemaining: total);
+    _sleepTimer = Timer(total, () {
+      _sleepTimer = null;
+      _sleepTick?.cancel();
+      _sleepTick = null;
+      _sleepEndsAt = null;
+      unawaited(_pauseForSleepTimer());
     });
+    _sleepTick = Timer.periodic(const Duration(seconds: 1), (_) {
+      final endsAt = _sleepEndsAt;
+      if (endsAt == null) return;
+      final remaining = endsAt.difference(DateTime.now());
+      state = state.copyWith(
+        sleepTimerRemaining: remaining.isNegative ? Duration.zero : remaining,
+      );
+    });
+  }
+
+  Future<void> _pauseForSleepTimer() async {
+    await pause();
+    state = state.copyWith(
+      sleepTimer: SleepTimer.off,
+      clearSleepTimerRemaining: true,
+    );
+  }
+
+  void _cancelSleepTimer() {
+    _sleepTimer?.cancel();
+    _sleepTimer = null;
+    _sleepTick?.cancel();
+    _sleepTick = null;
+    _sleepEndsAt = null;
   }
 
   /// Releases the audio engine and stops playback. Used on app exit.
   Future<void> shutdown() async {
-    _sleepTimer?.cancel();
-    _sleepTimer = null;
+    _cancelSleepTimer();
     _volumeSaveTimer?.cancel();
     _volumeSaveTimer = null;
     _loadToken++;
@@ -898,6 +940,7 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
     }
     if (!_isCurrentLoad(token, track, queueIndex)) return;
     state = state.copyWith(liked: liked && !disliked, disliked: disliked);
+    _syncPlaybackState();
   }
 
   void _cancelStartWatchdog() {
@@ -1052,20 +1095,36 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
   }) {
     try {
       final handler = ref.read(mediaHandlerProvider);
+      final likeActive = state.liked && !state.disliked;
+      final dislikeActive = state.disliked;
       handler?.playbackState.add(
         PlaybackState(
-          controls: const [
+          controls: [
+            MediaControl.custom(
+              androidIcon: likeActive
+                  ? 'drawable/ic_stat_like_filled'
+                  : 'drawable/ic_stat_like',
+              label: likeActive ? 'Unlike' : 'Like',
+              name: mediaActionLike,
+            ),
             MediaControl.skipToPrevious,
             MediaControl.play,
             MediaControl.pause,
             MediaControl.skipToNext,
+            MediaControl.custom(
+              androidIcon: dislikeActive
+                  ? 'drawable/ic_stat_dislike_filled'
+                  : 'drawable/ic_stat_dislike',
+              label: dislikeActive ? 'Undislike' : 'Dislike',
+              name: mediaActionDislike,
+            ),
           ],
           systemActions: const {
             MediaAction.seek,
             MediaAction.skipToNext,
             MediaAction.skipToPrevious,
           },
-          androidCompactActionIndices: const [0, 1, 3],
+          androidCompactActionIndices: const [1, 2, 4],
           processingState: _mapAudioProcessing(processing ?? state.processing),
           playing: playing ?? state.playing,
           updatePosition: position ?? state.position,
@@ -1134,8 +1193,13 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
       return;
     }
     if (state.sleepTimer == SleepTimer.endOfTrack) {
-      await _engine?.pause();
-      state = state.copyWith(playing: false, position: Duration.zero);
+      _cancelSleepTimer();
+      await pause();
+      state = state.copyWith(
+        position: Duration.zero,
+        sleepTimer: SleepTimer.off,
+        clearSleepTimerRemaining: true,
+      );
       return;
     }
     if (state.index + 1 < state.queue.length ||

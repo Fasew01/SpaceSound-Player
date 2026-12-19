@@ -20,6 +20,7 @@ class CosmicOrb extends StatefulWidget {
     required this.playing,
     required this.mood,
     this.onTap,
+    this.showPlayAlways = false,
   });
 
   /// Side length of the square stage.
@@ -37,6 +38,10 @@ class CosmicOrb extends StatefulWidget {
   /// Tapping the sphere starts or pauses the wave.
   final VoidCallback? onTap;
 
+  /// Keeps the center play badge visible on touch devices until playback
+  /// starts; once playing it fades out smoothly.
+  final bool showPlayAlways;
+
   @override
   State<CosmicOrb> createState() => _CosmicOrbState();
 }
@@ -46,6 +51,9 @@ class _CosmicOrbState extends State<CosmicOrb> {
 
   @override
   Widget build(BuildContext context) {
+    final showOverlay =
+        widget.onTap != null &&
+        (_hovering || (widget.showPlayAlways && !widget.playing));
     // The stage is intentionally transparent: the single starfield behind
     // My Space stays visible through every corner around the black hole.
     return SizedBox.square(
@@ -78,11 +86,11 @@ class _CosmicOrbState extends State<CosmicOrb> {
                   onTap: widget.onTap,
                   child: Center(
                     child: AnimatedOpacity(
-                      opacity: _hovering && widget.onTap != null ? 1 : 0,
+                      opacity: showOverlay ? 1 : 0,
                       duration: Motion.quick,
                       curve: Motion.settle,
                       child: AnimatedScale(
-                        scale: _hovering && widget.onTap != null ? 1 : 0.86,
+                        scale: showOverlay ? 1 : 0.86,
                         duration: Motion.quick,
                         curve: Motion.spring,
                         child: Container(

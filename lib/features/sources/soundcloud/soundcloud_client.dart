@@ -111,21 +111,182 @@ final class SoundCloudClient {
     return tracks;
   }
 
+  /// Searches public SoundCloud user profiles and returns the first real
+  /// avatar URL (placeholders are ignored), used as an artist photo fallback.
+  Future<String?> searchUserAvatar(String query) async {
+    final json = await _apiGet(
+      '/search/users',
+      query: {'q': query, 'limit': '5'},
+    );
+    final collection = json['collection'];
+    if (collection is! List) return null;
+    for (final raw in collection) {
+      if (raw is! Map) continue;
+      final user = raw.cast<String, dynamic>();
+      final url = user['avatar_url'];
+      if (url is! String || url.isEmpty) continue;
+      final lower = url.toLowerCase();
+      if (lower.contains('placeholder') || lower.contains('default_avatar')) {
+        continue;
+      }
+      return url;
+    }
+    return null;
+  }
+
   /// Resolves a public playlist or track URL into tracks.
   Future<List<SourceTrack>> resolvePlaylist(String url) async {
-    final json = await _apiGet('/resolve', query: {'url': url});
-    if (json['tracks'] is List) {
-      final collection = json['tracks'] as List;
-      return [
-        for (final raw in collection)
-          if (raw is Map<String, dynamic>)
-            if (SoundCloudTrack.tryParse(raw) case final track?)
-              track.toSourceTrack(),
-      ];
+    final resolved = await resolvePlaylistDetails(url);
+    return resolved.tracks;
+  }
+
+  /// Resolves a public playlist or track URL, keeping the playlist title.
+  ///
+  /// Short share links (`on.soundcloud.com/...`) are followed first. When
+  /// the public API refuses the URL, the playlist is parsed from the page's
+  /// hydration JSON instead.
+  Future<({String? title, List<SourceTrack> tracks})> resolvePlaylistDetails(
+    String url,
+  ) async {
+    var canonical = url.trim();
+    if (canonical.isEmpty) {
+      return (title: null, tracks: const <SourceTrack>[]);
     }
-    final track = SoundCloudTrack.tryParse(json);
-    if (track != null) return [track.toSourceTrack()];
-    return const <SourceTrack>[];
+    try {
+      canonical = await _resolveRedirect(Uri.parse(canonical));
+    } catch (_) {
+      // Keep the original URL when redirect resolution fails.
+    }
+    try {
+      final json = await _apiGet('/resolve', query: {'url': canonical});
+      final title = json['title'];
+      if (json['tracks'] is List) {
+        final collection = json['tracks'] as List;
+        final tracks = [
+          for (final raw in collection)
+            if (raw is Map<String, dynamic>)
+              if (SoundCloudTrack.tryParse(raw) case final track?)
+                track.toSourceTrack(),
+        ];
+        return (
+          title: title is String && title.trim().isNotEmpty
+              ? title.trim()
+              : null,
+          tracks: tracks,
+        );
+      }
+      final track = SoundCloudTrack.tryParse(json);
+      if (track != null) {
+        return (title: null, tracks: [track.toSourceTrack()]);
+      }
+    } catch (error) {
+      log?.call('soundcloud: API resolve failed for $canonical: $error');
+    }
+    // Hydration fallback: the public page embeds the playlist JSON even when
+    // the API requires a fresh client_id or rejects the share link.
+    try {
+      final html = await _getText(Uri.parse(canonical));
+      return _parseHydration(html);
+    } catch (error) {
+      log?.call('soundcloud: hydration resolve failed for $canonical: $error');
+      return (title: null, tracks: const <SourceTrack>[]);
+    }
+  }
+
+  Future<String> _resolveRedirect(Uri uri) async {
+    var current = uri;
+    for (var hop = 0; hop < 5; hop++) {
+      final short =
+          current.host == 'on.soundcloud.com' ||
+          current.host == 'snd.sc' ||
+          current.host == 'soundcloud.app.goo.gl';
+      if (!short) return current.toString();
+      final response = await dio.get<dynamic>(
+        current.toString(),
+        options: Options(
+          followRedirects: false,
+          validateStatus: (_) => true,
+          responseType: ResponseType.plain,
+          connectTimeout: NetworkLimits.soundCloudConnectTimeout,
+          receiveTimeout: NetworkLimits.soundCloudReceiveTimeout,
+          headers: const {'User-Agent': NetworkLimits.browserUserAgent},
+        ),
+      );
+      final location = response.headers.value('location');
+      if (location == null || location.isEmpty) return current.toString();
+      current = current.resolve(location);
+    }
+    return current.toString();
+  }
+
+  static ({String? title, List<SourceTrack> tracks}) _parseHydration(
+    String html,
+  ) {
+    const marker = 'window.__sc_hydration = ';
+    final start = html.indexOf(marker);
+    if (start < 0) return (title: null, tracks: const <SourceTrack>[]);
+    final bodyStart = start + marker.length;
+    final end = html.indexOf('</script>', bodyStart);
+    final raw = html
+        .substring(bodyStart, end < 0 ? html.length : end)
+        .trim()
+        .replaceFirst(RegExp(r';\s*$'), '');
+    final decoded = jsonDecode(raw);
+    if (decoded is! List) return (title: null, tracks: const <SourceTrack>[]);
+    String? title;
+    final tracks = <SourceTrack>[];
+    final seen = <String>{};
+    for (final entry in decoded) {
+      if (entry is! Map) continue;
+      final kind = entry['hydratable'];
+      final data = entry['data'];
+      if (kind == 'playlist' && data is Map) {
+        final name = data['title'];
+        if (name is String && name.trim().isNotEmpty) title = name.trim();
+        final list = data['tracks'];
+        if (list is List) {
+          for (final rawTrack in list) {
+            if (rawTrack is! Map) continue;
+            final track = rawTrack.cast<String, dynamic>();
+            // Some hydration variants wrap the real sound in `track`.
+            final sound = track['track'] is Map
+                ? (track['track'] as Map).cast<String, dynamic>()
+                : track;
+            final id = sound['id'];
+            final name = sound['title'];
+            if (id == null || name is! String || name.isEmpty) continue;
+            final sourceId = id is int ? id.toString() : '$id';
+            if (!seen.add(sourceId)) continue;
+            final user = sound['user'];
+            final artist = user is Map && user['username'] is String
+                ? user['username'] as String
+                : (sound['publisher_metadata'] is Map &&
+                          (sound['publisher_metadata'] as Map)['artist']
+                              is String
+                      ? (sound['publisher_metadata'] as Map)['artist'] as String
+                      : '');
+            final artwork = sound['artwork_url'];
+            final duration = sound['duration'];
+            tracks.add(
+              SourceTrack(
+                source: 'soundcloud',
+                id: sourceId,
+                title: name,
+                artist: artist,
+                artworkUrl: artwork is String ? artwork : null,
+                duration: duration is num
+                    ? Duration(milliseconds: duration.round())
+                    : null,
+              ),
+            );
+          }
+        }
+      } else if (kind == 'sound' && data is Map) {
+        final track = SoundCloudTrack.tryParse(data.cast<String, dynamic>());
+        if (track != null) tracks.add(track.toSourceTrack());
+      }
+    }
+    return (title: title, tracks: tracks);
   }
 
   /// Reads one track by id.

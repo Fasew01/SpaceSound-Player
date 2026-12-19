@@ -144,11 +144,12 @@ class _TileShell extends StatelessWidget {
               const SizedBox(height: 10),
               Text(
                 title,
-                maxLines: 1,
+                maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: theme.textTheme.titleSmall?.copyWith(
                   fontWeight: FontWeight.w700,
                   letterSpacing: 0.1,
+                  height: 1.15,
                 ),
               ),
               if (subtitle != null) ...[

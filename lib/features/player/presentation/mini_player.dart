@@ -313,17 +313,29 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer> {
     required bool narrow,
     required bool android,
   }) {
-    final iconSize = roomy ? 26.0 : (narrow ? 22.0 : 24.0);
+    final colors = Theme.of(context).colorScheme;
+    final iconSize = android
+        ? (roomy ? 28.0 : 26.0)
+        : (roomy ? 26.0 : (narrow ? 22.0 : 24.0));
     final artistText = TrackArtistLine(track: track, android: android);
-    final buttonConstraints = BoxConstraints.tightFor(
-      width: roomy ? 40 : (narrow ? 28 : 32),
-      height: roomy ? 40 : 36,
-    );
+    // Android: five comfortable 40+ dp touch targets (like, dislike,
+    // previous, play/pause, next) with clear 24-28 dp glyphs.
+    final buttonConstraints = android
+        ? BoxConstraints.tightFor(
+            width: roomy ? 44 : 40,
+            height: roomy ? 44 : 40,
+          )
+        : BoxConstraints.tightFor(
+            width: roomy ? 40 : (narrow ? 28 : 32),
+            height: roomy ? 40 : 36,
+          );
     final buttonStyle = IconButton.styleFrom(
       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
     );
     return Padding(
-      padding: EdgeInsets.symmetric(horizontal: roomy ? 12 : (narrow ? 4 : 8)),
+      padding: EdgeInsets.symmetric(
+        horizontal: android ? 6 : (roomy ? 12 : (narrow ? 4 : 8)),
+      ),
       child: Row(
         children: [
           GestureDetector(
@@ -375,13 +387,21 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer> {
           ),
           SpringTap(
             scale: 0.86,
-            child: IconButton.filledTonal(
+            child: IconButton.filled(
               tooltip: snapshot.playing
                   ? '${l10n.playerPause} (Space)'
                   : '${l10n.playerPlay} (Space)',
-              iconSize: iconSize,
+              iconSize: android ? (roomy ? 30.0 : 28.0) : iconSize,
               visualDensity: VisualDensity.compact,
-              style: buttonStyle,
+              style: android
+                  ? IconButton.styleFrom(
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      shape: const CircleBorder(),
+                      backgroundColor: colors.primary,
+                      foregroundColor: colors.onPrimary,
+                      padding: EdgeInsets.zero,
+                    )
+                  : buttonStyle,
               padding: EdgeInsets.zero,
               constraints: buttonConstraints,
               icon: Icon(

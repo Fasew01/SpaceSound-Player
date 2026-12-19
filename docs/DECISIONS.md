@@ -182,3 +182,48 @@
 - **Версия.** `pubspec.yaml` — `1.6.4+1`, `windows/installer/spacesound.iss` —
   `AppVersion=1.6.4`; CHANGELOG, README, `docs/PROGRESS.md`, `docs/DECISIONS.md`
   и `docs/CONNECTIVITY.md` актуализированы.
+
+## v1.6.5 — импорт плейлистов, любимые артисты, полировка плеера
+
+- **Импорт плейлистов.** Сервис `PlaylistImportService` принимает текст со списком
+  `Исполнитель - Название` или URL. Для YouTube Music/YouTube читается `ytInitialData`
+  (`musicPlaylistShelfRenderer`/`playlistVideoRenderer`), для Яндекс Музыки —
+  `__INITIAL_STATE__`, для Spotify — embed-страница (`__NEXT_DATA__` и `og:title`),
+  для SoundCloud — `SoundCloudClient.resolvePlaylistDetails` (редиректы коротких
+  ссылок и hydration-fallback). Название — `Площадка - Название`; каждый трек
+  ищется через подключённые `MusicSource`, прогресс отдаётся колбэком `onProgress`.
+  Плейлист создаётся через `playlistsProvider.notifier.create`, треки — через
+  `PlaylistRepository.addTrack`.
+- **`file_picker` 13.6.3** используется для системного сохранения/открытия JSON:
+  `FilePicker.saveFile` принимает байты, `FilePicker.pickFiles` возвращает
+  `List<PlatformFile>` с `readAsBytes()`; WebDAV-пароль показывается/скрывается
+  через `_obscurePassword`, в бэкап и логи не попадает.
+- **Любимые артисты.** `AppSettings.favoriteArtists` хранится в SharedPreferences
+  (`settings.favoriteArtists`); `SettingsNotifier.setFavoriteArtists`. Онбординг
+  переписан на выбор артистов (18 кураторских + живой поиск, `maxWidth: 620`),
+  выбранные идут seeds в `_buildPlan` и `_discoverQueries` `MySpaceController`.
+- **Аватарки артистов.** `artistAvatarProvider` применяет порядок Deezer Artist API
+  (`picture_xl`/`picture_big`) → SoundCloud `/search/users` → YouTube-канал →
+  обложка популярного трека. В тестовом окружении сетевые lookup'ы отключены, чтобы
+  не оставлять висящих таймеров.
+- **Плеер.** Мини-плеер Android — кнопки ≥40×40 dp, иконки 24–28 dp, Play/Pause
+  выделена, правый блок; уведомление — `MediaControl.custom` с drawable
+  `ic_stat_like(_filled)`/`ic_stat_dislike(_filled)` и `customAction`
+  `spacesound.like`/`spacesound.dislike`, compact-индексы `[1,2,4]`. Большой плеер:
+  компактная шапка «Сейчас играет», `MarqueeText` запускает анимацию только при
+  реальном overflow, Лайк/Дизлайк в нижнем ряду с Shuffle/Repeat/SleepTimer.
+- **Таймер сна.** `PlaybackSnapshot.sleepTimerRemaining`; истечение таймера ставит
+  на паузу через `pause()` и синхронизацию состояния; `endOfTrack` сбрасывает
+  таймер; меню показывает остаток времени.
+- **«Моя волна».** `CosmicOrb(showPlayAlways: ...)`: на мобильных кнопка Play по
+  центру планеты видна до старта и плавно скрывается при `playing`.
+- **Тексты и настройки.** `FullscreenLyrics` — edge-to-edge фон, системные инсеты
+  только у контента, нижний ряд кнопок отцентрирован и дополнен Дизлайком.
+  `_SettingsSegments` с горизонтальным скроллом; `SegmentedButton` с
+  `showSelectedIcon: false` и `softWrap: false`; подписи кэша локализованы
+  (`settingsMegabytesShort`).
+- **Приватность.** `PRIVACY.md` описывает фактический трафик: без ListenBrainz,
+  с Deezer/iTunes, импортом публичных плейлистов, прокси-зеркалами SoundCloud и
+  локальным хранением любимых артистов.
+- **Версия.** `pubspec.yaml` — `1.6.5+1`, `windows/installer/spacesound.iss` —
+  `AppVersion=1.6.5`.

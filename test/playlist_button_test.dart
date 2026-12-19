@@ -148,14 +148,12 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Now playing'), findsOneWidget);
-      // The redundant playlist icon was removed from the narrow top bar.
-      expect(find.byIcon(Icons.playlist_add_rounded), findsNothing);
+      // The playlist action lives in the compact header now: no ⋮ menu.
+      expect(find.byIcon(Icons.playlist_add_rounded), findsOneWidget);
+      expect(find.byIcon(Icons.more_vert), findsNothing);
       expect(find.byIcon(Icons.thumb_down_outlined), findsOneWidget);
 
-      // The working action now lives in the track context menu.
-      await tester.tap(find.byIcon(Icons.more_vert));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Add to playlist'));
+      await tester.tap(find.byIcon(Icons.playlist_add_rounded));
       await tester.pumpAndSettle();
       expect(find.text('Add to playlist'), findsOneWidget);
       expect(find.text('Favorites'), findsOneWidget);
@@ -318,12 +316,19 @@ void main() {
       );
 
       await tester.pumpWidget(_fullPlayer(container));
-      await tester.pumpAndSettle();
+      // The long title runs a continuous marquee, so pump fixed frames
+      // instead of waiting for the ticker to settle.
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
 
       expect(tester.takeException(), isNull);
       expect(find.text('Now playing'), findsOneWidget);
-      expect(find.byIcon(Icons.playlist_add_rounded), findsNothing);
-      expect(find.byIcon(Icons.more_vert), findsOneWidget);
+      expect(find.byIcon(Icons.playlist_add_rounded), findsOneWidget);
+      expect(find.byIcon(Icons.more_vert), findsNothing);
+      expect(
+        find.byKey(const ValueKey('player_title_marquee')),
+        findsOneWidget,
+      );
     },
   );
 }

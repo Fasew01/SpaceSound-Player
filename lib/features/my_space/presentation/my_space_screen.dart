@@ -152,6 +152,7 @@ class _MySpaceScreenState extends ConsumerState<MySpaceScreen>
                       playing: playing,
                       mood: state.mood,
                       onTap: () => _launchWave(state),
+                      showPlayAlways: !desktop,
                     ),
                   ),
                 ),

@@ -56,3 +56,32 @@ url-encoded виде); при недоступности одного прокс
 Матчинг SoundCloud при недоступном YouTube-потоке делает не более двух поисковых
 запросов последовательно (основной `artist - title`, запасной — только если первый
 ничего не дал), без параллельного залпа.
+
+## Импорт плейлистов и фото артистов (v1.6.5)
+
+Импорт публичных плейлистов по ссылке (`PlaylistImportService`) обращается только к
+публичным страницам без авторизации:
+
+| Площадка | URL / запрос | Что извлекается |
+|---|---|---|
+| SoundCloud | `soundcloud.com/.../sets/...`, короткие `on.soundcloud.com/...` | редирект, hydration (`window.__sc_hydration`) или API-ответ |
+| YouTube Music / YouTube | `music.youtube.com/playlist?list=...`, `youtube.com/playlist?list=...` | `ytInitialData` (`musicPlaylistShelfRenderer`/`playlistVideoRenderer`) |
+| Яндекс Музыка | `music.yandex.ru/.../playlists/...` | `__INITIAL_STATE__` / `og:title` |
+| Spotify | `open.spotify.com/playlist/...` (embed-страница) | `__NEXT_DATA__`, `og:title` |
+
+Строки `Исполнитель - Название` после разбора ищутся через уже подключённые
+источники (`MusicSource.searchTracks`), поэтому импорт не создаёт дополнительных
+сетевых маршрутов, кроме самих публичных страниц. Прогресс отображается в UI
+(`onProgress`), все запросы к страницам идут через общий `Dio` с
+`NetworkLimits.browserUserAgent`.
+
+Аватарки артистов (`artistAvatarProvider`) запрашиваются в порядке:
+
+1. Deezer Artist API — `https://api.deezer.com/search/artist` (`picture_xl`/`picture_big`);
+2. SoundCloud — `/search/users` (`soundcloud_client.searchUserAvatar`);
+3. YouTube Music / YouTube — аватар канала в результатах поиска;
+4. фолбэк — обложка популярного трека артиста.
+
+При недоступности любого из шагов используется следующий, поэтому отсутствие
+Deezer или SoundCloud не ломает отображение профиля. Зеркала SoundCloud остаются
+прежними (секция `soundcloud` в `assets/mirrors.json`).

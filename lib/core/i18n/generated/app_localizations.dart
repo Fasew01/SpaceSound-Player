@@ -473,6 +473,12 @@ abstract class AppLocalizations {
   /// **'Кэш обложек, МБ'**
   String get settingsCoverCache;
 
+  /// No description provided for @settingsMegabytesShort.
+  ///
+  /// In ru, this message translates to:
+  /// **'МБ'**
+  String get settingsMegabytesShort;
+
   /// No description provided for @settingsClearCoverCache.
   ///
   /// In ru, this message translates to:
@@ -532,6 +538,96 @@ abstract class AppLocalizations {
   /// In ru, this message translates to:
   /// **'Загрузить'**
   String get backupDownload;
+
+  /// No description provided for @backupImportHint.
+  ///
+  /// In ru, this message translates to:
+  /// **'Ссылка на плейлист (SoundCloud, YouTube Music, Яндекс Музыка, Spotify) или список треков «Исполнитель - Название» построчно'**
+  String get backupImportHint;
+
+  /// No description provided for @backupPlaylistImporting.
+  ///
+  /// In ru, this message translates to:
+  /// **'Импорт треков: {done} из {total}…'**
+  String backupPlaylistImporting(Object done, Object total);
+
+  /// No description provided for @backupPlaylistDone.
+  ///
+  /// In ru, this message translates to:
+  /// **'Плейлист «{name}» импортирован: {count} треков'**
+  String backupPlaylistDone(Object count, Object name);
+
+  /// No description provided for @backupPlaylistEmpty.
+  ///
+  /// In ru, this message translates to:
+  /// **'Треки не найдены'**
+  String get backupPlaylistEmpty;
+
+  /// No description provided for @backupJsonExport.
+  ///
+  /// In ru, this message translates to:
+  /// **'Экспорт в JSON'**
+  String get backupJsonExport;
+
+  /// No description provided for @backupJsonImport.
+  ///
+  /// In ru, this message translates to:
+  /// **'Импорт из JSON'**
+  String get backupJsonImport;
+
+  /// No description provided for @backupWebDavUrl.
+  ///
+  /// In ru, this message translates to:
+  /// **'WebDAV URL'**
+  String get backupWebDavUrl;
+
+  /// No description provided for @backupUsername.
+  ///
+  /// In ru, this message translates to:
+  /// **'Логин'**
+  String get backupUsername;
+
+  /// No description provided for @backupPassword.
+  ///
+  /// In ru, this message translates to:
+  /// **'Пароль'**
+  String get backupPassword;
+
+  /// No description provided for @backupShowPassword.
+  ///
+  /// In ru, this message translates to:
+  /// **'Показать пароль'**
+  String get backupShowPassword;
+
+  /// No description provided for @backupHidePassword.
+  ///
+  /// In ru, this message translates to:
+  /// **'Скрыть пароль'**
+  String get backupHidePassword;
+
+  /// No description provided for @backupExportDone.
+  ///
+  /// In ru, this message translates to:
+  /// **'Резервная копия сохранена: {path}'**
+  String backupExportDone(Object path);
+
+  /// No description provided for @backupImported.
+  ///
+  /// In ru, this message translates to:
+  /// **'Профиль импортирован'**
+  String get backupImported;
+
+  /// No description provided for @backupUploaded.
+  ///
+  /// In ru, this message translates to:
+  /// **'Выгружено'**
+  String get backupUploaded;
+
+  /// No description provided for @backupDownloaded.
+  ///
+  /// In ru, this message translates to:
+  /// **'Загружено'**
+  String get backupDownloaded;
 
   /// No description provided for @settingsCoverCacheCleared.
   ///
@@ -806,14 +902,32 @@ abstract class AppLocalizations {
   /// No description provided for @onboardingTitle.
   ///
   /// In ru, this message translates to:
-  /// **'Выберите любимые жанры'**
+  /// **'Выберите любимых исполнителей'**
   String get onboardingTitle;
 
   /// No description provided for @onboardingSubtitle.
   ///
   /// In ru, this message translates to:
-  /// **'Мы подстроим волну под ваши вкусы.'**
+  /// **'Мы настроим волну под ваш вкус с первой секунды.'**
   String get onboardingSubtitle;
+
+  /// No description provided for @onboardingSearchHint.
+  ///
+  /// In ru, this message translates to:
+  /// **'Найти исполнителя'**
+  String get onboardingSearchHint;
+
+  /// No description provided for @onboardingAddArtist.
+  ///
+  /// In ru, this message translates to:
+  /// **'Добавить «{name}»'**
+  String onboardingAddArtist(Object name);
+
+  /// No description provided for @onboardingSelectedCount.
+  ///
+  /// In ru, this message translates to:
+  /// **'Выбрано: {count}'**
+  String onboardingSelectedCount(Object count);
 
   /// No description provided for @onboardingStart.
   ///
@@ -832,6 +946,12 @@ abstract class AppLocalizations {
   /// In ru, this message translates to:
   /// **'Любимые жанры'**
   String get settingsFavoriteGenres;
+
+  /// No description provided for @settingsFavoriteArtists.
+  ///
+  /// In ru, this message translates to:
+  /// **'Любимые исполнители'**
+  String get settingsFavoriteArtists;
 
   /// No description provided for @lyricsCollapse.
   ///

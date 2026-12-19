@@ -41,6 +41,18 @@ void main() {
     AppWindowChrome.enabled = true;
     unawaited(_prepareWindow());
   }
+  if (Platform.isAndroid) {
+    // Draw edge-to-edge behind transparent status and navigation bars, so
+    // player and lyrics backdrops reach all screen edges without a black frame.
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    SystemChrome.setSystemUIOverlayStyle(
+      const SystemUiOverlayStyle(
+        statusBarColor: Color(0x00000000),
+        systemNavigationBarColor: Color(0x00000000),
+        systemNavigationBarDividerColor: Color(0x00000000),
+      ),
+    );
+  }
   runApp(const SpaceSoundBootstrap());
 }
 
@@ -252,6 +264,10 @@ Future<void> _initBackgroundServices(ProviderContainer container) async {
             container.read(playbackProvider.notifier).previous(),
         onSeek: (position) async =>
             container.read(playbackProvider.notifier).seek(position),
+        onLike: () async =>
+            container.read(playbackProvider.notifier).toggleLike(),
+        onDislike: () async =>
+            container.read(playbackProvider.notifier).toggleDislike(),
       ),
       config: const AudioServiceConfig(
         androidNotificationChannelName: 'SpaceSound',

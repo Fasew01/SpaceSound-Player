@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:spacesound/core/i18n/generated/app_localizations.dart';
+import 'package:spacesound/features/artist/presentation/artist_providers.dart';
 import 'package:spacesound/features/player/playback_controller.dart';
 import 'package:spacesound/features/search/presentation/search_providers.dart';
 import 'package:spacesound/features/sources/models/source_track.dart';
@@ -216,16 +217,18 @@ class _Results extends ConsumerWidget {
   }
 }
 
-class _ArtistCard extends StatelessWidget {
+class _ArtistCard extends ConsumerWidget {
   const _ArtistCard({required this.artist});
 
   final SearchArtistHit artist;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final l10n = AppLocalizations.of(context);
+    final avatar =
+        ref.watch(artistAvatarProvider(artist.name)).value ?? artist.artworkUrl;
     return Material(
       key: const ValueKey('search_artist_card'),
       color: colors.surfaceContainerHigh.withValues(alpha: 0.65),
@@ -238,9 +241,7 @@ class _ArtistCard extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           child: Row(
             children: [
-              ClipOval(
-                child: CoverArt(url: artist.artworkUrl, size: 44, radius: 0),
-              ),
+              ClipOval(child: CoverArt(url: avatar, size: 44, radius: 0)),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -277,19 +278,19 @@ class _ArtistCard extends StatelessWidget {
   }
 }
 
-class _ArtistTile extends StatelessWidget {
+class _ArtistTile extends ConsumerWidget {
   const _ArtistTile({super.key, required this.artist});
 
   final SearchArtistHit artist;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
+    final avatar =
+        ref.watch(artistAvatarProvider(artist.name)).value ?? artist.artworkUrl;
     return ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-      leading: ClipOval(
-        child: CoverArt(url: artist.artworkUrl, size: 44, radius: 0),
-      ),
+      leading: ClipOval(child: CoverArt(url: avatar, size: 44, radius: 0)),
       title: Text(artist.name, maxLines: 1, overflow: TextOverflow.ellipsis),
       subtitle: Text(
         '${l10n.artistSubtitle} · ${artist.trackCount}',
