@@ -8,10 +8,14 @@ class ScreenBody extends StatelessWidget {
     required this.title,
     required this.child,
     this.padding = const EdgeInsets.fromLTRB(16, 8, 16, 0),
+    this.showBackButton,
   });
 
   /// Page title shown at the top.
   final String title;
+
+  /// Whether to show the back button. When null, follows [Navigator.canPop].
+  final bool? showBackButton;
 
   /// Page content below the title.
   final Widget child;
@@ -44,7 +48,7 @@ class ScreenBody extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    if (canPop)
+                    if ((showBackButton ?? canPop))
                       IconButton(
                         icon: const Icon(Icons.arrow_back),
                         onPressed: () => Navigator.pop(context),

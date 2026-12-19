@@ -223,6 +223,15 @@ final class AudiusClient {
 
   /// Decodes a response body into a JSON value, throwing a clean
   /// [FormatException] when the body is HTML or otherwise invalid.
+  /// Rejects HTML error/captive pages before JSON decoding and lets the
+  /// node race switch to the next discovery node.
+  static void _ensureJson(Response<dynamic> response) {
+    final kind = (response.headers.value('content-type') ?? '').toLowerCase();
+    if (kind.contains('text/html') || kind.contains('application/xhtml')) {
+      throw const FormatException('Audius node returned HTML instead of JSON');
+    }
+  }
+
   static Object? _decodeBody(Object? data) {
     if (data is Map || data is List) return data;
     if (data is String) {
@@ -315,6 +324,7 @@ final class AudiusClient {
         cancelToken: cancelToken,
         options: Options(receiveTimeout: _timeout, sendTimeout: _timeout),
       );
+      _ensureJson(response);
       final data = _decodeBody(response.data);
       final list = data is Map<String, dynamic>
           ? (data['data'] as List? ?? const [])
@@ -337,6 +347,7 @@ final class AudiusClient {
         queryParameters: {'app_name': appName},
         options: Options(receiveTimeout: _timeout, sendTimeout: _timeout),
       );
+      _ensureJson(response);
       final data = _decodeBody(response.data);
       final payload = data is Map<String, dynamic>
           ? (data['data'] is Map ? data['data'] as Map<String, dynamic> : data)

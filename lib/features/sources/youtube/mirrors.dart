@@ -12,6 +12,7 @@ final class MirrorsConfig {
     this.soundcloud = const <Uri>[],
     this.ruMp3Mirrors = const <Uri>[],
     this.updatedAt,
+    this.extra = const <String, dynamic>{},
   });
 
   /// No mirrors, used when nothing loads.
@@ -63,9 +64,33 @@ final class MirrorsConfig {
   /// Timestamp from the file, if present.
   final DateTime? updatedAt;
 
+  /// Unknown top-level sections (`audius`, `deezer`, ...) preserved verbatim
+  /// so an app update or a partial remote file never drops them.
+  final Map<String, dynamic> extra;
+
   /// `true` when the config has at least one usable mirror.
   bool get hasMirrors =>
       piped.isNotEmpty || invidious.isNotEmpty || soundcloud.isNotEmpty;
+
+  /// Safely merges this config with the built-in [fallback] defaults.
+  ///
+  /// Missing or empty known lists fall back to the defaults, while every
+  /// unknown section from both configs is preserved (this file wins on
+  /// conflicts). This keeps `rus_mp3`, `audius`, `deezer` and future settings
+  /// intact when a remote `mirrors.json` only ships Piped/Invidious lists.
+  MirrorsConfig mergedWith(MirrorsConfig fallback) => MirrorsConfig(
+    piped: piped.isNotEmpty ? piped : fallback.piped,
+    invidious: invidious.isNotEmpty ? invidious : fallback.invidious,
+    soundcloud: soundcloud.isNotEmpty ? soundcloud : fallback.soundcloud,
+    ruMp3Mirrors: ruMp3Mirrors.isNotEmpty
+        ? ruMp3Mirrors
+        : fallback.ruMp3Mirrors,
+    updatedAt: updatedAt ?? fallback.updatedAt,
+    extra: <String, dynamic>{...fallback.extra, ...extra},
+  );
+
+  /// Merges this config with [defaults].
+  MirrorsConfig mergedWithDefaults() => mergedWith(defaults());
 
   /// Parses and validates a `mirrors.json` body.
   ///
@@ -86,12 +111,25 @@ final class MirrorsConfig {
           ruMp3.isEmpty) {
         return null;
       }
+      const known = <String>{
+        'schema_version',
+        'updated_at',
+        'piped',
+        'invidious',
+        'soundcloud',
+        'ru_mp3_mirrors',
+      };
+      final extra = <String, dynamic>{
+        for (final entry in json.entries)
+          if (!known.contains(entry.key)) entry.key: entry.value,
+      };
       return MirrorsConfig(
         piped: piped,
         invidious: invidious,
         soundcloud: soundcloud,
         ruMp3Mirrors: ruMp3,
         updatedAt: DateTime.tryParse('${json['updated_at'] ?? ''}'),
+        extra: Map<String, dynamic>.unmodifiable(extra),
       );
     } on FormatException {
       return null;

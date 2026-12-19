@@ -1245,8 +1245,9 @@ class AlbumTracksScreen extends ConsumerWidget {
               onRetry: () => ref.invalidate(artistAlbumTracksProvider(query)),
             );
           }
+          final albumArtist = albumDisplayArtist(artist, list);
           return ListView(
-            padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
             children: [
               Center(
                 child: ConstrainedBox(
@@ -1274,7 +1275,7 @@ class AlbumTracksScreen extends ConsumerWidget {
                                 ),
                                 const SizedBox(height: 6),
                                 ArtistLink(
-                                  artist: artist,
+                                  artist: albumArtist,
                                   maxLines: 1,
                                   style: TextStyle(
                                     color: colors.onSurfaceVariant,

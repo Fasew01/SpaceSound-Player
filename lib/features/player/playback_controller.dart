@@ -4,7 +4,9 @@ import 'dart:math' as math;
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:spacesound/core/audio/audio_engine.dart';
+import 'package:spacesound/core/audio/audio_bitrate_policy.dart';
 import 'package:spacesound/core/audio/media_handler.dart';
+import 'package:spacesound/core/audio/smtc_bridge.dart';
 import 'package:spacesound/core/audio/stream_resolution.dart';
 import 'package:spacesound/core/config/network_limits.dart';
 import 'package:spacesound/core/providers/app_providers.dart';
@@ -49,6 +51,7 @@ final class PlaybackSnapshot {
     this.disliked = false,
     this.seekSerial = 0,
     this.connectionLost = false,
+    this.pending = false,
   });
 
   /// Tracks in play order.
@@ -105,9 +108,24 @@ final class PlaybackSnapshot {
   /// `true` when auto-advance stopped because no source works (no network).
   final bool connectionLost;
 
+  /// `true` while a new track is being resolved; the UI shows only loading
+  /// and never flashes a broken candidate track.
+  final bool pending;
+
   /// Current track, if any.
   SourceTrack? get current =>
-      queue.isEmpty || index >= queue.length ? null : queue[index];
+      pending || queue.isEmpty || index >= queue.length ? null : queue[index];
+
+  /// Track that should stay on screen while a new one is loading.
+  ///
+  /// During [pending] the committed [current] is `null` so a broken candidate
+  /// never flashes, but the previous (or in-flight) track keeps the UI,
+  /// controls and backdrop visible until the new track is fully loaded.
+  SourceTrack? get displayTrack =>
+      current ??
+      (queue.isNotEmpty && index >= 0 && index < queue.length
+          ? queue[index]
+          : null);
 
   /// Progress from 0 to 1.
   double get progress {
@@ -138,6 +156,7 @@ final class PlaybackSnapshot {
     bool? muted,
     int? seekSerial,
     bool? connectionLost,
+    bool? pending,
   }) {
     return PlaybackSnapshot(
       queue: queue ?? this.queue,
@@ -160,6 +179,7 @@ final class PlaybackSnapshot {
       muted: muted ?? this.muted,
       seekSerial: seekSerial ?? this.seekSerial,
       connectionLost: connectionLost ?? this.connectionLost,
+      pending: pending ?? this.pending,
     );
   }
 }
@@ -170,6 +190,8 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
   static const int _waveAhead = 5;
 
   AudioEngine? _engine;
+  SmtcBridge? _smtc;
+  late AudioBitratePolicy _bitratePolicy;
   double _volume = 1.0;
   double _previousVolume = 1.0;
   bool _muted = false;
@@ -201,8 +223,17 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
   int _recoveryAttempts = 0;
   DateTime? _lastRecoveryAt;
 
-  /// Keys of tracks marked unavailable after failed recovery.
+  /// Keys of tracks marked unavailable after failed recovery or start.
   final Set<String> _unavailableKeys = <String>{};
+  int _prefetchEpoch = 0;
+
+  /// Queue indexes of tracks that really started, for the Previous button.
+  final List<int> _navHistory = <int>[];
+
+  /// Candidate track of the load in progress. It is committed to [state]
+  /// only after a stream is loaded and playing has been requested.
+  int? _pendingIndex;
+  SourceTrack? _pendingTrack;
 
   /// Generation token for [_loadCurrent]. Every async step checks it so a
   /// slow load from a skipped track can never overwrite the active one.
@@ -210,6 +241,16 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
 
   @override
   PlaybackSnapshot build() {
+    try {
+      _smtc = ref.read(smtcBridgeProvider);
+    } catch (_) {
+      _smtc = null;
+    }
+    try {
+      _bitratePolicy = ref.read(audioBitratePolicyProvider);
+    } catch (_) {
+      _bitratePolicy = AudioBitratePolicy();
+    }
     // Restore the saved volume and mute state before the first track starts.
     try {
       final saved = ref.read(settingsRepositoryProvider).load();
@@ -247,16 +288,20 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
     final initial = wave && tracks.length > _waveAhead + 1
         ? tracks.take(_waveAhead + 1).toList(growable: false)
         : tracks;
+    final target = index.clamp(0, initial.length - 1);
+    _navHistory.clear();
+    _unavailableKeys.clear();
     state = state.copyWith(
       queue: List<SourceTrack>.unmodifiable(initial),
-      index: index.clamp(0, initial.length - 1),
+      index: target,
       position: Duration.zero,
       duration: tracks[index].duration,
       playing: false,
       wave: wave,
+      pending: true,
       clearError: true,
     );
-    await _loadCurrent();
+    await _loadIndex(target);
   }
 
   /// Starts or resumes the current track.
@@ -269,6 +314,7 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
     _playRequested = resume;
     state = state.copyWith(playing: resume);
     _syncPlaybackState(playing: resume);
+    _updateSmtcStatus(playing: resume);
     if (resume) {
       await engine.play();
     } else {
@@ -306,32 +352,32 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
   }
 
   Future<void> _nextTrack() async {
+    final currentIndex = _pendingIndex ?? state.index;
     if (state.shuffle && state.queue.length > 1) {
-      var nextIndex = state.index;
-      while (nextIndex == state.index) {
+      var nextIndex = currentIndex;
+      while (nextIndex == currentIndex) {
         nextIndex = math.Random().nextInt(state.queue.length);
       }
-      state = state.copyWith(index: nextIndex, position: Duration.zero);
-      await _loadCurrent();
+      await _loadIndex(nextIndex);
       return;
     }
-    if (state.index + 1 >= state.queue.length) {
+    if (currentIndex + 1 >= state.queue.length) {
       if (state.repeat == RepeatMode.all) {
-        state = state.copyWith(index: 0, position: Duration.zero);
-        await _loadCurrent();
-        return;
-      }
-      if (state.wave && state.index + 1 < state.queue.length) {
-        state = state.copyWith(index: state.index + 1, position: Duration.zero);
-        await _loadCurrent();
+        await _loadIndex(0);
         return;
       }
       await _engine?.stop();
-      state = state.copyWith(playing: false, position: Duration.zero);
+      _pendingIndex = null;
+      _pendingTrack = null;
+      state = state.copyWith(
+        playing: false,
+        pending: false,
+        position: Duration.zero,
+      );
+      _updateSmtcStatus(playing: false);
       return;
     }
-    state = state.copyWith(index: state.index + 1, position: Duration.zero);
-    await _loadCurrent();
+    await _loadIndex(currentIndex + 1);
   }
 
   /// Appends unique tracks to the current queue without interrupting playback.
@@ -456,11 +502,36 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
   }
 
   /// Goes to the previous track.
+  ///
+  /// Only tracks that really played are reachable: skipped or broken tracks
+  /// are removed from the navigation history.
   Future<void> previous() async {
-    if (state.queue.isEmpty || state.index == 0) return;
+    if (state.queue.isEmpty) return;
+    if (_pendingTrack != null) return;
+    final target = _previousIndex();
+    if (target == null) return;
     _finishCurrentTrack(manualSkip: true);
-    state = state.copyWith(index: state.index - 1, position: Duration.zero);
-    await _loadCurrent();
+    await _loadIndex(target);
+  }
+
+  int? _previousIndex() {
+    final queue = state.queue;
+    if (queue.isEmpty) return null;
+    bool usable(int index) {
+      if (index < 0 || index >= queue.length) return false;
+      final track = queue[index];
+      return !_unavailableKeys.contains('${track.source}:${track.id}');
+    }
+
+    while (_navHistory.isNotEmpty) {
+      final candidate = _navHistory.removeLast();
+      if (candidate == state.index) continue;
+      if (usable(candidate)) return candidate;
+    }
+    for (var i = state.index - 1; i >= 0; i--) {
+      if (usable(i)) return i;
+    }
+    return null;
   }
 
   /// Clears the My Space wave and stops the sound.
@@ -470,6 +541,9 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
   Future<void> clearWaveQueue() async {
     if (!state.wave) return;
     _loadToken++;
+    _pendingIndex = null;
+    _pendingTrack = null;
+    _navHistory.clear();
     _loadingStream = false;
     _playRequested = false;
     try {
@@ -481,11 +555,15 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
       queue: const <SourceTrack>[],
       index: 0,
       playing: false,
+      pending: false,
       position: Duration.zero,
       processing: ProcessingState.idle,
       wave: true,
       clearError: true,
     );
+    try {
+      await _smtc?.close();
+    } catch (_) {}
   }
 
   /// Stops playback.
@@ -494,6 +572,7 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
     _playRequested = false;
     state = state.copyWith(playing: false);
     _syncPlaybackState(playing: false);
+    _updateSmtcStatus(playing: false);
     final engine = _engine;
     if (engine != null) await engine.pause();
   }
@@ -679,14 +758,15 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
       final newIndex = remaining.indexWhere(
         (item) => item.source == nextTrack.source && item.id == nextTrack.id,
       );
+      _navHistory.clear();
       state = state.copyWith(
         queue: List<SourceTrack>.unmodifiable(remaining),
-        index: newIndex >= 0 ? newIndex : 0,
         position: Duration.zero,
         disliked: false,
         liked: false,
+        pending: true,
       );
-      await _loadCurrent();
+      await _loadIndex(newIndex >= 0 ? newIndex : 0);
       if (state.wave) await _ensureWaveQueue();
       return;
     }
@@ -781,10 +861,18 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
 
   /// Releases the audio engine and stops playback. Used on app exit.
   Future<void> shutdown() async {
+    try {
+      await _smtc?.close();
+    } catch (_) {
+      // The media session is best effort.
+    }
     _cancelSleepTimer();
     _volumeSaveTimer?.cancel();
     _volumeSaveTimer = null;
     _loadToken++;
+    _pendingIndex = null;
+    _pendingTrack = null;
+    _navHistory.clear();
     _loadingStream = false;
     _playRequested = false;
     await _savePlaybackSettings();
@@ -804,31 +892,54 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
   /// Plays the track at [index] in the current queue.
   Future<void> playAt(int index) async {
     if (index < 0 || index >= state.queue.length) return;
-    state = state.copyWith(index: index, position: Duration.zero);
-    await _loadCurrent();
+    await _loadIndex(index);
   }
 
   /// Removes the track at [index] from the queue.
   Future<void> removeFromQueue(int index) async {
     if (index < 0 || index >= state.queue.length) return;
-    final queue = [...state.queue]..removeAt(index);
+    final oldQueue = state.queue;
+    final queue = [...oldQueue]..removeAt(index);
     if (queue.isEmpty) {
       await _engine?.stop();
+      _navHistory.clear();
       state = const PlaybackSnapshot();
       await ref.read(queueRepositoryProvider).save(const <SourceTrack>[]);
       return;
     }
+    // Remap the played history to the new queue positions.
+    List<int> remap(int removed) {
+      final out = <int>[];
+      for (final oldIndex in _navHistory) {
+        if (oldIndex == removed) continue;
+        final track = oldQueue[oldIndex];
+        final idx = queue.indexWhere(
+          (item) => item.source == track.source && item.id == track.id,
+        );
+        if (idx >= 0) out.add(idx);
+      }
+      return out;
+    }
+
     var newIndex = state.index;
-    if (index < state.index) newIndex -= 1;
+    if (index < newIndex) newIndex -= 1;
     if (index == state.index) {
       newIndex = newIndex.clamp(0, queue.length - 1);
+      final kept = remap(index);
+      _navHistory
+        ..clear()
+        ..addAll(kept);
       state = state.copyWith(
         queue: queue,
-        index: newIndex,
         position: Duration.zero,
+        pending: true,
       );
-      await _loadCurrent();
+      await _loadIndex(newIndex);
     } else {
+      final kept = remap(index);
+      _navHistory
+        ..clear()
+        ..addAll(kept);
       state = state.copyWith(
         queue: queue,
         index: newIndex.clamp(0, queue.length - 1),
@@ -845,26 +956,84 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
     }
   }
 
-  /// Resolves the next queue track in the background while this one plays.
+  /// Resolves the next two queue tracks in the background while this one
+  /// plays. A future track that resolves nowhere is removed silently.
   void _prefetchNext() {
     final queue = state.queue;
-    final nextIndex = state.index + 1;
-    if (nextIndex >= queue.length) return;
-    final next = queue[nextIndex];
-    _log(
-      'prefetch next: ${next.source}:${next.id} after '
-      '${state.current?.source}:${state.current?.id}',
-    );
-    unawaited(
-      ref.read(streamPrefetcherProvider)(next.ref).catchError((Object _) {}),
-    );
+    final epoch = ++_prefetchEpoch;
+    for (var offset = 1; offset <= 2; offset++) {
+      final index = state.index + offset;
+      if (index >= queue.length) break;
+      final track = queue[index];
+      _log(
+        'prefetch next[$offset]: ${track.source}:${track.id} after '
+        '${state.current?.source}:${state.current?.id}',
+      );
+      unawaited(_prefetchQueueItem(track, index, epoch));
+    }
   }
 
-  Future<void> _loadCurrent() async {
-    final track = state.current;
-    if (track == null) return;
+  Future<void> _prefetchQueueItem(
+    SourceTrack track,
+    int index,
+    int epoch,
+  ) async {
+    var ok = false;
+    try {
+      ok = await ref.read(streamPrefetcherProvider)(track.ref);
+    } catch (_) {
+      ok = false;
+    }
+    if (ok) return;
+    if (epoch != _prefetchEpoch) return;
+    _removeUnavailableUpcoming(track, index);
+  }
+
+  /// Drops an unavailable future queue track without interrupting the
+  /// current one. The queue is persisted so it stays gone after a restart.
+  void _removeUnavailableUpcoming(SourceTrack track, int index) {
+    if (state.pending) return;
+    if (index <= state.index || index >= state.queue.length) return;
+    final item = state.queue[index];
+    if (item.source != track.source || item.id != track.id) return;
+    final queue = [...state.queue]..removeAt(index);
+    final unavailableKey = '${track.source}:${track.id}';
+    _unavailableKeys.add(unavailableKey);
+    _navHistory.removeWhere((entry) => entry == index);
+    for (var i = 0; i < _navHistory.length; i++) {
+      if (_navHistory[i] > index) _navHistory[i] -= 1;
+    }
+    state = state.copyWith(queue: List<SourceTrack>.unmodifiable(queue));
+    _log(
+      'prefetch: removed unavailable upcoming ${track.source}:${track.id} '
+      'at $index',
+    );
+    unawaited(
+      ref.read(queueRepositoryProvider).save(state.queue).catchError((_) {}),
+    );
+    // Warm the shifted tail (the old third track is now second).
+    _prefetchNext();
+    if (state.wave) unawaited(_ensureWaveQueue());
+  }
+
+  /// Loads the track at [targetIndex] and publishes it as current only after
+  /// its stream is loaded and playing has been requested.
+  ///
+  /// While the stream is resolved the UI sees `pending: true` (loading only),
+  /// so a broken track that is skipped never flashes in the UI.
+  Future<void> _loadIndex(int targetIndex) async {
+    if (targetIndex < 0 || targetIndex >= state.queue.length) return;
+    final track = state.queue[targetIndex];
     final token = ++_loadToken;
-    final queueIndex = state.index;
+    final queueIndex = targetIndex;
+    _pendingIndex = queueIndex;
+    _pendingTrack = track;
+    try {
+      _bitratePolicy.startTrack('${track.source}:${track.id}');
+      _bitratePolicy.noteDataSaver(ref.read(settingsProvider).mobileDataSaver);
+    } catch (_) {
+      // Settings may be absent in isolated tests.
+    }
     // A new track resets stale data: position, like flag and error.
     _cancelErrorTimer();
     _cancelStartWatchdog();
@@ -880,6 +1049,7 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
     _playRequested = false;
     _log('track select: ${track.source}:${track.id} "${track.title}"');
     state = state.copyWith(
+      pending: true,
       processing: ProcessingState.loading,
       duration: track.duration,
       playing: false,
@@ -918,7 +1088,15 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
         'track start: ${track.source}:${track.id} play requested in '
         '${_trackWatch?.elapsedMilliseconds ?? 0} ms',
       );
-      state = state.copyWith(playing: true);
+      // Commit the candidate only now: the UI moves straight from the last
+      // working track (or the loading indicator) to this verified track.
+      _pendingIndex = null;
+      _pendingTrack = null;
+      _unavailableKeys.remove('${track.source}:${track.id}');
+      if (_navHistory.isEmpty || _navHistory.last != queueIndex) {
+        _navHistory.add(queueIndex);
+      }
+      state = state.copyWith(index: queueIndex, pending: false, playing: true);
       _syncPlaybackState(playing: true);
       // Publish metadata immediately after the play request: the system
       // notification (Android) and SMTC (Windows) update even when the app
@@ -949,7 +1127,7 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
     var liked = false;
     var disliked = false;
     try {
-      liked = await ref.read(likesRepositoryProvider).isLiked(track.ref);
+      liked = await ref.read(likesRepositoryProvider).isTrackLiked(track);
       disliked = await ref.read(dislikesRepositoryProvider).isDisliked(track);
     } catch (_) {
       // Repositories may be absent in isolated tests.
@@ -1157,6 +1335,35 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
     } catch (_) {
       // Media handler is not available in tests.
     }
+    _updateSmtcStatus(playing: true, track: track);
+  }
+
+  /// Sends the current track, playback status and button state to the system
+  /// media session (Windows SMTC). Never throws.
+  void _updateSmtcStatus({bool? playing, SourceTrack? track}) {
+    final bridge = _smtc;
+    if (bridge == null) return;
+    final current = track ?? state.current;
+    if (current == null) {
+      unawaited(bridge.close().catchError((Object _) {}));
+      return;
+    }
+    final isPlaying = playing ?? state.playing;
+    final info = SmtcPlaybackInfo(
+      title: current.title,
+      artist: current.artist,
+      album: current.album ?? '',
+      artworkUrl: current.artworkUrl ?? '',
+      status: isPlaying ? 'playing' : 'paused',
+      canNext:
+          state.index + 1 < state.queue.length ||
+          state.repeat != RepeatMode.off ||
+          state.wave,
+      canPrevious: state.index > 0,
+      position: state.position,
+      duration: state.duration ?? current.duration,
+    );
+    unawaited(bridge.update(info).catchError((Object _) {}));
   }
 
   void _cancelStartWatchdog() {
@@ -1213,6 +1420,7 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
   Future<void> _onTrackExhausted(
     int token,
     SourceTrack track,
+    /*dbg*/
     int queueIndex, {
     required String reason,
   }) async {
@@ -1225,41 +1433,79 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
       'track failed: ${track.source}:${track.id} all sources exhausted '
       '(consecutive=$_consecutiveFailedTracks): $reason',
     );
+    final unavailableIndex = _removeSkippedTrack(track, queueIndex);
     if (_consecutiveFailedTracks >= 3) {
       _consecutiveFailedTracks = 0;
       try {
         await _engine?.stop();
       } catch (_) {}
+      _pendingIndex = null;
+      _pendingTrack = null;
       state = state.copyWith(
+        index: queueIndex,
         playing: false,
+        pending: false,
+        position: Duration.zero,
         processing: ProcessingState.idle,
         connectionLost: true,
         error: 'no connection',
       );
       _syncPlaybackState(playing: false);
+      _updateSmtcStatus(playing: false);
       return;
     }
     _showError(reason);
-    if (state.index + 1 < state.queue.length) {
-      state = state.copyWith(index: state.index + 1, position: Duration.zero);
-      await _loadCurrent();
+    if (unavailableIndex + 1 < state.queue.length) {
+      await _loadIndex(unavailableIndex + 1);
     } else {
-      state = state.copyWith(playing: false);
+      _pendingIndex = null;
+      _pendingTrack = null;
+      state = state.copyWith(
+        index: queueIndex,
+        playing: false,
+        pending: false,
+        position: Duration.zero,
+      );
+    }
+  }
+
+  /// Marks a skipped track unavailable, removes it from the play history and
+  /// returns its queue index.
+  int _removeSkippedTrack(SourceTrack track, int queueIndex) {
+    _unavailableKeys.add('${track.source}:${track.id}');
+    _navHistory.removeWhere((index) => index == queueIndex);
+    // A broken track must not stay in "Recent tracks".
+    unawaited(_removeFromHistory(track));
+    if (_pendingTrack != null && _pendingIndex == queueIndex) {
+      _pendingIndex = null;
+      _pendingTrack = null;
+    }
+    return queueIndex;
+  }
+
+  Future<void> _removeFromHistory(SourceTrack track) async {
+    try {
+      await ref.read(historyRepositoryProvider).remove(track.source, track.id);
+      ref.invalidate(recentHistoryProvider);
+    } catch (_) {
+      // History storage may be absent in isolated tests.
     }
   }
 
   /// Marks [track] unavailable after repeated recovery failures and skips it.
   Future<void> _markUnavailableAndNext(SourceTrack track) async {
-    final current = state.current;
+    final current = state.current ?? _pendingTrack;
     if (current == null ||
         current.source != track.source ||
         current.id != track.id) {
       return;
     }
+    final queueIndex = state.current != null
+        ? state.index
+        : (_pendingIndex ?? state.index);
     _cancelStartWatchdog();
     _loadingStream = false;
     _playRequested = false;
-    _unavailableKeys.add('${track.source}:${track.id}');
     _log(
       'track unavailable: ${track.source}:${track.id} '
       '(recovery attempts=$_recoveryAttempts)',
@@ -1267,12 +1513,18 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
     try {
       await _engine?.stop();
     } catch (_) {}
+    final skippedIndex = _removeSkippedTrack(track, queueIndex);
     _showError('Track unavailable');
-    if (state.index + 1 < state.queue.length) {
-      state = state.copyWith(index: state.index + 1, position: Duration.zero);
-      await _loadCurrent();
+    if (skippedIndex + 1 < state.queue.length) {
+      await _loadIndex(skippedIndex + 1);
     } else {
-      state = state.copyWith(playing: false);
+      _pendingIndex = null;
+      _pendingTrack = null;
+      state = state.copyWith(
+        playing: false,
+        pending: false,
+        position: Duration.zero,
+      );
     }
   }
 
@@ -1416,6 +1668,12 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
 
   bool _isCurrentLoad(int token, SourceTrack track, int queueIndex) {
     if (token != _loadToken) return false;
+    final pending = _pendingTrack;
+    if (pending != null) {
+      return _pendingIndex == queueIndex &&
+          pending.source == track.source &&
+          pending.id == track.id;
+    }
     final current = state.current;
     if (current == null || state.index != queueIndex) return false;
     return current.source == track.source && current.id == track.id;
@@ -1561,6 +1819,19 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
       )
       ..add(
         engine.processingStateStream.listen((processing) {
+          final wasBuffering = state.processing == ProcessingState.buffering;
+          if (processing == ProcessingState.buffering &&
+              !wasBuffering &&
+              !state.pending &&
+              _playingLogged &&
+              state.current != null) {
+            // Count only mid-track rebuffers, not the initial load.
+            _bitratePolicy.noteRebuffer();
+            _log(
+              'bitrate: rebuffer on ${state.current!.source}:'
+              '${state.current!.id} (low=${_bitratePolicy.lowWindowActive})',
+            );
+          }
           state = state.copyWith(processing: processing);
           _syncPlaybackState(processing: processing);
         }),
@@ -1573,7 +1844,7 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
   Future<void> _onCompleted() async {
     _finishCurrentTrack(manualSkip: false);
     if (state.repeat == RepeatMode.one) {
-      await _loadCurrent();
+      await _loadIndex(state.index);
       return;
     }
     if (state.sleepTimer == SleepTimer.endOfTrack) {

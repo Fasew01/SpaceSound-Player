@@ -44,6 +44,14 @@ final class SettingsNotifier extends Notifier<AppSettings> {
   void setSourcePriority(SourcePriority priority) =>
       _update(state.copyWith(sourcePriority: priority));
 
+  /// Turns the mobile data saver on or off.
+  void setMobileDataSaver(bool enabled) =>
+      _update(state.copyWith(mobileDataSaver: enabled));
+
+  /// Turns minimize-to-tray on window close on or off (desktop).
+  void setMinimizeToTrayOnClose(bool enabled) =>
+      _update(state.copyWith(minimizeToTrayOnClose: enabled));
+
   void _update(AppSettings next) {
     state = next;
     unawaited(ref.read(settingsRepositoryProvider).save(next));

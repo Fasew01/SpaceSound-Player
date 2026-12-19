@@ -10,6 +10,7 @@ import 'package:spacesound/features/my_space/domain/release_metadata.dart';
 import 'package:spacesound/features/my_space/domain/track_fingerprint.dart';
 import 'package:spacesound/features/sources/models/source_track.dart';
 import 'package:spacesound/features/sources/music_source.dart';
+import 'package:spacesound/features/sources/youtube/youtube_music_source.dart';
 
 /// Artist header and popular tracks. Releases load in a separate provider.
 final class ArtistProfile {
@@ -66,7 +67,34 @@ final class ArtistProfile {
 }
 
 bool _sameArtist(String candidate, String wanted) =>
-    artistsMatch(candidate, wanted);
+    artistCreditMatches(candidate, wanted);
+
+/// Strict artist filter for releases: only exact artist names or joined
+/// credits (`Aarne, Big Baby Tape`) pass; `Aarne Pelkonen` is rejected.
+List<ArtistRelease> filterArtistReleases(
+  Iterable<ArtistRelease> releases,
+  String artist,
+) => releases
+    .where((release) => artistCreditMatches(release.artist, artist))
+    .toList(growable: false);
+
+/// Real album artist taken from the loaded album tracks, or the page artist
+/// when the tracks carry no usable credit.
+String albumDisplayArtist(String fallback, List<SourceTrack> tracks) {
+  for (final track in tracks) {
+    final artist = track.artist.trim();
+    if (artist.isEmpty) continue;
+    final key = normalizeForMatch(artist);
+    if (key == 'youtube music' ||
+        key == 'youtube' ||
+        key == 'unknown' ||
+        key == 'unknown artist') {
+      continue;
+    }
+    return artist;
+  }
+  return fallback;
+}
 
 bool _preferTrack(SourceTrack candidate, SourceTrack current) {
   final officialCandidate = isOfficialRelease(candidate) ? 1 : 0;
@@ -452,15 +480,47 @@ final artistReleasesProvider =
       final name = artist.trim();
       if (name.isEmpty) return const <ArtistRelease>[];
       final client = ref.read(releaseMetadataClientProvider);
-      if (client == null) return const <ArtistRelease>[];
-      try {
-        return await client
-            .searchArtistReleases(name, limit: 60)
-            .timeout(_releasesTimeout);
-      } catch (_) {
-        return const <ArtistRelease>[];
+      final youtube = ref.read(artistYoutubeReleasesSourceProvider);
+
+      Future<List<ArtistRelease>> fromCatalogue() async {
+        if (client == null) return const <ArtistRelease>[];
+        try {
+          return await client
+              .searchArtistReleases(name, limit: 60)
+              .timeout(_releasesTimeout);
+        } catch (_) {
+          return const <ArtistRelease>[];
+        }
       }
+
+      Future<List<ArtistRelease>> fromYoutube() async {
+        if (youtube == null) return const <ArtistRelease>[];
+        try {
+          final releases = await youtube
+              .fetchArtistReleases(name, limit: 40)
+              .timeout(_releasesTimeout);
+          return filterArtistReleases(releases, name);
+        } catch (_) {
+          return const <ArtistRelease>[];
+        }
+      }
+
+      final results = await Future.wait([fromCatalogue(), fromYoutube()]);
+      final combined = <ArtistRelease>[];
+      final seen = <String>{};
+      for (final release in results.expand((list) => list)) {
+        if (!artistCreditMatches(release.artist, name)) continue;
+        final key = normalizeReleaseTitle(release.title);
+        if (key.isEmpty || !seen.add(key)) continue;
+        combined.add(release);
+      }
+      return combined;
     });
+
+/// Optional YouTube Music channel source for artist albums.
+final artistYoutubeReleasesSourceProvider = Provider<YouTubeMusicSource?>(
+  (ref) => ref.watch(youtubeMusicSourceProvider),
+);
 
 /// Query for one album track list: catalogue id / source / cover are optional
 /// because player links only know the artist and album title.
@@ -656,7 +716,19 @@ final artistAlbumTracksProvider =
       final album = query.album.trim();
       if (album.isEmpty) return const <SourceTrack>[];
       final official = await _catalogueAlbumTracks(ref, query);
-      if (official.isNotEmpty) return official;
+      if (official.isNotEmpty) {
+        // Keep the real album artist from the catalogue, not the page name.
+        final real = albumDisplayArtist(artist, official);
+        if (real != artist) {
+          return [
+            for (final track in official)
+              artistCreditMatches(track.artist, artist)
+                  ? track.copyWith(artist: real)
+                  : track,
+          ];
+        }
+        return official;
+      }
       final search = '$artist $album'.trim();
       final raw = await _searchSources(ref, search, limit: 50);
       var matched = _filterArtistTracksByAlbum(

@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:spacesound/core/audio/audio_bitrate_policy.dart';
 import 'package:spacesound/core/audio/audio_engine.dart';
 import 'package:spacesound/core/audio/hls_proxy.dart';
 import 'package:spacesound/core/audio/stream_resolution.dart';
@@ -23,6 +24,7 @@ import 'package:spacesound/core/storage/settings_repository.dart';
 import 'package:spacesound/features/sources/soundcloud/client_id_store.dart';
 import 'package:spacesound/features/sources/soundcloud/soundcloud_client.dart';
 import 'package:spacesound/features/sources/audius/audius.dart';
+import 'package:spacesound/features/sources/deezer/deezer_source.dart';
 import 'package:spacesound/features/sources/soundcloud/soundcloud_match_source.dart';
 import 'package:spacesound/features/sources/soundcloud/soundcloud_source.dart';
 import 'package:spacesound/features/sources/youtube/mirror_auto_refresh.dart';
@@ -172,6 +174,14 @@ final pipedSourceProvider = FutureProvider<MusicSource>((ref) async {
   );
 });
 
+/// Deezer metadata / recommendation graph client.
+final deezerSourceProvider = Provider<DeezerSource>((ref) {
+  return DeezerSource(
+    dio: ref.watch(dioProvider),
+    log: (message) => _log(ref, message),
+  );
+});
+
 /// Invidious mirror source (full tracks).
 final invidiousSourceProvider = FutureProvider<MusicSource>((ref) async {
   final mirrors = await ref.watch(mirrorRepositoryProvider).load();
@@ -187,6 +197,9 @@ final youtubeMusicSourceProvider = Provider<YouTubeMusicSource>(
   (ref) => YouTubeMusicSource(
     dio: ref.watch(dioProvider),
     log: (message) => _log(ref, message),
+    preferLowBitrate: (track) => ref
+        .read(audioBitratePolicyProvider)
+        .preferLowFor('${track.source}:${track.sourceId}', track.duration),
   ),
 );
 
@@ -280,6 +293,12 @@ final sourcedPlaybackResolverProvider = Provider<SourcedStreamResolver>((ref) {
           'resolve $label ${attempt.name} OK in '
           '${stopwatch.elapsedMilliseconds} ms',
         );
+        if (attempt.name == 'youtube') {
+          scorer.reportStreamAvailability(
+            AdaptiveSourceKind.youtube,
+            available: true,
+          );
+        }
         return ResolvedStream(uri: uri, source: attempt.name);
       } catch (error) {
         _log(
@@ -287,6 +306,14 @@ final sourcedPlaybackResolverProvider = Provider<SourcedStreamResolver>((ref) {
           'resolve $label ${attempt.name} FAIL in '
           '${stopwatch.elapsedMilliseconds} ms: $error',
         );
+        if (attempt.name == 'youtube') {
+          // Direct googlevideo failed, but InnerTube recommendations stay up.
+          scorer.reportStreamAvailability(
+            AdaptiveSourceKind.youtube,
+            available: false,
+            error: '$error',
+          );
+        }
         rethrow;
       }
     }
@@ -405,6 +432,8 @@ final sourcedPlaybackResolverProvider = Provider<SourcedStreamResolver>((ref) {
     }
     for (final kind in ordered) {
       switch (kind) {
+        case AdaptiveSourceKind.youtubeMusic:
+          break;
         case AdaptiveSourceKind.youtube:
           if (track.source == 'youtube') {
             add('youtube', ytMusic, NetworkLimits.youtubeSourceTimeout);

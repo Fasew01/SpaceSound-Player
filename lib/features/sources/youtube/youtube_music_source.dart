@@ -1,9 +1,14 @@
+import 'dart:convert';
+
 import 'package:dio/dio.dart';
 import 'package:spacesound/core/audio/audio_engine.dart';
 import 'package:spacesound/core/config/network_limits.dart';
 import 'package:spacesound/core/utils/isolate_parse.dart';
 import 'package:spacesound/features/my_space/domain/match_score.dart'
     show isNonMusicTrack;
+import 'package:spacesound/features/my_space/domain/release_metadata.dart';
+import 'package:spacesound/features/my_space/domain/track_fingerprint.dart'
+    show artistCreditMatches;
 import 'package:spacesound/features/sources/models/artwork_url.dart';
 import 'package:spacesound/features/sources/models/play_count.dart';
 import 'package:spacesound/features/sources/models/source_track.dart';
@@ -23,6 +28,7 @@ final class YouTubeMusicSource implements MusicSource {
     this.language = 'en',
     this.region = 'RU',
     this.log,
+    this.preferLowBitrate,
   });
 
   static const String _apiKey = 'AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8';
@@ -83,6 +89,11 @@ final class YouTubeMusicSource implements MusicSource {
 
   /// Optional log sink for network failures.
   final void Function(String message)? log;
+
+  /// Optional smart-bitrate hook: returns `true` when a long track should use
+  /// a lower bitrate (repeated buffering or mobile data saver). Never based
+  /// on latency alone.
+  final bool Function(TrackRef ref)? preferLowBitrate;
 
   /// Session token returned by InnerTube, when the server sends one.
   String? visitorData;
@@ -161,6 +172,187 @@ final class YouTubeMusicSource implements MusicSource {
     return parseInIsolate(() => YtMusicParser.parseTracks(json));
   }
 
+  /// Fetches albums and singles from the artist channel card on YouTube Music.
+  ///
+  /// The channel is found by exact artist name, then its `browse` tab is read
+  /// directly (instead of a general text search that picks namesakes).
+  Future<List<ArtistRelease>> fetchArtistReleases(
+    String artist, {
+    int limit = 40,
+  }) async {
+    final name = artist.trim();
+    if (name.isEmpty) return const <ArtistRelease>[];
+    final channelId = await _resolveArtistChannelId(name);
+    if (channelId == null) return const <ArtistRelease>[];
+    final json = await _post('browse', {
+      'browseId': channelId,
+      'params': 'ggMCCAI%3D',
+    }, gl: region);
+    if (json == null) return const <ArtistRelease>[];
+    return parseArtistAlbumReleases(json, artist: name, limit: limit);
+  }
+
+  /// Finds the channel id of [name] in the YouTube artist search results.
+  Future<String?> _resolveArtistChannelId(String name) async {
+    try {
+      final response = await dio.get<String>(
+        'https://www.youtube.com/results',
+        queryParameters: {'search_query': name, 'sp': 'EgIQAg%3D%3D'},
+        options: Options(
+          responseType: ResponseType.plain,
+          headers: const {
+            'User-Agent': NetworkLimits.browserUserAgent,
+            'Accept-Language': 'ru,en;q=0.8',
+          },
+        ),
+      );
+      final html = response.data ?? '';
+      const marker = 'ytInitialData';
+      final index = html.indexOf(marker);
+      if (index < 0) return null;
+      final braceStart = html.indexOf('{', index);
+      if (braceStart < 0) return null;
+      var depth = 0;
+      var inString = false;
+      var escaped = false;
+      var end = -1;
+      for (var i = braceStart; i < html.length; i++) {
+        final char = html.codeUnitAt(i);
+        if (inString) {
+          if (escaped) {
+            escaped = false;
+          } else if (char == 0x5C) {
+            escaped = true;
+          } else if (char == 0x22) {
+            inString = false;
+          }
+          continue;
+        }
+        if (char == 0x22) {
+          inString = true;
+        } else if (char == 0x7B) {
+          depth++;
+        } else if (char == 0x7D) {
+          depth--;
+          if (depth == 0) {
+            end = i;
+            break;
+          }
+        }
+      }
+      if (end < 0) return null;
+      final data = jsonDecode(html.substring(braceStart, end + 1));
+      String? found;
+      void walk(Object? node) {
+        if (found != null) return;
+        if (node is List) {
+          for (final item in node) {
+            walk(item);
+          }
+          return;
+        }
+        if (node is! Map) return;
+        final channel = node['channelRenderer'];
+        if (channel is Map) {
+          final titleNode = channel['title'];
+          final title = titleNode is Map
+              ? YtMusicParser._runsText(titleNode)
+              : titleNode?.toString() ?? '';
+          final id = channel['channelId']?.toString();
+          if (id != null && id.isNotEmpty && artistCreditMatches(title, name)) {
+            found = id;
+            return;
+          }
+        }
+        for (final value in node.values) {
+          if (value is Map || value is List) walk(value);
+        }
+      }
+
+      walk(data);
+      return found;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Parses album and single cards from a YouTube Music channel response.
+  static List<ArtistRelease> parseArtistAlbumReleases(
+    dynamic json, {
+    required String artist,
+    int limit = 40,
+  }) {
+    final out = <ArtistRelease>[];
+    final seen = <String>{};
+    void walk(Object? node) {
+      if (out.length >= limit) return;
+      if (node is List) {
+        for (final item in node) {
+          walk(item);
+        }
+        return;
+      }
+      if (node is! Map) return;
+      final renderer = node['musicTwoRowItemRenderer'];
+      if (renderer is Map) {
+        final title = YtMusicParser._runsText(renderer['title']);
+        final subtitle = YtMusicParser._runsText(renderer['subtitle']);
+        String? browseId;
+        final nav = renderer['navigationEndpoint'];
+        if (nav is Map) {
+          final browse = nav['browseEndpoint'];
+          if (browse is Map) {
+            final id = browse['browseId']?.toString();
+            if (id != null &&
+                (id.startsWith('MPRE') || id.startsWith('OLAK'))) {
+              browseId = id;
+            }
+          }
+        }
+        if (title.isNotEmpty && browseId != null) {
+          final key = normalizeReleaseTitle(title);
+          if (key.isNotEmpty && seen.add(key)) {
+            String? artwork;
+            final thumb = renderer['thumbnailRenderer'];
+            if (thumb is Map) {
+              final list = thumb['musicThumbnailRenderer'];
+              if (list is Map && list['thumbnail'] is Map) {
+                final thumbs = (list['thumbnail'] as Map)['thumbnails'];
+                if (thumbs is List && thumbs.isNotEmpty) {
+                  final last = thumbs.last;
+                  if (last is Map && last['url'] is String) {
+                    artwork = last['url'] as String;
+                  }
+                }
+              }
+            }
+            final yearMatch = RegExp(r'\b(19|20)\d{2}\b').firstMatch(subtitle);
+            final year = yearMatch == null
+                ? null
+                : int.tryParse(yearMatch.group(0)!);
+            out.add(
+              ArtistRelease(
+                title: title,
+                artist: artist,
+                source: 'youtube',
+                kind: classifyReleaseKind(title: title, type: subtitle),
+                artworkUrl: artwork,
+                releaseDate: year == null ? null : DateTime(year),
+                id: browseId,
+              ),
+            );
+          }
+        }
+      }
+      for (final value in node.values) {
+        if (value is Map || value is List) walk(value);
+      }
+    }
+
+    walk(json);
+    return out;
+  }
+
   /// Resolves a direct audio stream through the InnerTube `player` API.
   ///
   /// Tries mobile and TV clients in turn. For each client the best
@@ -178,7 +370,17 @@ final class YouTubeMusicSource implements MusicSource {
           lastError = StateError('YouTube player status $status');
           continue;
         }
-        for (final uri in parseAudioStreamUris(json)) {
+        final preferLow = preferLowBitrate?.call(ref) ?? false;
+        if (preferLow) {
+          log?.call(
+            'youtube ${ref.sourceId}: smart bitrate lowered '
+            '(duration=${ref.duration?.inSeconds}s)',
+          );
+        }
+        for (final uri in parseAudioStreamUris(
+          json,
+          preferLowBitrate: preferLow,
+        )) {
           if (await StreamProbe.isPlayable(dio, uri, requireAudio: true)) {
             return uri;
           }
@@ -192,7 +394,13 @@ final class YouTubeMusicSource implements MusicSource {
   }
 
   /// Collects playable audio URLs from a `player` response, best first.
-  static List<Uri> parseAudioStreamUris(dynamic json) {
+  ///
+  /// By default the highest bitrate wins (m4a preferred). With
+  /// [preferLowBitrate] the lowest-bitrate Opus/M4A stream is offered first.
+  static List<Uri> parseAudioStreamUris(
+    dynamic json, {
+    bool preferLowBitrate = false,
+  }) {
     if (json is! Map) return const <Uri>[];
     final streaming = json['streamingData'];
     if (streaming is! Map) return const <Uri>[];
@@ -213,11 +421,17 @@ final class YouTubeMusicSource implements MusicSource {
       }
     }
     candidates.sort((a, b) {
+      final bitA = (a['bitrate'] as num?)?.toInt() ?? 0;
+      final bitB = (b['bitrate'] as num?)?.toInt() ?? 0;
+      if (preferLowBitrate) {
+        // Lower bitrate first; Opus/webm and M4A are both accepted.
+        if (bitA != bitB) return bitA.compareTo(bitB);
+        return _containerPref(_containerOf(a))
+            .compareTo(_containerPref(_containerOf(b)));
+      }
       final prefA = _containerPref(_containerOf(a));
       final prefB = _containerPref(_containerOf(b));
       if (prefA != prefB) return prefA.compareTo(prefB);
-      final bitA = (a['bitrate'] as num?)?.toInt() ?? 0;
-      final bitB = (b['bitrate'] as num?)?.toInt() ?? 0;
       return bitB.compareTo(bitA);
     });
     return [for (final map in candidates) ?Uri.tryParse(map['url'].toString())];

@@ -42,12 +42,15 @@ class CoverArt extends StatelessWidget {
       color: colors.surfaceContainerHigh,
       child: Icon(Icons.album, color: colors.primary),
     );
+    // Lists/cards decode covers at 256 px; the player explicitly asks 512.
+    final cacheWidth = memCacheWidth ?? 256;
+    final cacheHeight = memCacheHeight ?? 256;
     Widget image(String imageUrl, {required bool allowFallback}) =>
         CachedNetworkImage(
           imageUrl: imageUrl,
           fit: BoxFit.cover,
-          memCacheWidth: memCacheWidth ?? 150,
-          memCacheHeight: memCacheHeight ?? 150,
+          memCacheWidth: cacheWidth,
+          memCacheHeight: cacheHeight,
           placeholder: (_, _) => placeholder,
           errorWidget: (_, _, _) {
             final fallback = allowFallback
@@ -60,8 +63,8 @@ class CoverArt extends StatelessWidget {
     Widget local(String path) => Image.file(
       File(path),
       fit: BoxFit.cover,
-      cacheWidth: memCacheWidth,
-      cacheHeight: memCacheHeight,
+      cacheWidth: cacheWidth,
+      cacheHeight: cacheHeight,
       errorBuilder: (_, _, _) => placeholder,
     );
     final localPath = filePath;

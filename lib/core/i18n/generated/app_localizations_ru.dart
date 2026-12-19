@@ -521,9 +521,30 @@ class AppLocalizationsRu extends AppLocalizations {
   String get plEmpty => 'Плейлисты пока пусты';
 
   @override
-  String plTracks(Object count) {
-    return '$count треков';
+  String plTracks(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count треков',
+      many: '$count треков',
+      few: '$count трека',
+      one: '$count трек',
+    );
+    return '$_temp0';
   }
+
+  @override
+  String get sidebarCollapse => 'Свернуть';
+
+  @override
+  String get sidebarExpand => 'Развернуть';
+
+  @override
+  String get settingsMobileDataSaver => 'Экономия мобильного трафика';
+
+  @override
+  String get settingsMobileDataSaverSubtitle =>
+      'Понижать битрейт звука на треках от 10 минут';
 
   @override
   String get plCreateAction => 'Создать';
@@ -659,4 +680,24 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get settingsRemove => 'Убрать';
+
+  @override
+  String get settingsMinimizeToTray =>
+      'Сворачивать в системный трей при закрытии';
+
+  @override
+  String get settingsMinimizeToTraySubtitle =>
+      'Закрытие окна прячет SpaceSound в трей, музыка продолжает играть';
+
+  @override
+  String get trayOpen => 'Открыть SpaceSound';
+
+  @override
+  String get trayPlayPause => 'Играть / Пауза';
+
+  @override
+  String get trayNext => 'Следующий трек';
+
+  @override
+  String get trayQuit => 'Выход';
 }

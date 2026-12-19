@@ -401,12 +401,7 @@ final class ReleaseMetadataClient {
     final out = <ArtistRelease>[];
     final seen = <String>{};
     void add(ArtistRelease release) {
-      final norm = normalizeForMatch(release.artist);
-      final wanted = normalizeForMatch(name);
-      if (norm.isEmpty || wanted.isEmpty) return;
-      if (norm != wanted && !norm.contains(wanted) && !wanted.contains(norm)) {
-        return;
-      }
+      if (!artistCreditMatches(release.artist, name)) return;
       final key = normalizeReleaseTitle(release.title);
       if (key.isEmpty || !seen.add(key)) return;
       out.add(release);

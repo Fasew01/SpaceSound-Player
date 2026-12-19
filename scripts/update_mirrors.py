@@ -16,11 +16,13 @@ Uses only the Python standard library. The script:
 
 The output schema must stay compatible with MirrorsConfig in
 lib/features/sources/youtube/mirrors.dart: keys schema_version,
-updated_at, piped, invidious, soundcloud. The SoundCloud proxy prefix list
-is maintained by hand and is always preserved verbatim.
+updated_at, piped, invidious, soundcloud. Only `piped`, `invidious` and
+`updated_at` are ever rewritten; every other section (`soundcloud`,
+`ru_mp3_mirrors`, `audius`, `deezer`, ...) is preserved verbatim.
 """
 
 import json
+import os
 import sys
 import urllib.request
 import urllib.error
@@ -30,7 +32,11 @@ from pathlib import Path
 import time
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-MIRRORS_PATH = BASE_DIR / "assets" / "mirrors.json"
+MIRRORS_PATH = Path(
+    os.environ.get(
+        "SPACESOUND_MIRRORS_PATH", BASE_DIR / "assets" / "mirrors.json"
+    )
+)
 
 USER_AGENT = "SpaceSound-mirror-updater/1.0"
 REQUEST_TIMEOUT = 5  # seconds, hard cap for each request
@@ -56,26 +62,36 @@ DEFAULT_RU_MP3_MIRRORS = [
 ]
 
 
-def load_base():
-    """Load the current pool from assets/mirrors.json."""
+def load_existing():
+    """Load the raw assets/mirrors.json object, or an empty dict."""
     try:
         with open(MIRRORS_PATH, "r", encoding="utf-8") as fh:
             data = json.load(fh)
-        soundcloud = data.get("soundcloud")
-        if not isinstance(soundcloud, list):
-            soundcloud = list(DEFAULT_SOUNDCLOUD)
-        ru_mp3 = data.get("ru_mp3_mirrors")
-        if not isinstance(ru_mp3, list):
-            ru_mp3 = list(DEFAULT_RU_MP3_MIRRORS)
-        return (
-            list(data.get("piped", [])),
-            list(data.get("invidious", [])),
-            [url for url in soundcloud if isinstance(url, str)],
-            [url for url in ru_mp3 if isinstance(url, str)],
-        )
+        if isinstance(data, dict):
+            return data
+        log("warning: assets/mirrors.json is not an object; using defaults")
     except (OSError, ValueError) as exc:
         log(f"warning: could not load base mirrors: {exc}")
+    return {}
+
+
+def load_base():
+    """Load the current pool from assets/mirrors.json."""
+    data = load_existing()
+    if not data:
         return [], [], list(DEFAULT_SOUNDCLOUD), list(DEFAULT_RU_MP3_MIRRORS)
+    soundcloud = data.get("soundcloud")
+    if not isinstance(soundcloud, list):
+        soundcloud = list(DEFAULT_SOUNDCLOUD)
+    ru_mp3 = data.get("ru_mp3_mirrors")
+    if not isinstance(ru_mp3, list):
+        ru_mp3 = list(DEFAULT_RU_MP3_MIRRORS)
+    return (
+        [url for url in data.get("piped", []) if isinstance(url, str)],
+        [url for url in data.get("invidious", []) if isinstance(url, str)],
+        [url for url in soundcloud if isinstance(url, str)],
+        [url for url in ru_mp3 if isinstance(url, str)],
+    )
 
 
 def fetch_invidious_registry():
@@ -227,17 +243,27 @@ def select_mirrors(base, registry_candidates, kind):
     return final[:MAX_PER_CATEGORY]
 
 
-def write_mirrors(piped, invidious, soundcloud, ru_mp3_mirrors):
-    data = {
-        "schema_version": 1,
-        "updated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "piped": piped,
-        "invidious": invidious,
-        "soundcloud": soundcloud,
-        "ru_mp3_mirrors": ru_mp3_mirrors,
-    }
+def write_mirrors(piped, invidious, soundcloud=None, ru_mp3_mirrors=None):
+    """Rewrite only piped/invidious/updated_at, preserving every other key."""
+    data = load_existing()
+    if not data:
+        data = {"schema_version": 1}
+        if soundcloud is not None:
+            data["soundcloud"] = soundcloud
+        if ru_mp3_mirrors is not None:
+            data["ru_mp3_mirrors"] = ru_mp3_mirrors
+        if "soundcloud" not in data:
+            data["soundcloud"] = list(DEFAULT_SOUNDCLOUD)
+        if "ru_mp3_mirrors" not in data:
+            data["ru_mp3_mirrors"] = list(DEFAULT_RU_MP3_MIRRORS)
+    data.setdefault("schema_version", 1)
+    data["updated_at"] = datetime.now(timezone.utc).strftime(
+        "%Y-%m-%dT%H:%M:%SZ"
+    )
+    data["piped"] = piped
+    data["invidious"] = invidious
     with open(MIRRORS_PATH, "w", encoding="utf-8") as fh:
-        json.dump(data, fh, indent=2)
+        json.dump(data, fh, indent=2, ensure_ascii=False)
         fh.write("\n")
 
 

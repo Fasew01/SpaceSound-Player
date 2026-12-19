@@ -34,10 +34,11 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     final results = ref.watch(searchResultsProvider);
     return ScreenBody(
       title: l10n.navSearch,
+      showBackButton: false,
       child: Align(
         alignment: Alignment.topCenter,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 1280),
+          constraints: const BoxConstraints(maxWidth: 960),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -146,9 +147,23 @@ class _Results extends ConsumerWidget {
   final String query;
   final _SearchFilter filter;
 
+  /// Bottom inset so the global MiniPlayer never covers the last search hit.
+  double _bottomInset(BuildContext context, bool hasMiniPlayer) {
+    if (!hasMiniPlayer) return 8;
+    final width = MediaQuery.sizeOf(context).width;
+    final bar = width >= 900 ? 92.0 : (width >= 600 ? 76.0 : 68.0);
+    return bar + 16;
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
+    final hasMiniPlayer = ref.watch(
+      playbackProvider.select((state) => state.current != null),
+    );
+    final bottomPadding = EdgeInsets.only(
+      bottom: _bottomInset(context, hasMiniPlayer),
+    );
     if (query.trim().length < 2) {
       return EmptyState(
         icon: Icons.travel_explore,
@@ -173,6 +188,7 @@ class _Results extends ConsumerWidget {
           );
         }
         return ListView.builder(
+          padding: bottomPadding,
           itemCount: results.artists.length,
           itemBuilder: (context, index) => _ArtistTile(
             artist: results.artists[index],
@@ -188,6 +204,7 @@ class _Results extends ConsumerWidget {
           );
         }
         return ListView.builder(
+          padding: bottomPadding,
           itemCount: results.albums.length,
           itemBuilder: (context, index) => _AlbumTile(
             album: results.albums[index],
@@ -207,6 +224,7 @@ class _Results extends ConsumerWidget {
         }
         final leading = card != null ? 1 : 0;
         return ListView.builder(
+          padding: bottomPadding,
           itemCount: tracks.length + leading,
           itemBuilder: (context, index) {
             if (leading == 1 && index == 0) {
@@ -371,9 +389,9 @@ class _TrackTile extends ConsumerWidget {
         ),
         subtitle: Text(
           [
-            track.artist,
-            if (track.album != null && track.album!.trim().isNotEmpty)
-              track.album!.trim(),
+            track.artist.trim().isNotEmpty
+                ? track.artist.trim()
+                : _sourceName(track.source),
             if (track.duration != null) _duration(track.duration!),
             if (track.isPreview) l10n.searchPreview,
           ].join(' · '),
@@ -407,6 +425,14 @@ class _TrackTile extends ConsumerWidget {
       ),
     );
   }
+
+  static String _sourceName(String source) => switch (source) {
+    'youtube' || 'youtube_music' => 'YouTube Music',
+    'soundcloud' => 'SoundCloud',
+    'audius' => 'Audius',
+    'ru_mp3' || 'rusmp3' => 'RusMp3',
+    _ => source,
+  };
 
   static String _duration(Duration value) =>
       '${value.inMinutes}:${value.inSeconds.remainder(60).toString().padLeft(2, '0')}';

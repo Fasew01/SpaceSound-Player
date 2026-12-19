@@ -9,6 +9,7 @@ project(runner LANGUAGES CXX)
 add_executable(${BINARY_NAME} WIN32
   "flutter_window.cpp"
   "main.cpp"
+  "smtc_handler.cpp"
   "utils.cpp"
   "win32_window.cpp"
   "${FLUTTER_MANAGED_DIR}/generated_plugin_registrant.cc"
@@ -34,6 +35,18 @@ target_compile_definitions(${BINARY_NAME} PRIVATE "NOMINMAX")
 # dependencies here.
 target_link_libraries(${BINARY_NAME} PRIVATE flutter flutter_wrapper_app)
 target_link_libraries(${BINARY_NAME} PRIVATE "dwmapi.lib")
+# WinRT activation and HSTRING helpers for the system media session (SMTC).
+target_link_libraries(${BINARY_NAME} PRIVATE "runtimeobject.lib")
+# WRL and ABI headers live in the Windows SDK winrt/um include folders.
+if(DEFINED ENV{WindowsSdkDir})
+  set(SPACESOUND_SDK_INCLUDE "$ENV{WindowsSdkDir}Include/$ENV{WindowsSDKVersion}")
+  if(EXISTS "${SPACESOUND_SDK_INCLUDE}winrt")
+    target_include_directories(${BINARY_NAME} PRIVATE "${SPACESOUND_SDK_INCLUDE}winrt")
+  endif()
+  if(EXISTS "${SPACESOUND_SDK_INCLUDE}um")
+    target_include_directories(${BINARY_NAME} PRIVATE "${SPACESOUND_SDK_INCLUDE}um")
+  endif()
+endif()
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
 
 # Run the Flutter tool portions of the build. This must not be removed.

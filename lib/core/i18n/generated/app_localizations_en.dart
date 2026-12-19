@@ -523,9 +523,28 @@ class AppLocalizationsEn extends AppLocalizations {
   String get plEmpty => 'No playlists yet';
 
   @override
-  String plTracks(Object count) {
-    return '$count tracks';
+  String plTracks(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count tracks',
+      one: '$count track',
+    );
+    return '$_temp0';
   }
+
+  @override
+  String get sidebarCollapse => 'Collapse';
+
+  @override
+  String get sidebarExpand => 'Expand';
+
+  @override
+  String get settingsMobileDataSaver => 'Mobile data saver';
+
+  @override
+  String get settingsMobileDataSaverSubtitle =>
+      'Use a lower audio bitrate on tracks of 10 minutes or longer';
 
   @override
   String get plCreateAction => 'Create';
@@ -661,4 +680,23 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsRemove => 'Remove';
+
+  @override
+  String get settingsMinimizeToTray => 'Minimize to system tray on close';
+
+  @override
+  String get settingsMinimizeToTraySubtitle =>
+      'Closing the window hides SpaceSound to the tray; music keeps playing';
+
+  @override
+  String get trayOpen => 'Open SpaceSound';
+
+  @override
+  String get trayPlayPause => 'Play / Pause';
+
+  @override
+  String get trayNext => 'Next track';
+
+  @override
+  String get trayQuit => 'Quit';
 }

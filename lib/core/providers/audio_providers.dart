@@ -42,12 +42,14 @@ final sourcedStreamResolverProvider = Provider<SourcedStreamResolver>((ref) {
   };
 });
 
-/// Background pre-resolve of the next queue track.
+/// Background pre-resolve of an upcoming queue track.
 ///
-/// Overridden in `main()` with `ResolvedStreamCache.prefetch`. The default is
-/// a no-op so unit tests need no network layer.
-final streamPrefetcherProvider = Provider<Future<void> Function(TrackRef)>(
-  (ref) => (track) async {},
+/// Returns `true` when a playable stream is cached and `false` when no source
+/// could resolve it. Overridden in `main()` with `SourcedStreamCache.prefetch`;
+/// the default succeeds so unit tests need no network layer.
+final streamPrefetcherProvider = Provider<Future<bool> Function(TrackRef)>(
+  (ref) =>
+      (track) async => true,
 );
 
 /// The only place that picks the audio engine (section 3.2).

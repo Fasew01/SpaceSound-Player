@@ -980,12 +980,12 @@ Workflow `.github/workflows/ios-smoke.yml`: `workflow_dispatch` и push в ве�
   импорте плейлистов, lrclib и RusMp3.
 - **Тесты.** Новые файлы: `rus_mp3_source_test.dart`, `stream_race_test.dart`,
   `playback_recovery_test.dart`, `adaptive_source_scorer_test.dart`,
-  `my_space_persistence_test.dart`, `desktop_layout_test.dart`; всего 288
+  `my_space_persistence_test.dart`, `desktop_layout_test.dart`; всего 318
   автотестов.
 - **Проверки.** `flutter gen-l10n`, `dart format lib test`, `flutter analyze` —
-  0 замечаний, `flutter test` — 288 зелёных, `flutter build windows --release`.
-- **Версия.** `pubspec.yaml` — `1.6.7+1`, `windows/installer/spacesound.iss` —
-  `AppVersion=1.6.7`.
+  0 замечаний, `flutter test` — 318 зелёных, `flutter build windows --release`.
+- **Версия.** `pubspec.yaml` — `1.6.8+1`, `windows/installer/spacesound.iss` —
+  `AppVersion=1.6.8`.
 - **Не проверено на устройстве.** Фоновое воспроизведение и уведомление Android,
   реальная доступность RusMp3 и значки уведомления требуют ручной проверки на
   телефоне; замеры источников без VPN с устройства не делались.

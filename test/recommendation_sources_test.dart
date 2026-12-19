@@ -4,6 +4,7 @@ import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:spacesound/core/db/app_database.dart';
+import 'package:spacesound/core/db/library_repository.dart';
 import 'package:spacesound/core/providers/db_providers.dart';
 import 'package:spacesound/core/storage/settings_repository.dart';
 import 'package:spacesound/features/my_space/domain/cold_start.dart';
@@ -26,18 +27,37 @@ SourceTrack _chartTrack(int index, {int? plays, bool official = false}) =>
 
 void main() {
   group('recommendationSourceOrder', () {
-    test('YouTube Music is the primary source for auto and youtubeFirst', () {
+    test('YouTube Music is first, then Piped, Deezer and SoundCloud last', () {
       expect(recommendationSourceOrder(SourcePriority.auto), [
         RecommendationSourceKind.youtubeMusic,
+        RecommendationSourceKind.piped,
+        RecommendationSourceKind.deezer,
         RecommendationSourceKind.soundcloud,
       ]);
       expect(recommendationSourceOrder(SourcePriority.youtubeFirst), [
         RecommendationSourceKind.youtubeMusic,
+        RecommendationSourceKind.piped,
+        RecommendationSourceKind.deezer,
         RecommendationSourceKind.soundcloud,
       ]);
     });
 
-    test('SoundCloud fallback is used when YouTube Music is unavailable', () {
+    test('InnerTube outage cascades Piped -> Deezer -> SoundCloud', () {
+      expect(
+        recommendationSourceOrder(
+          SourcePriority.auto,
+          available: {
+            RecommendationSourceKind.piped,
+            RecommendationSourceKind.deezer,
+            RecommendationSourceKind.soundcloud,
+          },
+        ),
+        [
+          RecommendationSourceKind.piped,
+          RecommendationSourceKind.deezer,
+          RecommendationSourceKind.soundcloud,
+        ],
+      );
       expect(
         recommendationSourceOrder(
           SourcePriority.auto,
@@ -130,6 +150,79 @@ void main() {
         expect(container.read(mySpaceProvider).tracks.single.id, 'sc1');
         expect(empty.queries, isNotEmpty);
         expect(fallback.queries, isNotEmpty);
+      },
+    );
+
+    test(
+      'InnerTube outage cascades Piped relatedStreams -> Deezer -> SoundCloud',
+      () async {
+        final calls = <String>[];
+        final soundcloud = FakeMusicSource(const [
+          SourceTrack(
+            source: 'soundcloud',
+            id: 'sc-last',
+            title: 'Last Resort',
+            artist: 'Someone',
+          ),
+        ]);
+        final container = ProviderContainer(
+          overrides: [
+            databaseProvider.overrideWithValue(db),
+            recommendationSourcesProvider.overrideWith(
+              (ref) async => RecommendationSources([
+                RecommendationSourceEntry(
+                  kind: RecommendationSourceKind.piped,
+                  source: FakeMusicSource(const []),
+                  relatedLoader: (seed) async {
+                    calls.add('piped:$seed');
+                    return const [];
+                  },
+                ),
+                RecommendationSourceEntry(
+                  kind: RecommendationSourceKind.deezer,
+                  source: FakeMusicSource(const []),
+                  artistRadioLoader: (artist) async {
+                    calls.add('deezer:$artist');
+                    return const [
+                      SourceTrack(
+                        source: 'deezer',
+                        id: 'dz1',
+                        title: 'Deezer Graph Track',
+                        artist: 'Graph Artist',
+                        duration: Duration(seconds: 190),
+                      ),
+                    ];
+                  },
+                ),
+                RecommendationSourceEntry(
+                  kind: RecommendationSourceKind.soundcloud,
+                  source: soundcloud,
+                ),
+              ]),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        final likes = LikesRepository(db);
+        await likes.toggle(
+          const SourceTrack(
+            source: 'youtube',
+            id: 'seedVideo',
+            title: 'Seed Song',
+            artist: 'Seed Artist',
+            duration: Duration(seconds: 200),
+          ),
+        );
+        await container.read(mySpaceProvider.notifier).loadMore();
+
+        expect(calls, contains('piped:seedVideo'));
+        expect(calls, contains('deezer:Seed Artist'));
+        final tracks = container.read(mySpaceProvider).tracks;
+        expect(tracks.map((track) => track.id), contains('dz1'));
+        // SoundCloud search runs only after Piped and Deezer search returned
+        // too little; it is never the primary graph source.
+        expect(soundcloud.queries, isNotEmpty);
       },
     );
 

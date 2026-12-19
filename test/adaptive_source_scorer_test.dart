@@ -210,6 +210,71 @@ void main() {
     expect(youtubeChecks, checksBeforeDispose);
   });
 
+  test(
+    'InnerTube recommendations stay available when audio streams fail',
+    () async {
+      final container = ProviderContainer(
+        overrides: [
+          adaptiveProbesProvider.overrideWithValue({
+            AdaptiveSourceKind.youtubeMusic: () async => true,
+            AdaptiveSourceKind.youtube: () async => true,
+          }),
+        ],
+      );
+      addTearDown(container.dispose);
+      final notifier = container.read(adaptiveSourceScorerProvider.notifier);
+      await notifier.refresh();
+
+      notifier.reportStreamAvailability(
+        AdaptiveSourceKind.youtube,
+        available: false,
+        error: 'googlevideo 403',
+      );
+      final state = container.read(adaptiveSourceScorerProvider);
+      expect(state.isAvailable(AdaptiveSourceKind.youtube), isFalse);
+      expect(state.isAvailable(AdaptiveSourceKind.youtubeMusic), isTrue);
+
+      // Recommendation-only kind never enters the audio stream order.
+      expect(
+        notifier.streamOrder(SourcePriority.auto),
+        isNot(contains(AdaptiveSourceKind.youtubeMusic)),
+      );
+    },
+  );
+
+  test('scorer statuses are persisted and restored from settings', () async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    final prefs = await SharedPreferences.getInstance();
+    final settings = SettingsRepository(prefs: prefs);
+
+    final first = ProviderContainer(
+      overrides: [
+        settingsRepositoryProvider.overrideWithValue(settings),
+        adaptiveProbesProvider.overrideWithValue({
+          AdaptiveSourceKind.youtubeMusic: () async => false,
+          AdaptiveSourceKind.youtube: () async => false,
+          AdaptiveSourceKind.soundcloud: () async => true,
+          AdaptiveSourceKind.rusmp3: () async => false,
+          AdaptiveSourceKind.audius: () async => false,
+        }),
+      ],
+    );
+    final notifier = first.read(adaptiveSourceScorerProvider.notifier);
+    await notifier.refresh();
+    await notifier.persist();
+    first.dispose();
+
+    final second = ProviderContainer(
+      overrides: [settingsRepositoryProvider.overrideWithValue(settings)],
+    );
+    addTearDown(second.dispose);
+    final restored = second.read(adaptiveSourceScorerProvider);
+    expect(restored.isAvailable(AdaptiveSourceKind.youtubeMusic), isFalse);
+    expect(restored.isAvailable(AdaptiveSourceKind.youtube), isFalse);
+    expect(restored.isAvailable(AdaptiveSourceKind.soundcloud), isTrue);
+    expect(restored.isAvailable(AdaptiveSourceKind.rusmp3), isFalse);
+  });
+
   test('resolver skips sources the scorer marked unavailable', () async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
     final prefs = await SharedPreferences.getInstance();

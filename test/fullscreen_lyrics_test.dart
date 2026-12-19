@@ -8,6 +8,9 @@ import 'package:spacesound/core/db/app_database.dart';
 import 'package:spacesound/core/i18n/generated/app_localizations.dart';
 import 'package:spacesound/core/providers/audio_providers.dart';
 import 'package:spacesound/core/providers/db_providers.dart';
+import 'package:spacesound/core/providers/settings_providers.dart';
+import 'package:spacesound/core/storage/settings_repository.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:spacesound/features/lyrics/lrc_parser.dart';
 import 'package:spacesound/features/lyrics/lyrics_cache_repository.dart';
 import 'package:spacesound/features/lyrics/lyrics_panel.dart';
@@ -68,6 +71,10 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
 
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final settings = SettingsRepository(
+        prefs: await SharedPreferences.getInstance(),
+      );
       final db = AppDatabase(NativeDatabase.memory());
       addTearDown(db.close);
       final cache = LyricsCacheRepository(db);
@@ -97,6 +104,7 @@ void main() {
         overrides: [
           audioEngineProvider.overrideWithValue(engine),
           databaseProvider.overrideWithValue(db),
+          settingsRepositoryProvider.overrideWithValue(settings),
           lyricsCascadeProvider.overrideWithValue(LyricsCascade([source])),
         ],
       );

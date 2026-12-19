@@ -172,7 +172,18 @@
   "plDelete": "Delete playlist",
   "plListenAll": "Play all",
   "plEmpty": "No playlists yet",
-  "plTracks": "{count} tracks",
+  "plTracks": "{count, plural, one{{count} track} other{{count} tracks}}",
+  "@plTracks": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "sidebarCollapse": "Collapse",
+  "sidebarExpand": "Expand",
+  "settingsMobileDataSaver": "Mobile data saver",
+  "settingsMobileDataSaverSubtitle": "Use a lower audio bitrate on tracks of 10 minutes or longer",
   "plCreateAction": "Create",
   "plDeleteAction": "Delete",
   "plCancel": "Cancel",
@@ -236,5 +247,11 @@
   "settingsDislikedArtists": "Disliked artists",
   "settingsNoLikedArtists": "No liked artists yet",
   "settingsNoDislikes": "No dislikes yet",
-  "settingsRemove": "Remove"
+  "settingsRemove": "Remove",
+  "settingsMinimizeToTray": "Minimize to system tray on close",
+  "settingsMinimizeToTraySubtitle": "Closing the window hides SpaceSound to the tray; music keeps playing",
+  "trayOpen": "Open SpaceSound",
+  "trayPlayPause": "Play / Pause",
+  "trayNext": "Next track",
+  "trayQuit": "Quit"
 }

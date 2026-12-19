@@ -1088,8 +1088,32 @@ abstract class AppLocalizations {
   /// No description provided for @plTracks.
   ///
   /// In ru, this message translates to:
-  /// **'{count} треков'**
-  String plTracks(Object count);
+  /// **'{count, plural, one{{count} трек} few{{count} трека} many{{count} треков} other{{count} треков}}'**
+  String plTracks(int count);
+
+  /// No description provided for @sidebarCollapse.
+  ///
+  /// In ru, this message translates to:
+  /// **'Свернуть'**
+  String get sidebarCollapse;
+
+  /// No description provided for @sidebarExpand.
+  ///
+  /// In ru, this message translates to:
+  /// **'Развернуть'**
+  String get sidebarExpand;
+
+  /// No description provided for @settingsMobileDataSaver.
+  ///
+  /// In ru, this message translates to:
+  /// **'Экономия мобильного трафика'**
+  String get settingsMobileDataSaver;
+
+  /// No description provided for @settingsMobileDataSaverSubtitle.
+  ///
+  /// In ru, this message translates to:
+  /// **'Понижать битрейт звука на треках от 10 минут'**
+  String get settingsMobileDataSaverSubtitle;
 
   /// No description provided for @plCreateAction.
   ///
@@ -1348,6 +1372,42 @@ abstract class AppLocalizations {
   /// In ru, this message translates to:
   /// **'Убрать'**
   String get settingsRemove;
+
+  /// No description provided for @settingsMinimizeToTray.
+  ///
+  /// In ru, this message translates to:
+  /// **'Сворачивать в системный трей при закрытии'**
+  String get settingsMinimizeToTray;
+
+  /// No description provided for @settingsMinimizeToTraySubtitle.
+  ///
+  /// In ru, this message translates to:
+  /// **'Закрытие окна прячет SpaceSound в трей, музыка продолжает играть'**
+  String get settingsMinimizeToTraySubtitle;
+
+  /// No description provided for @trayOpen.
+  ///
+  /// In ru, this message translates to:
+  /// **'Открыть SpaceSound'**
+  String get trayOpen;
+
+  /// No description provided for @trayPlayPause.
+  ///
+  /// In ru, this message translates to:
+  /// **'Играть / Пауза'**
+  String get trayPlayPause;
+
+  /// No description provided for @trayNext.
+  ///
+  /// In ru, this message translates to:
+  /// **'Следующий трек'**
+  String get trayNext;
+
+  /// No description provided for @trayQuit.
+  ///
+  /// In ru, this message translates to:
+  /// **'Выход'**
+  String get trayQuit;
 }
 
 class _AppLocalizationsDelegate

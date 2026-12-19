@@ -12,7 +12,9 @@ import 'package:hotkey_manager/hotkey_manager.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:spacesound/app.dart';
 import 'package:spacesound/core/audio/media_handler.dart';
+import 'package:spacesound/core/audio/smtc_bridge.dart';
 import 'package:spacesound/core/cache/cover_cache.dart';
+import 'package:spacesound/core/cache/image_cache_limits.dart';
 import 'package:spacesound/core/db/app_database.dart';
 import 'package:spacesound/core/providers/app_providers.dart';
 import 'package:spacesound/core/providers/audio_providers.dart';
@@ -22,6 +24,8 @@ import 'package:spacesound/core/providers/settings_providers.dart';
 import 'package:spacesound/core/storage/settings_repository.dart';
 import 'package:spacesound/core/theme/app_theme.dart';
 import 'package:spacesound/core/utils/app_logger.dart';
+import 'package:spacesound/core/window/window_activity.dart';
+import 'package:spacesound/core/window/window_close_controller.dart';
 import 'package:spacesound/features/my_space/domain/release_metadata.dart';
 import 'package:spacesound/features/player/playback_controller.dart';
 import 'package:spacesound/features/sources/adaptive_source_scorer.dart';
@@ -32,9 +36,8 @@ import 'package:window_manager/legacy.dart';
 void main() {
   // Nothing heavy runs before runApp: the window paints on the first frame.
   WidgetsFlutterBinding.ensureInitialized();
-  // Cap the in-memory image cache so covers cannot eat gigabytes of RAM.
-  PaintingBinding.instance.imageCache.maximumSize = 100;
-  PaintingBinding.instance.imageCache.maximumSizeBytes = 50 * 1024 * 1024;
+  // Hard cap on the in-memory image cache: 64 MiB and 150 decoded covers.
+  applyImageCacheLimits();
   if (Platform.isWindows) {
     // Native libmpv backend; `just_audio_windows` never runs on Windows.
     MediaKit.ensureInitialized();
@@ -142,6 +145,7 @@ class _SpaceSoundBootstrapState extends State<SpaceSoundBootstrap> {
       // Background work: never blocks the UI.
       unawaited(_warmUp(container));
       unawaited(_initBackgroundServices(container));
+      unawaited(_initSmtc(container));
       _startMirrorRefresh(container);
     } catch (error, stackTrace) {
       if (!mounted) return;
@@ -313,11 +317,22 @@ Future<void> _initBackgroundServices(ProviderContainer container) async {
       await windowManager.ensureInitialized();
       await windowManager.setMinimumSize(const Size(420, 640));
       await windowManager.setPreventClose(true);
-      windowManager.addListener(_WindowListener(container));
+      final closeController = WindowCloseController(
+        hideToTray: () => _hideToTray(container),
+        exitApp: () => _shutdownAndExit(container),
+      );
+      windowManager.addListener(_WindowListener(container, closeController));
       await _setupTray(container);
       await _registerHotkeys(container);
       AppLifecycleListener(
+        onStateChange: (state) {
+          final active =
+              state == AppLifecycleState.resumed ||
+              state == AppLifecycleState.detached;
+          _setWindowActive(container, active);
+        },
         onDetach: () {
+          unawaited(_persistScorer(container));
           unawaited(container.read(playbackProvider.notifier).shutdown());
         },
       );
@@ -341,47 +356,125 @@ Future<void> _setupTray(ProviderContainer container) async {
   final tray = SystemTray();
   await tray.initSystemTray(
     title: 'SpaceSound',
-    iconPath: 'windows/runner/resources/app_icon.ico',
+    iconPath: 'assets/brand/app_icon.ico',
   );
+  // Make sure the native side actually loads the bundled .ico: on Windows
+  // system_tray resolves the path under data/flutter_assets, which is where
+  // Flutter places declared assets in a release build.
+  await tray.setImage('assets/brand/app_icon.ico');
   await tray.setContextMenu([
     MenuItem(
-      label: 'Play/Pause',
+      label: 'Открыть SpaceSound',
+      onClicked: () {
+        unawaited(_showFromTray());
+      },
+    ),
+    MenuItem(
+      label: 'Играть / Пауза',
       onClicked: () {
         unawaited(container.read(playbackProvider.notifier).togglePlay());
       },
     ),
     MenuItem(
-      label: 'Next',
+      label: 'Следующий трек',
       onClicked: () {
         unawaited(container.read(playbackProvider.notifier).next());
       },
     ),
-    MenuItem(
-      label: 'Previous',
-      onClicked: () {
-        unawaited(container.read(playbackProvider.notifier).previous());
-      },
-    ),
     MenuSeparator(),
     MenuItem(
-      label: 'Show',
+      label: 'Выход',
       onClicked: () {
-        unawaited(windowManager.show());
-      },
-    ),
-    MenuItem(
-      label: 'Quit',
-      onClicked: () async {
-        await container.read(playbackProvider.notifier).shutdown();
-        exit(0);
+        unawaited(_shutdownAndExit(container));
       },
     ),
   ]);
   tray.registerSystemTrayEventHandler((eventName) {
-    if (eventName == "leftMouseUp") {
-      windowManager.show();
+    if (eventName == 'leftMouseUp' || eventName == 'leftMouseButtonUp') {
+      unawaited(_showFromTray());
+    } else if (eventName == 'rightMouseUp' || eventName == 'rightMouseDown') {
+      unawaited(tray.popUpContextMenu());
     }
   });
+}
+
+Future<void> _showFromTray() async {
+  try {
+    await windowManager.show();
+    await windowManager.focus();
+    // Restore visibility/active state for animation throttling.
+    // (container is not available here; main listener handles events)
+  } catch (_) {
+    // Window may already be visible.
+  }
+}
+
+void _setWindowActive(ProviderContainer container, bool active) {
+  try {
+    container.read(appWindowActiveProvider.notifier).setActive(active);
+  } catch (_) {
+    // Window watcher may be unavailable in isolated tests.
+  }
+}
+
+void _setWindowVisible(ProviderContainer container, bool visible) {
+  try {
+    container.read(appWindowVisibleProvider.notifier).setVisible(visible);
+  } catch (_) {
+    // Window watcher may be unavailable in isolated tests.
+  }
+}
+
+Future<void> _persistScorer(ProviderContainer container) async {
+  try {
+    await container
+        .read(adaptiveSourceScorerProvider.notifier)
+        .persist()
+        .timeout(const Duration(seconds: 2));
+  } catch (_) {
+    // Scorer persistence is best effort.
+  }
+}
+
+Future<void> _hideToTray(ProviderContainer container) async {
+  _setWindowActive(container, false);
+  _setWindowVisible(container, false);
+  await _persistScorer(container);
+  try {
+    await windowManager.hide();
+  } catch (_) {
+    // Ignore hide failures.
+  }
+}
+
+/// Binds the Windows system media session buttons to the player.
+Future<void> _initSmtc(ProviderContainer container) async {
+  if (!Platform.isWindows) return;
+  try {
+    final bridge = container.read(smtcBridgeProvider);
+    final handler = SmtcButtonHandler(
+      onPlay: () async {
+        final notifier = container.read(playbackProvider.notifier);
+        if (!container.read(playbackProvider).playing) {
+          await notifier.togglePlay();
+        }
+      },
+      onPause: () async => container.read(playbackProvider.notifier).pause(),
+      onNext: () async => container.read(playbackProvider.notifier).next(),
+      onPrevious: () async =>
+          container.read(playbackProvider.notifier).previous(),
+      onStop: () async => container.read(playbackProvider.notifier).pause(),
+    );
+    await bridge.attach(handler.handle);
+  } catch (error, stackTrace) {
+    try {
+      container
+          .read(loggerProvider)
+          .error('SMTC init failed', error: error, stackTrace: stackTrace);
+    } catch (_) {
+      // Ignore.
+    }
+  }
 }
 
 Future<void> _registerHotkeys(ProviderContainer container) async {
@@ -405,18 +498,49 @@ Future<void> _registerHotkeys(ProviderContainer container) async {
 }
 
 class _WindowListener extends WindowListener {
-  _WindowListener(this.container);
+  _WindowListener(this.container, this.closeController);
   final ProviderContainer container;
+  final WindowCloseController closeController;
 
   @override
   void onWindowClose() {
-    unawaited(_shutdownAndExit(container));
+    final minimize = container.read(settingsProvider).minimizeToTrayOnClose;
+    handleWindowCloseEvent(closeController, minimizeToTray: minimize);
+  }
+
+  @override
+  void onWindowFocus() => _setWindowActive(container, true);
+
+  @override
+  void onWindowBlur() => _setWindowActive(container, false);
+
+  @override
+  void onWindowMinimize() {
+    _setWindowActive(container, false);
+    _setWindowVisible(container, false);
+  }
+
+  @override
+  void onWindowRestore() {
+    _setWindowActive(container, true);
+    _setWindowVisible(container, true);
+  }
+
+  @override
+  void onWindowEvent(String eventName) {
+    if (eventName == 'hide') {
+      _setWindowVisible(container, false);
+      _setWindowActive(container, false);
+    } else if (eventName == 'show') {
+      _setWindowVisible(container, true);
+    }
   }
 }
 
 /// Releases the audio engine, then exits. Always exits, even on failure.
 Future<void> _shutdownAndExit(ProviderContainer container) async {
   const timeout = Duration(seconds: 3);
+  await _persistScorer(container);
   try {
     await container.read(playbackProvider.notifier).shutdown().timeout(timeout);
   } catch (_) {

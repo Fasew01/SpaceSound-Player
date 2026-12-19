@@ -1,11 +1,18 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:spacesound/core/providers/network_providers.dart';
+import 'package:spacesound/core/providers/settings_providers.dart';
 import 'package:spacesound/core/storage/settings_repository.dart';
 
-/// Audio source kinds watched by [AdaptiveSourceScorer].
-enum AdaptiveSourceKind { youtube, soundcloud, rusmp3, audius }
+/// Source kinds watched by [AdaptiveSourceScorer].
+///
+/// [youtubeMusic] tracks the lightweight InnerTube JSON API used for
+/// recommendations and search; [youtube] tracks the direct audio stream
+/// (`googlevideo`) used by playback. They are independent: recommendations
+/// keep working through InnerTube even when direct audio streams fail.
+enum AdaptiveSourceKind { youtube, youtubeMusic, soundcloud, rusmp3, audius }
 
 /// One ping/availability result for a source.
 final class SourceStatus {
@@ -79,7 +86,14 @@ final adaptiveRecheckIntervalProvider = Provider<Duration>(
 final adaptiveProbesProvider = Provider<Map<AdaptiveSourceKind, AdaptiveProbe>>(
   (ref) {
     return <AdaptiveSourceKind, AdaptiveProbe>{
-      AdaptiveSourceKind.youtube: () async {
+      // Direct audio stream availability is not probed with its own network
+      // request: it is reported from real stream resolutions. A refresh keeps
+      // the last known value.
+      AdaptiveSourceKind.youtube: () async => ref
+          .read(adaptiveSourceScorerProvider)
+          .isAvailable(AdaptiveSourceKind.youtube),
+      // Lightweight InnerTube JSON API: recommendations and search.
+      AdaptiveSourceKind.youtubeMusic: () async {
         final source = ref.read(youtubeMusicSourceProvider);
         final tracks = await source
             .searchTracks('Daft Punk', limit: 1)
@@ -135,7 +149,65 @@ final class AdaptiveSourceScorer extends Notifier<AdaptiveScorerState> {
     _timer = Timer.periodic(interval, (_) {
       unawaited(refresh());
     });
-    return const AdaptiveScorerState();
+    return _restore();
+  }
+
+  AdaptiveScorerState _restore() {
+    try {
+      final raw = ref.read(settingsRepositoryProvider).loadAdaptiveScorer();
+      if (raw == null || raw.isEmpty) return const AdaptiveScorerState();
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return const AdaptiveScorerState();
+      final statuses = <AdaptiveSourceKind, SourceStatus>{};
+      final map = decoded['statuses'];
+      if (map is Map) {
+        for (final kind in AdaptiveSourceKind.values) {
+          final entry = map[kind.name];
+          if (entry is! Map) continue;
+          statuses[kind] = SourceStatus(
+            available: entry['available'] == true,
+            latencyMs: (entry['latencyMs'] as num?)?.toInt(),
+            error: entry['error']?.toString(),
+            checkedAt: DateTime.tryParse(entry['checkedAt']?.toString() ?? ''),
+          );
+        }
+      }
+      return AdaptiveScorerState(
+        statuses: statuses,
+        lastChecked: DateTime.tryParse(
+          decoded['lastChecked']?.toString() ?? '',
+        ),
+      );
+    } catch (_) {
+      return const AdaptiveScorerState();
+    }
+  }
+
+  /// Saves the current ratings to disk. Call on refresh, tray hide, close and
+  /// shutdown so the next launch starts with the known live sources.
+  Future<void> persist() async {
+    try {
+      final data = <String, dynamic>{
+        'statuses': <String, dynamic>{
+          for (final entry in state.statuses.entries)
+            entry.key.name: <String, dynamic>{
+              'available': entry.value.available,
+              if (entry.value.latencyMs != null)
+                'latencyMs': entry.value.latencyMs,
+              if (entry.value.error != null) 'error': entry.value.error,
+              if (entry.value.checkedAt != null)
+                'checkedAt': entry.value.checkedAt!.toIso8601String(),
+            },
+        },
+        if (state.lastChecked != null)
+          'lastChecked': state.lastChecked!.toIso8601String(),
+      };
+      await ref
+          .read(settingsRepositoryProvider)
+          .saveAdaptiveScorer(jsonEncode(data));
+    } catch (_) {
+      // Persistence is best effort.
+    }
   }
 
   /// Probes all sources in parallel and stores availability and ping.
@@ -156,6 +228,7 @@ final class AdaptiveSourceScorer extends Notifier<AdaptiveScorerState> {
         lastChecked: DateTime.now(),
         refreshing: false,
       );
+      await persist();
     } catch (_) {
       state = state.copyWith(refreshing: false);
     } finally {
@@ -192,13 +265,46 @@ final class AdaptiveSourceScorer extends Notifier<AdaptiveScorerState> {
     }
   }
 
+  /// Records the outcome of a real playback stream resolution.
+  ///
+  /// Used for [AdaptiveSourceKind.youtube]: a failed `googlevideo` stream
+  /// marks the direct audio source down without affecting InnerTube
+  /// recommendation availability (`youtubeMusic`).
+  void reportStreamAvailability(
+    AdaptiveSourceKind kind, {
+    required bool available,
+    String? error,
+  }) {
+    final previous = state.statuses[kind];
+    final next = SourceStatus(
+      available: available,
+      latencyMs: available ? previous?.latencyMs : null,
+      error: available ? null : error,
+      checkedAt: DateTime.now(),
+    );
+    state = state.copyWith(
+      statuses: <AdaptiveSourceKind, SourceStatus>{
+        ...state.statuses,
+        kind: next,
+      },
+    );
+  }
+
   /// Preferred stream order for the current state and user setting.
   ///
   /// YouTube Music is strictly first whenever it is available. When YouTube
   /// Music and SoundCloud are both down, RusMp3 and Audius lead.
   List<AdaptiveSourceKind> streamOrder(SourcePriority priority) {
+    // Recommendation-only kinds (InnerTube JSON) never take part in audio
+    // stream selection.
+    const audioKinds = <AdaptiveSourceKind>[
+      AdaptiveSourceKind.youtube,
+      AdaptiveSourceKind.soundcloud,
+      AdaptiveSourceKind.rusmp3,
+      AdaptiveSourceKind.audius,
+    ];
     final available = <AdaptiveSourceKind>[
-      for (final kind in AdaptiveSourceKind.values)
+      for (final kind in audioKinds)
         if (state.isAvailable(kind)) kind,
     ];
     final out = <AdaptiveSourceKind>[];
@@ -247,7 +353,7 @@ final class AdaptiveSourceScorer extends Notifier<AdaptiveScorerState> {
         add(AdaptiveSourceKind.audius);
       }
     }
-    for (final kind in AdaptiveSourceKind.values) {
+    for (final kind in audioKinds) {
       add(kind);
     }
     return out;

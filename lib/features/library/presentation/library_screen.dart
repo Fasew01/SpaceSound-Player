@@ -21,8 +21,6 @@ class LibraryScreen extends ConsumerWidget {
     final likes = ref.watch(likesWithArtworkProvider);
     final history = ref.watch(recentHistoryProvider);
     final playlists = ref.watch(playlistsProvider);
-    final wide = MediaQuery.sizeOf(context).width > 800;
-
     final tiles = <_LibraryTile>[
       _LibraryTile(kind: _TileKind.likes, count: likes.value?.length ?? 0),
       _LibraryTile(kind: _TileKind.history, count: history.value?.length ?? 0),
@@ -33,9 +31,10 @@ class LibraryScreen extends ConsumerWidget {
 
     return ScreenBody(
       title: l10n.navLibrary,
+      showBackButton: false,
       child: GridView.builder(
-        gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-          maxCrossAxisExtent: wide ? 260 : 180,
+        gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+          maxCrossAxisExtent: 220,
           mainAxisSpacing: 14,
           crossAxisSpacing: 14,
           childAspectRatio: 0.92,

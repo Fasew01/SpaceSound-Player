@@ -28,69 +28,79 @@ class DiagnosticsScreen extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(title: Text(l10n.settingsDiagnostics)),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 1100),
-          child: ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              Wrap(
-                spacing: 12,
-                runSpacing: 8,
+      // The list scrolls across the full window; only the content column is
+      // constrained, so wheel and touch scrolling work anywhere on screen.
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 1100),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  FilledButton.icon(
-                    onPressed: () =>
-                        ref.read(diagnosticsProvider.notifier).runAll(),
-                    icon: const Icon(Icons.play_arrow),
-                    label: Text(l10n.diagRunAll),
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 8,
+                    children: [
+                      FilledButton.icon(
+                        onPressed: () =>
+                            ref.read(diagnosticsProvider.notifier).runAll(),
+                        icon: const Icon(Icons.play_arrow),
+                        label: Text(l10n.diagRunAll),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: () => _copyReport(context, ref),
+                        icon: const Icon(Icons.copy_all_outlined),
+                        label: Text(l10n.diagCopyReport),
+                      ),
+                    ],
                   ),
-                  OutlinedButton.icon(
-                    onPressed: () => _copyReport(context, ref),
-                    icon: const Icon(Icons.copy_all_outlined),
-                    label: Text(l10n.diagCopyReport),
+                  const SizedBox(height: 16),
+                  _diagCard(
+                    context,
+                    child: Column(
+                      children: [
+                        ListTile(
+                          leading: const Icon(Icons.info_outline),
+                          title: Text(l10n.diagAppInfo),
+                          subtitle: Text(
+                            '$version · ${Platform.operatingSystem}',
+                          ),
+                        ),
+                        ListTile(
+                          leading: const Icon(Icons.folder_outlined),
+                          title: Text(l10n.diagLogs),
+                          subtitle: Text(
+                            logs == null
+                                ? '...'
+                                : '${logs.path}\n${_size(logs.bytes)}',
+                          ),
+                          isThreeLine: true,
+                        ),
+                        ListTile(
+                          leading: const Icon(Icons.queue_music),
+                          title: Text(l10n.diagRecommendationSources),
+                          subtitle: Text(order),
+                        ),
+                      ],
+                    ),
                   ),
+                  const SizedBox(height: 8),
+                  const _AdaptiveSourcesCard(),
+                  const SizedBox(height: 8),
+                  for (final check in DiagCheck.values)
+                    _CheckTile(
+                      check: check,
+                      snapshot: checks[check] ?? CheckSnapshot.idle,
+                    ),
+                  const SizedBox(height: 8),
+                  const _ProxyCard(),
                 ],
               ),
-              const SizedBox(height: 16),
-              Card(
-                child: Column(
-                  children: [
-                    ListTile(
-                      leading: const Icon(Icons.info_outline),
-                      title: Text(l10n.diagAppInfo),
-                      subtitle: Text('$version · ${Platform.operatingSystem}'),
-                    ),
-                    ListTile(
-                      leading: const Icon(Icons.folder_outlined),
-                      title: Text(l10n.diagLogs),
-                      subtitle: Text(
-                        logs == null
-                            ? '...'
-                            : '${logs.path}\n${_size(logs.bytes)}',
-                      ),
-                      isThreeLine: true,
-                    ),
-                    ListTile(
-                      leading: const Icon(Icons.queue_music),
-                      title: Text(l10n.diagRecommendationSources),
-                      subtitle: Text(order),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 8),
-              const _AdaptiveSourcesCard(),
-              const SizedBox(height: 8),
-              for (final check in DiagCheck.values)
-                _CheckTile(
-                  check: check,
-                  snapshot: checks[check] ?? CheckSnapshot.idle,
-                ),
-              const SizedBox(height: 8),
-              const _ProxyCard(),
-            ],
+            ),
           ),
-        ),
+        ],
       ),
     );
   }
@@ -99,6 +109,8 @@ class DiagnosticsScreen extends ConsumerWidget {
 
   static String _sourceLabel(RecommendationSourceKind kind) => switch (kind) {
     RecommendationSourceKind.youtubeMusic => 'YouTube Music (InnerTube)',
+    RecommendationSourceKind.piped => 'Piped (relatedStreams)',
+    RecommendationSourceKind.deezer => 'Deezer (artist graph)',
     RecommendationSourceKind.soundcloud => 'SoundCloud',
   };
 
@@ -131,6 +143,20 @@ class DiagnosticsScreen extends ConsumerWidget {
   }
 }
 
+/// Unified diagnostics card: flat surface with a thin outline border.
+Widget _diagCard(BuildContext context, {required Widget child}) {
+  final colors = Theme.of(context).colorScheme;
+  return Card(
+    elevation: 0,
+    margin: const EdgeInsets.only(bottom: 8),
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(16),
+      side: BorderSide(color: colors.outlineVariant.withValues(alpha: 0.3)),
+    ),
+    child: child,
+  );
+}
+
 class _CheckTile extends ConsumerWidget {
   const _CheckTile({required this.check, required this.snapshot});
 
@@ -148,17 +174,20 @@ class _CheckTile extends ConsumerWidget {
       CheckStatus.fail => (Icons.error, Colors.red),
     };
     final elapsed = snapshot.elapsed;
-    return ListTile(
-      leading: Icon(icon, color: color),
-      title: Text(_title(l10n, check)),
-      subtitle: Text(
-        [
-          if (snapshot.message.isNotEmpty) snapshot.message,
-          if (elapsed != null) '${elapsed.inMilliseconds} ms',
-        ].join(' · '),
+    return _diagCard(
+      context,
+      child: ListTile(
+        leading: Icon(icon, color: color),
+        title: Text(_title(l10n, check)),
+        subtitle: Text(
+          [
+            if (snapshot.message.isNotEmpty) snapshot.message,
+            if (elapsed != null) '${elapsed.inMilliseconds} ms',
+          ].join(' · '),
+        ),
+        trailing: const Icon(Icons.refresh),
+        onTap: () => ref.read(diagnosticsProvider.notifier).run(check),
       ),
-      trailing: const Icon(Icons.refresh),
-      onTap: () => ref.read(diagnosticsProvider.notifier).run(check),
     );
   }
 
@@ -184,7 +213,8 @@ class _AdaptiveSourcesCard extends ConsumerWidget {
     final l10n = AppLocalizations.of(context);
     final scorer = ref.watch(adaptiveSourceScorerProvider);
     final checked = scorer.lastChecked;
-    return Card(
+    return _diagCard(
+      context,
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -251,7 +281,8 @@ class _AdaptiveSourcesCard extends ConsumerWidget {
   }
 
   static String _label(AdaptiveSourceKind kind) => switch (kind) {
-    AdaptiveSourceKind.youtube => 'YouTube Music',
+    AdaptiveSourceKind.youtubeMusic => 'YouTube Music (InnerTube)',
+    AdaptiveSourceKind.youtube => 'YouTube (audio stream)',
     AdaptiveSourceKind.soundcloud => 'SoundCloud',
     AdaptiveSourceKind.rusmp3 => 'RusMp3',
     AdaptiveSourceKind.audius => 'Audius',
@@ -304,7 +335,8 @@ class _ProxyCardState extends ConsumerState<_ProxyCard> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final current = ref.watch(proxyProvider);
-    return Card(
+    return _diagCard(
+      context,
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(

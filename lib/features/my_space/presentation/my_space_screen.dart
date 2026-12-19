@@ -9,12 +9,13 @@ import 'package:spacesound/core/i18n/generated/app_localizations.dart';
 import 'package:spacesound/features/my_space/domain/match_score.dart';
 import 'package:spacesound/core/providers/db_providers.dart';
 import 'package:spacesound/core/providers/settings_providers.dart';
+import 'package:spacesound/core/window/window_activity.dart';
 import 'package:spacesound/features/my_space/presentation/cosmic_orb.dart';
 import 'package:spacesound/features/my_space/presentation/my_space_controller.dart';
 import 'package:spacesound/features/onboarding/presentation/onboarding_screen.dart';
 import 'package:spacesound/features/player/playback_controller.dart';
+import 'package:spacesound/features/player/presentation/player_screen.dart';
 import 'package:spacesound/shared/motion/spring_motion.dart';
-import 'package:spacesound/shared/widgets/artist_link.dart';
 import 'package:spacesound/shared/widgets/cover_art.dart';
 import 'package:spacesound/shared/widgets/screen_body.dart';
 
@@ -33,6 +34,8 @@ class _MySpaceScreenState extends ConsumerState<MySpaceScreen>
   late final ValueNotifier<double> _cosmosTime = ValueNotifier<double>(0);
   double _cosmosBaseSeconds = 0;
   late final List<_Star> _stars = _createStars();
+  bool _cosmosThrottle = false;
+  DateTime _lastCosmosUpdate = DateTime.now();
 
   @override
   void initState() {
@@ -44,17 +47,37 @@ class _MySpaceScreenState extends ConsumerState<MySpaceScreen>
   }
 
   void _onCosmosTick(Duration elapsed) {
+    // Throttle to ~24 FPS when the window is visible but unfocused: skip
+    // intermediate frames so the orb keeps rotating cheaply on a second
+    // monitor without driving the GPU at the display refresh rate.
+    if (_cosmosThrottle) {
+      final now = DateTime.now();
+      if (now.difference(_lastCosmosUpdate) <
+          const Duration(milliseconds: 40)) {
+        return;
+      }
+      _lastCosmosUpdate = now;
+    }
     _cosmosTime.value = _cosmosBaseSeconds + elapsed.inMicroseconds / 1000000.0;
   }
 
-  void _syncCosmosTicker(bool playing) {
-    if (playing) {
-      if (!_cosmosTicker.isActive) _cosmosTicker.start();
-    } else if (_cosmosTicker.isActive) {
-      // Keep the current phase: pausing must not jump the rings.
-      _cosmosBaseSeconds = _cosmosTime.value;
-      _cosmosTicker.stop();
+  void _syncCosmosTicker({
+    required bool playing,
+    required bool visible,
+    required bool active,
+  }) {
+    // Fully stop the ticker (0% GPU) when minimized, hidden to the tray, or
+    // not playing: no frames are produced at all.
+    if (!playing || !visible) {
+      if (_cosmosTicker.isActive) {
+        _cosmosBaseSeconds = _cosmosTime.value;
+        _cosmosTicker.stop();
+      }
+      return;
     }
+    // Economical mode for an unfocused but visible window: ~24 FPS.
+    _cosmosThrottle = !active;
+    if (!_cosmosTicker.isActive) _cosmosTicker.start();
   }
 
   void _loadFirstPage() {
@@ -91,7 +114,15 @@ class _MySpaceScreenState extends ConsumerState<MySpaceScreen>
     final history = ref.watch(recentHistoryProvider);
     final playlists = ref.watch(playlistsProvider);
 
-    _syncCosmosTicker(playing);
+    // Stop the orb/star ticker completely while minimized, hidden to the tray
+    // or not playing; throttle to ~24 FPS when visible but unfocused.
+    final windowActive = ref.watch(appWindowActiveProvider);
+    final windowVisible = ref.watch(appWindowVisibleProvider);
+    _syncCosmosTicker(
+      playing: playing,
+      visible: windowVisible,
+      active: windowActive,
+    );
 
     final accent = _accentColor(state.mood);
     final trackLabel = current != null
@@ -108,20 +139,15 @@ class _MySpaceScreenState extends ConsumerState<MySpaceScreen>
     return Stack(
       children: [
         Positioned.fill(
+          // Static star layer: painted once into its own retained layer, not
+          // rebuilt every tick.
           child: RepaintBoundary(
-            child: AnimatedBuilder(
-              animation: _cosmosTime,
-              builder: (context, _) => CustomPaint(
-                painter: _StarfieldPainter(
-                  progress: (_cosmosTime.value % 24.0) / 24.0,
-                  stars: _stars,
-                ),
-              ),
-            ),
+            child: CustomPaint(painter: _StarfieldPainter(stars: _stars)),
           ),
         ),
         ScreenBody(
           title: l10n.navMySpace,
+          showBackButton: false,
           child: LayoutBuilder(
             builder: (context, constraints) {
               final desktop =
@@ -165,7 +191,7 @@ class _MySpaceScreenState extends ConsumerState<MySpaceScreen>
                   ref.read(mySpaceProvider.notifier),
                   l10n,
                 ),
-                onQueue: () => _openQueueSheet(context, state, l10n),
+                onQueue: () => openQueueSheet(context),
               );
 
               if (desktop) {
@@ -510,58 +536,6 @@ class _MySpaceScreenState extends ConsumerState<MySpaceScreen>
       },
     );
   }
-
-  void _openQueueSheet(
-    BuildContext context,
-    MySpaceState state,
-    AppLocalizations l10n,
-  ) {
-    showModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
-      sheetAnimationStyle: const AnimationStyle(
-        duration: Motion.slow,
-        reverseDuration: Motion.base,
-        curve: Motion.spring,
-        reverseCurve: Motion.settle,
-      ),
-      builder: (context) {
-        final wide = MediaQuery.sizeOf(context).width > 800;
-        return ListView.builder(
-          itemCount: state.tracks.length,
-          itemBuilder: (context, index) {
-            final track = state.tracks[index];
-            return SpringTap(
-              child: ListTile(
-                contentPadding: EdgeInsets.symmetric(
-                  horizontal: wide ? 20 : 16,
-                  vertical: wide ? 6 : 0,
-                ),
-                leading: CoverArt(
-                  url: track.artworkUrl,
-                  size: wide ? 56 : 40,
-                  radius: 10,
-                ),
-                title: Text(
-                  track.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: wide ? Theme.of(context).textTheme.titleMedium : null,
-                ),
-                subtitle: ArtistLink(artist: track.artist, maxLines: 1),
-                onTap: () {
-                  ref
-                      .read(playbackProvider.notifier)
-                      .playAll(state.tracks, index: index);
-                  Navigator.pop(context);
-                },
-              ),
-            );
-          },
-        );
-      },
-    );
-  }
 }
 
 Color _accentColor(Mood mood) {
@@ -801,6 +775,7 @@ class _QuickAccessCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final isPinCard = data.key == const ValueKey('my_space_pin_playlist');
     final artwork = data.artworkUrl;
     final coverPath = data.coverPath;
     return Material(
@@ -842,8 +817,11 @@ class _QuickAccessCard extends StatelessWidget {
                   children: [
                     Text(
                       data.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                      maxLines: isPinCard ? 2 : 1,
+                      softWrap: true,
+                      overflow: isPinCard
+                          ? TextOverflow.visible
+                          : TextOverflow.ellipsis,
                       style: theme.textTheme.titleSmall?.copyWith(
                         fontWeight: FontWeight.w700,
                       ),
@@ -907,17 +885,15 @@ List<_Star> _createStars() {
 }
 
 class _StarfieldPainter extends CustomPainter {
-  _StarfieldPainter({required this.progress, required this.stars});
+  _StarfieldPainter({required this.stars});
 
-  final double progress;
   final List<_Star> stars;
 
   @override
   void paint(Canvas canvas, Size size) {
     final starPaint = Paint();
     for (final star in stars) {
-      final twinkle =
-          0.55 + 0.45 * math.sin(progress * math.pi * 2 + star.phase);
+      final twinkle = 0.65 + 0.35 * math.sin(star.phase);
       starPaint.color = star.color.withValues(
         alpha: (star.base * twinkle).clamp(0.0, 1.0),
       );
@@ -931,7 +907,7 @@ class _StarfieldPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _StarfieldPainter oldDelegate) =>
-      oldDelegate.progress != progress;
+      oldDelegate.stars != stars;
 }
 
 class _FilterGroup extends StatelessWidget {

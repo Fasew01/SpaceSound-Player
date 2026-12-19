@@ -15,7 +15,7 @@ final class LrcLibClient {
   final Dio _dio;
 
   /// Maximum allowed duration difference between a track and its lyrics.
-  static const int durationToleranceSeconds = 5;
+  static const int durationToleranceSeconds = 6;
 
   /// Lyrics for the track, or `null` when LrcLib has nothing.
   Future<Lyrics?> fetch({
@@ -32,7 +32,9 @@ final class LrcLibClient {
     });
     if (_durationMatches(exact, duration)) {
       final found = _parse(exact);
-      if (found != null && found.isSynced) return found;
+      if (found != null && found.isSynced) {
+        return _applyDurationOffset(found, exact, duration);
+      }
       if (found != null) plainFallback = found;
     }
 
@@ -185,6 +187,33 @@ final class LrcLibClient {
     return null;
   }
 
+  /// Softly shifts the LRC timecodes when the chosen candidate is an album
+  /// or radio edit whose length differs from the track by 2..6 seconds.
+  Lyrics _applyDurationOffset(
+    Lyrics lyrics,
+    dynamic item,
+    Duration? trackDuration,
+  ) {
+    if (!lyrics.isSynced ||
+        trackDuration == null ||
+        trackDuration <= Duration.zero) {
+      return lyrics;
+    }
+    if (item is! Map) return lyrics;
+    final seconds = (item['duration'] as num?)?.toInt();
+    if (seconds == null || seconds <= 0) return lyrics;
+    final diffSeconds = trackDuration.inSeconds - seconds;
+    if (diffSeconds.abs() < 2 || diffSeconds.abs() > 6) return lyrics;
+    final offset = Duration(seconds: diffSeconds);
+    return Lyrics(
+      lines: <LyricsLine>[
+        for (final line in lyrics.lines)
+          LyricsLine(line.time + offset, line.text),
+      ],
+      plain: lyrics.plain,
+    );
+  }
+
   bool _durationMatches(
     dynamic data,
     Duration? duration, {
@@ -208,6 +237,7 @@ final class LrcLibClient {
     if (wanted.isEmpty) return null;
     Lyrics? bestSynced;
     Lyrics? bestPlain;
+    dynamic bestSyncedItem;
     var syncedDistance = 1 << 30;
     var plainDistance = 1 << 30;
     for (final item in data) {
@@ -232,12 +262,16 @@ final class LrcLibClient {
       if (parsed.isSynced) {
         if (distance < syncedDistance) {
           bestSynced = parsed;
+          bestSyncedItem = item;
           syncedDistance = distance;
         }
       } else if (distance < plainDistance) {
         bestPlain = parsed;
         plainDistance = distance;
       }
+    }
+    if (bestSynced != null) {
+      bestSynced = _applyDurationOffset(bestSynced, bestSyncedItem, duration);
     }
     // Exact synced lines always win over plain text.
     return bestSynced ?? bestPlain;

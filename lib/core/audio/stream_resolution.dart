@@ -58,19 +58,28 @@ final class SourcedStreamCache {
 
   /// Resolves [ref] in the background and stores the result.
   ///
-  /// Errors are logged and swallowed: a failed prefetch must never interrupt
-  /// the current track.
-  Future<void> prefetch(TrackRef ref) async {
+  /// Returns `true` when a fresh stream is ready in the cache and `false` when
+  /// every source failed. A failed prefetch never interrupts the current
+  /// track: the caller may silently drop the unavailable future queue item.
+  Future<bool> prefetch(TrackRef ref) async {
     final key = keyOf(ref);
     final cached = _ready[key];
-    if (cached != null && _isFresh(cached)) return;
-    if (_inFlight.containsKey(key)) return;
+    if (cached != null && _isFresh(cached)) return true;
+    final running = _inFlight[key];
+    if (running != null) {
+      try {
+        await running;
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }
     final stopwatch = Stopwatch()..start();
     final future = resolve(ref, exclude: const <String>{});
     _inFlight[key] = future;
     try {
       final stream = await future;
-      if (!identical(_inFlight[key], future)) return;
+      if (!identical(_inFlight[key], future)) return false;
       _ready[key] = _CachedStream(stream: stream, at: DateTime.now());
       _pruneReady();
       log?.call(
@@ -78,12 +87,14 @@ final class SourcedStreamCache {
         'resolveMs=${stopwatch.elapsedMilliseconds} '
         'source=${stream.source} cacheHit=false',
       );
+      return true;
     } catch (error) {
       log?.call(
         'prefetch: ${ref.source}:${ref.sourceId} failed '
         'resolveMs=${stopwatch.elapsedMilliseconds} '
         'source=${ref.source} cacheHit=false: $error',
       );
+      return false;
     } finally {
       if (identical(_inFlight[key], future)) {
         _inFlight.remove(key)?.ignore();

@@ -84,7 +84,7 @@ void main() {
 
     expect(_theme(tester).scaffoldBackgroundColor, const Color(0xFF0B0E17));
 
-    await tester.tap(find.byType(Switch));
+    await tester.tap(find.byType(Switch).first);
     await tester.pumpAndSettle();
 
     expect(_theme(tester).scaffoldBackgroundColor, Colors.black);

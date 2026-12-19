@@ -11,10 +11,18 @@ import 'package:material_ui/material_ui.dart';
 /// twinkling stars on top.
 class CoverBackdrop extends StatefulWidget {
   /// Creates the backdrop.
-  const CoverBackdrop({super.key, this.url, required this.child});
+  const CoverBackdrop({
+    super.key,
+    this.url,
+    required this.child,
+    this.scale = 1.15,
+  });
 
   /// Cover image URL.
   final String? url;
+
+  /// Scale applied to the blurred cover so its edges never show through.
+  final double scale;
 
   /// Content drawn above the backdrop.
   final Widget child;
@@ -52,27 +60,41 @@ class _CoverBackdropState extends State<CoverBackdrop>
   Widget build(BuildContext context) {
     // Windows keeps the GPU cost low during games: a lighter blur instead of
     // the heavy 45 sigma pass.
-    final sigma = Platform.isWindows ? 16.0 : 45.0;
+    final sigma = Platform.isWindows ? 10.0 : 45.0;
     return Stack(
       fit: StackFit.expand,
       children: [
         if (widget.url != null && widget.url!.isNotEmpty)
-          ClipRect(
-            child: Transform.scale(
-              scale: 1.15,
-              child: ImageFiltered(
-                imageFilter: ImageFilter.blur(
-                  sigmaX: sigma,
-                  sigmaY: sigma,
-                  tileMode: TileMode.clamp,
-                ),
-                child: CachedNetworkImage(
-                  imageUrl: widget.url!,
-                  fit: BoxFit.cover,
-                  width: double.infinity,
-                  height: double.infinity,
-                  placeholder: (_, _) => Container(color: Colors.black),
-                  errorWidget: (_, _, _) => Container(color: Colors.black),
+          // Isolate the blur in its own layer and blur a small thumbnail so
+          // the expensive filter is not recomputed on every frame while UI
+          // (progress bar, lyrics) repaints above it, and only re-runs when
+          // the track cover changes.
+          RepaintBoundary(
+            child: ClipRect(
+              child: Transform.scale(
+                scale: widget.scale,
+                child: ImageFiltered(
+                  imageFilter: ImageFilter.blur(
+                    sigmaX: sigma,
+                    sigmaY: sigma,
+                    tileMode: TileMode.clamp,
+                  ),
+                  child: CachedNetworkImage(
+                    key: ValueKey<String?>(widget.url),
+                    imageUrl: widget.url!,
+                    fit: BoxFit.cover,
+                    width: double.infinity,
+                    height: double.infinity,
+                    memCacheWidth: 128,
+                    memCacheHeight: 128,
+                    // Keep the previous cover on screen (gapless playback) until
+                    // the new one has fully loaded and painted its first frame,
+                    // so track switches crossfade instead of flashing black.
+                    // gaplessPlayback: true is enabled via useOldImageOnUrlChange.
+                    useOldImageOnUrlChange: true,
+                    placeholder: (_, _) => Container(color: Colors.black),
+                    errorWidget: (_, _, _) => Container(color: Colors.black),
+                  ),
                 ),
               ),
             ),
@@ -103,7 +125,7 @@ class _StarTwinklePainter extends CustomPainter {
     if (size.isEmpty) return;
     final rng = math.Random(17);
     final paint = Paint();
-    for (var i = 0; i < 50; i++) {
+    for (var i = 0; i < 25; i++) {
       final x = rng.nextDouble() * size.width;
       final y = rng.nextDouble() * size.height;
       final twinkle =

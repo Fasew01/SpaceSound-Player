@@ -7,12 +7,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart' hide RepeatMode;
 import 'package:spacesound/core/i18n/generated/app_localizations.dart';
 import 'package:spacesound/features/lyrics/lrc_parser.dart';
+import 'package:spacesound/core/providers/settings_providers.dart';
+import 'package:spacesound/features/lyrics/lyrics_backdrop.dart';
 import 'package:spacesound/features/lyrics/lyrics_providers.dart';
 import 'package:spacesound/features/player/playback_controller.dart';
 import 'package:spacesound/features/player/presentation/player_screen.dart';
 import 'package:spacesound/shared/motion/spring_motion.dart';
 import 'package:spacesound/shared/widgets/cover_art.dart';
-import 'package:spacesound/shared/widgets/cover_backdrop.dart';
 import 'package:spacesound/features/sources/models/source_track.dart';
 
 /// Full-screen karaoke overlay bound to the currently playing track.
@@ -26,7 +27,9 @@ class FullscreenLyrics extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final track = ref.watch(playbackProvider.select((state) => state.current));
+    final track = ref.watch(
+      playbackProvider.select((state) => state.displayTrack),
+    );
     if (track == null) return const SizedBox.shrink();
     // No outer padding: the blurred cover backdrop stretches edge-to-edge
     // behind the status and navigation bars; SafeArea keeps content clear of
@@ -81,6 +84,7 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
   Timer? _scrollIdleTimer;
   bool _karaokeMode = false;
   String? _lastTrackId;
+  double _lyricsOffsetSeconds = 0.0;
   final Map<int, _WrappedLyricsLine> _wrapCache = {};
   double? _wrapWidth;
   double? _wrapFontSize;
@@ -92,7 +96,31 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
     final after = widget.track?.id;
     if (before != after) {
       _lastTrackId = after;
+      if (after != null && widget.track != null) {
+        try {
+          _lyricsOffsetSeconds = ref
+              .read(settingsRepositoryProvider)
+              .loadLyricsOffset(widget.track!.title, widget.track!.artist);
+        } catch (_) {
+          _lyricsOffsetSeconds = 0.0;
+        }
+      } else {
+        _lyricsOffsetSeconds = 0.0;
+      }
       _resetTrackState();
+    }
+  }
+
+  Future<void> _adjustLyricsOffset(double delta) async {
+    final track = widget.track;
+    if (track == null) return;
+    setState(() => _lyricsOffsetSeconds += delta);
+    try {
+      await ref
+          .read(settingsRepositoryProvider)
+          .saveLyricsOffset(track.title, track.artist, _lyricsOffsetSeconds);
+    } catch (_) {
+      // Settings storage may be unavailable in tests.
     }
   }
 
@@ -121,7 +149,8 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final currentTrack = widget.track ?? ref.watch(playbackProvider).current;
+    final currentTrack =
+        widget.track ?? ref.watch(playbackProvider).displayTrack;
     if (currentTrack == null) {
       return const Center(child: CircularProgressIndicator());
     }
@@ -129,6 +158,13 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
     // Reset the view when the track changes, so the text starts at the top.
     if (_lastTrackId != currentTrack.id) {
       _lastTrackId = currentTrack.id;
+      try {
+        _lyricsOffsetSeconds = ref
+            .read(settingsRepositoryProvider)
+            .loadLyricsOffset(currentTrack.title, currentTrack.artist);
+      } catch (_) {
+        _lyricsOffsetSeconds = 0.0;
+      }
       _resetTrackState();
     }
 
@@ -288,6 +324,9 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
     final seconds = _dragSeconds ?? state.position.inMilliseconds / 1000;
     final colors = theme.colorScheme;
     final notifier = ref.read(playbackProvider.notifier);
+    final secondsSuffix = Localizations.localeOf(context).languageCode == 'ru'
+        ? 'с'
+        : 's';
 
     final content = SafeArea(
       top: true,
@@ -318,6 +357,53 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: colors.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Container(
+                  margin: const EdgeInsets.only(right: 4),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 2,
+                    vertical: 0,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      TextButton(
+                        key: const ValueKey('lyrics_offset_minus'),
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 2),
+                          minimumSize: const Size(0, 20),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        onPressed: () => _adjustLyricsOffset(-0.5),
+                        child: Text(
+                          '-0.5$secondsSuffix',
+                          style: const TextStyle(fontSize: 11),
+                        ),
+                      ),
+                      Text(
+                        '${_lyricsOffsetSeconds.toStringAsFixed(1)}$secondsSuffix',
+                        key: const ValueKey('lyrics_offset_value'),
+                        style: const TextStyle(fontSize: 11),
+                      ),
+                      TextButton(
+                        key: const ValueKey('lyrics_offset_plus'),
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 2),
+                          minimumSize: const Size(0, 20),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        onPressed: () => _adjustLyricsOffset(0.5),
+                        child: Text(
+                          '+0.5$secondsSuffix',
+                          style: const TextStyle(fontSize: 11),
                         ),
                       ),
                     ],
@@ -485,12 +571,12 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
             Navigator.of(context).pop();
           }
         },
-        child: CoverBackdrop(
-          url: track.artworkUrl,
+        child: LyricsBackdrop(
+          track: track,
           child: AnimatedSwitcher(
             duration: Motion.slow,
-            switchInCurve: Motion.spring,
-            switchOutCurve: Motion.settle,
+            switchInCurve: Curves.easeOutCubic,
+            switchOutCurve: Curves.easeOutCubic,
             child: content,
           ),
         ),
@@ -516,7 +602,10 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
     final theme = Theme.of(context);
     final karaoke = widget.embedded || widget.fullscreen;
     _karaokeMode = karaoke;
-    final index = LrcParser.currentIndex(lines, position);
+    final effectivePosition =
+        position -
+        Duration(microseconds: (_lyricsOffsetSeconds * 1000000).round());
+    final index = LrcParser.currentIndex(lines, effectivePosition);
     final force = _forceScroll;
     if (index != _highlighted || force) {
       _highlighted = index;

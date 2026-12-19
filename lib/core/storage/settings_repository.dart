@@ -22,6 +22,8 @@ final class AppSettings {
     this.sourcePriority = SourcePriority.auto,
     this.volume = 1.0,
     this.muted = false,
+    this.mobileDataSaver = false,
+    this.minimizeToTrayOnClose = true,
   });
 
   /// OLED black background.
@@ -54,6 +56,13 @@ final class AppSettings {
   /// `true` when the player was muted.
   final bool muted;
 
+  /// Mobile: use lower bitrate on long tracks to save traffic.
+  final bool mobileDataSaver;
+
+  /// Desktop: closing the window hides it to the system tray instead of
+  /// quitting. On by default on PC.
+  final bool minimizeToTrayOnClose;
+
   /// Copy with changed fields.
   AppSettings copyWith({
     bool? oled,
@@ -66,6 +75,8 @@ final class AppSettings {
     SourcePriority? sourcePriority,
     double? volume,
     bool? muted,
+    bool? mobileDataSaver,
+    bool? minimizeToTrayOnClose,
   }) => AppSettings(
     oled: oled ?? this.oled,
     language: language ?? this.language,
@@ -77,6 +88,8 @@ final class AppSettings {
     sourcePriority: sourcePriority ?? this.sourcePriority,
     volume: volume ?? this.volume,
     muted: muted ?? this.muted,
+    mobileDataSaver: mobileDataSaver ?? this.mobileDataSaver,
+    minimizeToTrayOnClose: minimizeToTrayOnClose ?? this.minimizeToTrayOnClose,
   );
 }
 
@@ -104,6 +117,9 @@ final class SettingsRepository {
   static const String _sourcePriorityKey = 'settings.sourcePriority';
   static const String _volumeKey = 'player.volume';
   static const String _mutedKey = 'player.muted';
+  static const String _mobileDataSaverKey = 'settings.mobileDataSaver';
+  static const String _minimizeToTrayKey = 'settings.minimizeToTrayOnClose';
+  static const String _adaptiveScorerKey = 'sources.adaptiveScorer';
 
   /// Default volume when nothing is stored yet.
   static const double defaultVolume = 1.0;
@@ -159,6 +175,8 @@ final class SettingsRepository {
       ),
       volume: sanitizeVolume(prefs.getDouble(_volumeKey)),
       muted: prefs.getBool(_mutedKey) ?? false,
+      mobileDataSaver: prefs.getBool(_mobileDataSaverKey) ?? false,
+      minimizeToTrayOnClose: prefs.getBool(_minimizeToTrayKey) ?? true,
       language: AppLanguage.values.firstWhere(
         (value) => value.name == prefs.getString(_languageKey),
         orElse: () => AppLanguage.system,
@@ -182,6 +200,8 @@ final class SettingsRepository {
     await prefs.setString(_sourcePriorityKey, settings.sourcePriority.name);
     await prefs.setDouble(_volumeKey, sanitizeVolume(settings.volume));
     await prefs.setBool(_mutedKey, settings.muted);
+    await prefs.setBool(_mobileDataSaverKey, settings.mobileDataSaver);
+    await prefs.setBool(_minimizeToTrayKey, settings.minimizeToTrayOnClose);
     await prefs.setString(_languageKey, settings.language.name);
     await prefs.setString(_proxyKindKey, settings.proxy.kind.name);
     await prefs.setString(_proxyHostKey, settings.proxy.host);
@@ -199,6 +219,35 @@ final class SettingsRepository {
 
   /// Reads the proxy password from secure storage.
   Future<String?> proxyPassword() async => readProxyPassword?.call();
+
+  /// Loads the persisted [AdaptiveSourceScorer] snapshot, if any.
+  String? loadAdaptiveScorer() => prefs.getString(_adaptiveScorerKey);
+
+  /// Persists the [AdaptiveSourceScorer] snapshot so the next launch starts
+  /// with the last known live source order.
+  Future<void> saveAdaptiveScorer(String json) =>
+      prefs.setString(_adaptiveScorerKey, json);
+
+  /// Key for a per-track lyrics timing offset (seconds), stored in prefs.
+  static String lyricsOffsetKey(String title, String artist) {
+    final safeTitle = title.trim().toLowerCase();
+    final safeArtist = artist.trim().toLowerCase();
+    return 'lyrics.offset.$safeTitle|$safeArtist';
+  }
+
+  /// Reads the manual lyrics timing offset for [title] + [artist].
+  double loadLyricsOffset(String title, String artist) {
+    return prefs.getDouble(lyricsOffsetKey(title, artist)) ?? 0.0;
+  }
+
+  /// Persists the manual lyrics timing offset for [title] + [artist].
+  Future<void> saveLyricsOffset(
+    String title,
+    String artist,
+    double seconds,
+  ) async {
+    await prefs.setDouble(lyricsOffsetKey(title, artist), seconds);
+  }
 
   /// Saves only the player volume and mute state, without touching the rest
   /// of the settings. Used by the debounced volume saver in the player.

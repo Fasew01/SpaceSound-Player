@@ -5,6 +5,7 @@ import 'package:spacesound/core/i18n/generated/app_localizations.dart';
 import 'package:spacesound/core/cache/cover_cache.dart';
 import 'package:spacesound/core/db/app_database.dart';
 import 'package:spacesound/core/providers/db_providers.dart';
+import 'package:spacesound/core/providers/app_providers.dart';
 import 'package:spacesound/core/providers/settings_providers.dart';
 import 'package:spacesound/core/storage/settings_repository.dart';
 import 'package:spacesound/features/my_space/presentation/my_space_controller.dart';
@@ -23,157 +24,186 @@ class SettingsScreen extends ConsumerWidget {
     final notifier = ref.read(settingsProvider.notifier);
     return ScreenBody(
       title: l10n.navSettings,
-      child: Align(
-        alignment: Alignment.topCenter,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 980),
-          child: ListView(
-            children: [
-              Text(
-                l10n.settingsAppearance,
-                style: Theme.of(context).textTheme.titleSmall,
-              ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                secondary: const Icon(Icons.contrast),
-                title: Text(l10n.settingsOled),
-                subtitle: Text(l10n.settingsOledSubtitle),
-                value: settings.oled,
-                onChanged: notifier.setOled,
-              ),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.translate),
-                title: Text(l10n.settingsLanguage),
-                subtitle: Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: _SettingsSegments(
-                    child: SegmentedButton<AppLanguage>(
-                      showSelectedIcon: false,
-                      style: _segmentStyle,
-                      segments: [
-                        ButtonSegment(
-                          value: AppLanguage.system,
-                          label: _SegmentLabel(l10n.languageSystem),
+      showBackButton: false,
+      // Full-width scrolling list with a centered content column.
+      child: ListView(
+        children: [
+          Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 980),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    l10n.settingsAppearance,
+                    style: Theme.of(context).textTheme.titleSmall,
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    secondary: const Icon(Icons.contrast),
+                    title: Text(l10n.settingsOled),
+                    subtitle: Text(l10n.settingsOledSubtitle),
+                    value: settings.oled,
+                    onChanged: notifier.setOled,
+                  ),
+                  if (ref.watch(isMobileDeviceProvider))
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      secondary: const Icon(Icons.data_saver_on_outlined),
+                      title: Text(l10n.settingsMobileDataSaver),
+                      subtitle: Text(l10n.settingsMobileDataSaverSubtitle),
+                      value: settings.mobileDataSaver,
+                      onChanged: notifier.setMobileDataSaver,
+                    )
+                  else
+                    SwitchListTile(
+                      key: const ValueKey('settings_minimize_to_tray'),
+                      contentPadding: EdgeInsets.zero,
+                      secondary: const Icon(Icons.minimize_outlined),
+                      title: Text(l10n.settingsMinimizeToTray),
+                      subtitle: Text(l10n.settingsMinimizeToTraySubtitle),
+                      value: settings.minimizeToTrayOnClose,
+                      onChanged: notifier.setMinimizeToTrayOnClose,
+                    ),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.translate),
+                    title: Text(l10n.settingsLanguage),
+                    subtitle: Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: _SettingsSegments(
+                        child: SegmentedButton<AppLanguage>(
+                          showSelectedIcon: false,
+                          style: _segmentStyle,
+                          segments: [
+                            ButtonSegment(
+                              value: AppLanguage.system,
+                              label: _SegmentLabel(l10n.languageSystem),
+                            ),
+                            ButtonSegment(
+                              value: AppLanguage.ru,
+                              label: _SegmentLabel(l10n.languageRu),
+                            ),
+                            ButtonSegment(
+                              value: AppLanguage.en,
+                              label: _SegmentLabel(l10n.languageEn),
+                            ),
+                          ],
+                          selected: {settings.language},
+                          onSelectionChanged: (value) =>
+                              notifier.setLanguage(value.first),
                         ),
-                        ButtonSegment(
-                          value: AppLanguage.ru,
-                          label: _SegmentLabel(l10n.languageRu),
-                        ),
-                        ButtonSegment(
-                          value: AppLanguage.en,
-                          label: _SegmentLabel(l10n.languageEn),
-                        ),
-                      ],
-                      selected: {settings.language},
-                      onSelectionChanged: (value) =>
-                          notifier.setLanguage(value.first),
+                      ),
                     ),
                   ),
-                ),
-              ),
-              const Divider(),
-              Text(
-                l10n.settingsPreferences,
-                style: Theme.of(context).textTheme.titleSmall,
-              ),
-              const SizedBox(height: 8),
-              const _PreferencesSection(),
-              const Divider(),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.hub_outlined),
-                title: Text(l10n.settingsSource),
-                subtitle: Text(l10n.settingsSourceSoon),
-                trailing: Text(l10n.settingsSourceAuto),
-              ),
-              const Divider(),
-              Text(
-                l10n.settingsCovers,
-                style: Theme.of(context).textTheme.titleSmall,
-              ),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.photo_library_outlined),
-                title: Text(l10n.settingsCoverCache),
-                subtitle: Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: _SettingsSegments(
-                    child: SegmentedButton<int>(
-                      showSelectedIcon: false,
-                      style: _segmentStyle,
-                      segments: [
-                        ButtonSegment(
-                          value: 50,
-                          label: _SegmentLabel(
-                            '50 ${l10n.settingsMegabytesShort}',
-                          ),
+                  const Divider(),
+                  Text(
+                    l10n.settingsPreferences,
+                    style: Theme.of(context).textTheme.titleSmall,
+                  ),
+                  const SizedBox(height: 8),
+                  const _PreferencesSection(),
+                  const Divider(),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.hub_outlined),
+                    title: Text(l10n.settingsSource),
+                    subtitle: Text(l10n.settingsSourceSoon),
+                    trailing: Text(l10n.settingsSourceAuto),
+                  ),
+                  const Divider(),
+                  Text(
+                    l10n.settingsCovers,
+                    style: Theme.of(context).textTheme.titleSmall,
+                  ),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.photo_library_outlined),
+                    title: Text(l10n.settingsCoverCache),
+                    subtitle: Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: _SettingsSegments(
+                        child: SegmentedButton<int>(
+                          showSelectedIcon: false,
+                          style: _segmentStyle,
+                          segments: [
+                            ButtonSegment(
+                              value: 50,
+                              label: _SegmentLabel(
+                                '50 ${l10n.settingsMegabytesShort}',
+                              ),
+                            ),
+                            ButtonSegment(
+                              value: 100,
+                              label: _SegmentLabel(
+                                '100 ${l10n.settingsMegabytesShort}',
+                              ),
+                            ),
+                            ButtonSegment(
+                              value: 200,
+                              label: _SegmentLabel(
+                                '200 ${l10n.settingsMegabytesShort}',
+                              ),
+                            ),
+                            ButtonSegment(
+                              value: 500,
+                              label: _SegmentLabel(
+                                '500 ${l10n.settingsMegabytesShort}',
+                              ),
+                            ),
+                          ],
+                          selected: {settings.coverCacheLimitMb},
+                          onSelectionChanged: (value) =>
+                              notifier.setCoverCacheLimit(value.first),
                         ),
-                        ButtonSegment(
-                          value: 100,
-                          label: _SegmentLabel(
-                            '100 ${l10n.settingsMegabytesShort}',
-                          ),
-                        ),
-                        ButtonSegment(
-                          value: 200,
-                          label: _SegmentLabel(
-                            '200 ${l10n.settingsMegabytesShort}',
-                          ),
-                        ),
-                        ButtonSegment(
-                          value: 500,
-                          label: _SegmentLabel(
-                            '500 ${l10n.settingsMegabytesShort}',
-                          ),
-                        ),
-                      ],
-                      selected: {settings.coverCacheLimitMb},
-                      onSelectionChanged: (value) =>
-                          notifier.setCoverCacheLimit(value.first),
+                      ),
                     ),
                   ),
-                ),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.delete_sweep_outlined),
+                    title: Text(l10n.settingsClearCoverCache),
+                    onTap: () async {
+                      await CoverCache.cleanup(0);
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(l10n.settingsCoverCacheCleared),
+                          ),
+                        );
+                      }
+                    },
+                  ),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.import_export),
+                    title: Text(l10n.backupTitle),
+                    onTap: () => context.push('/backup'),
+                  ),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.interests_outlined),
+                    title: Text(l10n.settingsFavoriteArtists),
+                    onTap: () {
+                      ref
+                          .read(settingsProvider.notifier)
+                          .setOnboardingDone(false);
+                      context.push('/onboarding');
+                    },
+                  ),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.monitor_heart_outlined),
+                    title: Text(l10n.settingsDiagnostics),
+                    subtitle: Text(l10n.settingsDiagnosticsSoon),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => context.push('/settings/diagnostics'),
+                  ),
+                ],
               ),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.delete_sweep_outlined),
-                title: Text(l10n.settingsClearCoverCache),
-                onTap: () async {
-                  await CoverCache.cleanup(0);
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text(l10n.settingsCoverCacheCleared)),
-                    );
-                  }
-                },
-              ),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.import_export),
-                title: Text(l10n.backupTitle),
-                onTap: () => context.push('/backup'),
-              ),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.interests_outlined),
-                title: Text(l10n.settingsFavoriteArtists),
-                onTap: () {
-                  ref.read(settingsProvider.notifier).setOnboardingDone(false);
-                  context.push('/onboarding');
-                },
-              ),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.monitor_heart_outlined),
-                title: Text(l10n.settingsDiagnostics),
-                subtitle: Text(l10n.settingsDiagnosticsSoon),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => context.push('/settings/diagnostics'),
-              ),
-            ],
+            ),
           ),
-        ),
+        ],
       ),
     );
   }

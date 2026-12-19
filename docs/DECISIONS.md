@@ -295,5 +295,13 @@
   `release.yml` добавлены guard наличия `android/key.properties`/keystore и
   проверка подписи APK через `apksigner` (сборка падает, если APK подписан
   debug-ключом).
-- **Версия.** `pubspec.yaml` — `1.6.7+1`, `windows/installer/spacesound.iss` —
-  `AppVersion=1.6.7`.
+- **Версия.** `pubspec.yaml` — `1.6.8+1`, `windows/installer/spacesound.iss` —
+  `AppVersion=1.6.8`.
+
+## v1.6.8 (20.12.2026)
+
+- Фон полноэкранного текста — увеличенная размытая обложка (CoverBackdrop, scale 1.15), без гигантского кропа в центре.
+- Ручная подстройка тайминга LRC (-0.5с/+0.5с) сохраняется по ключу `lyrics.offset.<title>|<artist>`.
+- LrcLib: выбор synced-кандидата по ближайшей длительности (±6 с), мягкая коррекция timecodes при разнице 2-6 с.
+- Медиатека и другие вкладки не показывают кнопку «назад».
+- Безопасная оптимизация: меньше blur/звёзды на Windows, более лёгкая кривая переходов.

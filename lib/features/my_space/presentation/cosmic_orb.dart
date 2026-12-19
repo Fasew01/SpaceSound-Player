@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:spacesound/features/my_space/domain/match_score.dart';
@@ -135,6 +136,9 @@ class _CosmicOrbState extends State<CosmicOrb> {
 }
 
 class _BlackHolePainter extends CustomPainter {
+  /// Cached static sphere + atmosphere glow, keyed by size/mood/playing state.
+  static final Map<String, ui.Picture> _staticCache = <String, ui.Picture>{};
+
   _BlackHolePainter({
     required this.time,
     required this.playing,
@@ -167,7 +171,20 @@ class _BlackHolePainter extends CustomPainter {
     const tilt = -0.3;
     final accent = _moodAccent(mood);
 
-    _drawAmbient(canvas, center, radius, t, energy, accent);
+    // Pre-render the static sphere + atmosphere glow into a cached picture so
+    // the heavy gradients are not redrawn on every frame.
+    final staticKey =
+        '${size.width.round()}x${size.height.round()}_${playing}_$mood';
+    var staticPicture = _staticCache[staticKey];
+    if (staticPicture == null) {
+      final recorder = ui.PictureRecorder();
+      final staticCanvas = Canvas(recorder);
+      _drawStatic(staticCanvas, center, radius, horizon, energy, accent);
+      staticPicture = recorder.endRecording();
+      _staticCache[staticKey] = staticPicture;
+    }
+    canvas.drawPicture(staticPicture);
+
     _drawAccretionDisk(
       canvas,
       center,
@@ -245,6 +262,44 @@ class _BlackHolePainter extends CustomPainter {
               Rect.fromCircle(center: cyanCenter, radius: radius * 0.58),
             )
         ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 16),
+    );
+  }
+
+  void _drawStatic(
+    Canvas canvas,
+    Offset center,
+    double radius,
+    double horizon,
+    double energy,
+    Color accent,
+  ) {
+    // Atmosphere glow (static frame).
+    _drawAmbient(canvas, center, radius, 0, energy, accent);
+    final rect = Rect.fromCircle(center: center, radius: horizon);
+    // Deep, near-black event horizon (static).
+    canvas.drawCircle(
+      center,
+      horizon,
+      Paint()
+        ..shader = const RadialGradient(
+          colors: [_void, _void, Color(0xFF08070F), Color(0xFF15102A)],
+          stops: [0.0, 0.72, 0.92, 1.0],
+        ).createShader(rect),
+    );
+    canvas.drawCircle(
+      center,
+      horizon,
+      Paint()
+        ..shader = RadialGradient(
+          center: const Alignment(-0.3, -0.35),
+          radius: 1.0,
+          colors: [
+            Colors.white.withValues(alpha: 0.05),
+            Colors.transparent,
+            Colors.black.withValues(alpha: 0.55),
+          ],
+          stops: const [0.0, 0.45, 1.0],
+        ).createShader(rect),
     );
   }
 
@@ -500,32 +555,6 @@ class _BlackHolePainter extends CustomPainter {
               Rect.fromCircle(center: center, radius: horizonRadius * 1.24),
             )
         ..maskFilter = MaskFilter.blur(BlurStyle.normal, horizonRadius * 0.14),
-    );
-
-    // Deep, near-black event horizon.
-    canvas.drawCircle(
-      center,
-      horizonRadius,
-      Paint()
-        ..shader = const RadialGradient(
-          colors: [_void, _void, Color(0xFF08070F), Color(0xFF15102A)],
-          stops: [0.0, 0.72, 0.92, 1.0],
-        ).createShader(rect),
-    );
-    canvas.drawCircle(
-      center,
-      horizonRadius,
-      Paint()
-        ..shader = RadialGradient(
-          center: const Alignment(-0.3, -0.35),
-          radius: 1.0,
-          colors: [
-            Colors.white.withValues(alpha: 0.05),
-            Colors.transparent,
-            Colors.black.withValues(alpha: 0.55),
-          ],
-          stops: const [0.0, 0.45, 1.0],
-        ).createShader(rect),
     );
 
     // Photon ring: thin, bright and slightly asymmetric.

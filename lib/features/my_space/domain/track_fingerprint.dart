@@ -113,6 +113,36 @@ bool artistsMatch(String left, String right) {
   return false;
 }
 
+/// `true` only when [candidate] is [wanted] itself or lists it as a joined
+/// artist (`Aarne, Big Baby Tape`, `Aarne feat. ...`, `Aarne & ...`).
+///
+/// A different person whose name merely starts with the wanted name
+/// (`Aarne Pelkonen` for `Aarne`) never matches.
+bool artistCreditMatches(String candidate, String wanted) {
+  final wantedKey = normalizeForMatch(wanted);
+  if (wantedKey.isEmpty) return false;
+  if (normalizeForMatch(candidate) == wantedKey) return true;
+  for (final part in splitArtists(candidate)) {
+    if (normalizeForMatch(part) == wantedKey) return true;
+  }
+  for (final part in splitArtists(wanted)) {
+    if (normalizeForMatch(part) == wantedKey) continue;
+  }
+  // A page name with several artists matches a credit that lists all of them.
+  final wantedParts = splitArtists(wanted)
+      .map(normalizeForMatch)
+      .where((key) => key.isNotEmpty)
+      .toSet();
+  if (wantedParts.length > 1) {
+    final candidateParts = splitArtists(candidate)
+        .map(normalizeForMatch)
+        .where((key) => key.isNotEmpty)
+        .toSet();
+    if (candidateParts.containsAll(wantedParts)) return true;
+  }
+  return false;
+}
+
 /// Primary artist without featured guests, or the same normalised text.
 String primaryArtistKey(String artist) {
   final parts = splitArtists(artist);

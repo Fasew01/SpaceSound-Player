@@ -516,9 +516,11 @@ final class RusMp3Source implements MusicSource {
               receiveTimeout: timeout,
               sendTimeout: timeout,
               validateStatus: (status) => status != null && status < 400,
-              headers: const <String, String>{
+              headers: <String, String>{
                 'User-Agent': NetworkLimits.browserUserAgent,
-                'Accept': 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.5',
+                'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+                'Accept-Language': 'ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7',
+                'Referer': '${uri.scheme}://${uri.host}/',
               },
             ),
           )

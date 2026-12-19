@@ -83,6 +83,7 @@ final class MirrorRepository {
       soundcloud: config.soundcloud,
       ruMp3Mirrors: config.ruMp3Mirrors,
       updatedAt: config.updatedAt,
+      extra: config.extra,
     );
     _cached = filtered;
     _cachedAt = _clock();
@@ -171,7 +172,8 @@ final class MirrorRepository {
       try {
         final entry = await loadCache!();
         if (entry != null) {
-          final parsed = MirrorsConfig.tryParse(entry.body);
+          final parsed = MirrorsConfig.tryParse(entry.body)
+              ?.mergedWithDefaults();
           if (parsed != null) {
             local = parsed;
             final savedAt = entry.savedAt;
@@ -192,7 +194,8 @@ final class MirrorRepository {
     }
 
     try {
-      final asset = MirrorsConfig.tryParse(await loadAsset());
+      final parsedAsset = MirrorsConfig.tryParse(await loadAsset());
+      final asset = parsedAsset?.mergedWithDefaults();
       if (asset != null) {
         _cached = asset;
         _cachedAt = _clock();
@@ -225,7 +228,7 @@ final class MirrorRepository {
           continue;
         }
         final body = response.data?.toString() ?? '';
-        final parsed = MirrorsConfig.tryParse(body);
+        final parsed = MirrorsConfig.tryParse(body)?.mergedWithDefaults();
         if (parsed == null || !parsed.hasMirrors) {
           log?.call('mirror source ${Uri.parse(url).host} invalid JSON');
           continue;

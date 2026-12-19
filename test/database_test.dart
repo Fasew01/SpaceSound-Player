@@ -60,6 +60,57 @@ void main() {
     await db.close();
   });
 
+  test(
+    'like toggle deduplicates old records by normalized title + artist',
+    () async {
+      final db = AppDatabase(NativeDatabase.memory());
+      final likes = LikesRepository(db);
+
+      // Legacy like: lower-case text and another id (reupload / re-import).
+      expect(
+        await likes.toggle(
+          const SourceTrack(
+            source: 'soundcloud',
+            id: 'old-id',
+            title: 'carefree',
+            artist: 'kevin macleod',
+          ),
+        ),
+        isTrue,
+      );
+
+      // A track with a different id and casing is recognised as already liked.
+      const incoming = SourceTrack(
+        source: 'soundcloud',
+        id: 'new-id',
+        title: 'CAREFREE',
+        artist: 'Kevin  MacLeod',
+      );
+      expect(await likes.isLiked(incoming.ref), isFalse);
+      expect(await likes.isTrackLiked(incoming), isTrue);
+
+      // Old-version duplicates: two rows with the same normalized key.
+      await db
+          .into(db.likes)
+          .insert(
+            LikesCompanion.insert(
+              source: 'youtube',
+              sourceId: 'legacy-dup',
+              title: 'Carefree!',
+              artist: 'KEVIN MACLEOD',
+              likedAt: DateTime.now(),
+            ),
+          );
+      expect(await likes.all(), hasLength(2));
+
+      // Toggling unlikes and cleans up every duplicate at once.
+      expect(await likes.toggle(incoming), isFalse);
+      expect(await likes.all(), isEmpty);
+      expect(await likes.isTrackLiked(incoming), isFalse);
+      await db.close();
+    },
+  );
+
   test('migration from an empty version 0 file creates the tables', () async {
     final file = File(p.join(dir.path, 'legacy.sqlite'));
     final raw = sqlite3.open(file.path);

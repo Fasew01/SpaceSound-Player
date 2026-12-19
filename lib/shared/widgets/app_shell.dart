@@ -316,7 +316,9 @@ class _DesktopSidebar extends StatelessWidget {
             Align(
               alignment: collapsed ? Alignment.center : Alignment.centerRight,
               child: IconButton(
-                tooltip: collapsed ? 'Expand' : 'Collapse',
+                tooltip: collapsed
+                    ? AppLocalizations.of(context).sidebarExpand
+                    : AppLocalizations.of(context).sidebarCollapse,
                 icon: Icon(
                   collapsed ? Icons.chevron_right : Icons.chevron_left,
                 ),

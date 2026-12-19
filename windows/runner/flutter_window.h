@@ -2,10 +2,13 @@
 #define RUNNER_FLUTTER_WINDOW_H_
 
 #include <flutter/dart_project.h>
+#include <flutter/encodable_value.h>
 #include <flutter/flutter_view_controller.h>
+#include <flutter/method_channel.h>
 
 #include <memory>
 
+#include "smtc_handler.h"
 #include "win32_window.h"
 
 // A window that does nothing but host a Flutter view.
@@ -23,11 +26,21 @@ class FlutterWindow : public Win32Window {
                          LPARAM const lparam) noexcept override;
 
  private:
+  // Handles one update call from Dart (metadata, status, buttons).
+  void HandleSmtcUpdate(const flutter::EncodableMap& args);
+  // Sends one media key event back to Dart.
+  void SendSmtcButton(const char* name);
+
   // The project to run.
   flutter::DartProject project_;
 
   // The Flutter instance hosted by this window.
   std::unique_ptr<flutter::FlutterViewController> flutter_controller_;
+
+  // Media channel to Dart and the Windows system media session.
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
+      smtc_channel_;
+  std::unique_ptr<SmtcHandler> smtc_;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

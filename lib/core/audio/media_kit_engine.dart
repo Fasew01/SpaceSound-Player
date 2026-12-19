@@ -1,4 +1,4 @@
-import 'dart:async';
+﻿import 'dart:async';
 
 import 'package:media_kit/media_kit.dart';
 import 'package:spacesound/core/audio/audio_engine.dart';
@@ -73,8 +73,21 @@ final class MediaKitAudioEngine implements AudioEngine {
     // Keep the libmpv demuxer cache small so streamed audio cannot fill RAM.
     final native = player.platform;
     if (native is NativePlayer) {
-      await native.setProperty('demuxer-max-bytes', '${20 * 1024 * 1024}');
-      await native.setProperty('demuxer-max-back-bytes', '${20 * 1024 * 1024}');
+      // The audio engine must never allocate a video texture or touch the
+      // window's graphics context: re-opening a track would otherwise flash
+      // the whole window. Force libmpv into audio-only mode.
+      try {
+        await native.setProperty('vo', 'null');
+      } catch (_) {
+        // Older libmpv builds may reject the property; ignore.
+      }
+      try {
+        await native.setProperty('vid', 'no');
+      } catch (_) {
+        // Older libmpv builds may reject the property; ignore.
+      }
+      await native.setProperty('demuxer-max-bytes', '16777216');
+      await native.setProperty('demuxer-max-back-bytes', '16777216');
       final configured = proxy;
       if (configured != null && configured.isEnabled) {
         final scheme = configured.kind == ProxyKind.socks5 ? 'socks5' : 'http';

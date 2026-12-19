@@ -130,6 +130,44 @@ void main() {
       },
     );
 
+    test(
+      'remote partial file merges built-in defaults and keeps extra sections',
+      () async {
+        const remoteWithExtras = '''
+        {
+          "schema_version": 1,
+          "updated_at": "2026-12-16T10:00:00Z",
+          "piped": ["https://piped.remote.example"],
+          "invidious": ["https://inv.remote.example"],
+          "deezer": {"enabled": true},
+          "audius": ["https://audius.example"]
+        }
+        ''';
+        final dio = Dio()
+          ..httpClientAdapter = _FakeAdapter((options) async {
+            return ResponseBody.fromString(remoteWithExtras, 200);
+          });
+        final repository = MirrorRepository(
+          dio: dio,
+          loadAsset: () async => _asset,
+        );
+
+        final config = await repository.load();
+
+        expect(config.piped.single.host, 'piped.remote.example');
+        // Missing known lists are filled from built-in defaults.
+        expect(config.soundcloud, isNotEmpty);
+        expect(config.ruMp3Mirrors, isNotEmpty);
+        // Unknown sections survive untouched.
+        expect(config.extra['deezer'], {'enabled': true});
+        expect(config.extra['audius'], ['https://audius.example']);
+
+        final filtered = await repository.filterLive(config);
+        expect(filtered.extra['deezer'], {'enabled': true});
+        expect(filtered.soundcloud, isNotEmpty);
+      },
+    );
+
     test('uses the built-in snapshot when both remote sources fail', () async {
       final dio = Dio()
         ..httpClientAdapter = _FakeAdapter((options) async {

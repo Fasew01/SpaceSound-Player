@@ -146,6 +146,7 @@ void main() {
           (ref) => (track) async {
             prefetched.add(track);
             await gate.future;
+            return true;
           },
         ),
       ],
@@ -163,6 +164,109 @@ void main() {
 
     gate.complete();
     await Future<void>.delayed(Duration.zero);
+  });
+
+  test('prefetches the next two queue tracks in the background', () async {
+    final prefetched = <TrackRef>[];
+    final gate = Completer<bool>();
+    final tracks = [
+      ..._tracks,
+      const SourceTrack(
+        source: 'soundcloud',
+        id: '3',
+        title: 'Third',
+        artist: 'C',
+      ),
+      const SourceTrack(
+        source: 'soundcloud',
+        id: '4',
+        title: 'Fourth',
+        artist: 'D',
+      ),
+    ];
+    final local = ProviderContainer(
+      overrides: [
+        audioEngineProvider.overrideWithValue(engine),
+        databaseProvider.overrideWithValue(db),
+        streamPrefetcherProvider.overrideWith(
+          (ref) => (track) async {
+            prefetched.add(track);
+            return gate.future;
+          },
+        ),
+      ],
+    );
+    addTearDown(local.dispose);
+
+    final controller = local.read(playbackProvider.notifier);
+    await controller.playAll(tracks);
+
+    expect(prefetched.map((ref) => ref.sourceId), ['2', '3']);
+    expect(local.read(playbackProvider).current?.id, '1');
+    gate.complete(true);
+    await Future<void>.delayed(Duration.zero);
+    // Nothing was removed: the queue is unchanged.
+    expect(local.read(playbackProvider).queue.map((track) => track.id), [
+      '1',
+      '2',
+      '3',
+      '4',
+    ]);
+  });
+
+  test('silently removes an unavailable future track from the queue', () async {
+    final attempts = <String>[];
+    final tracks = [
+      ..._tracks,
+      const SourceTrack(
+        source: 'soundcloud',
+        id: '3',
+        title: 'Third',
+        artist: 'C',
+      ),
+      const SourceTrack(
+        source: 'soundcloud',
+        id: '4',
+        title: 'Fourth',
+        artist: 'D',
+      ),
+      const SourceTrack(
+        source: 'soundcloud',
+        id: '5',
+        title: 'Fifth',
+        artist: 'E',
+      ),
+    ];
+    final local = ProviderContainer(
+      overrides: [
+        audioEngineProvider.overrideWithValue(engine),
+        databaseProvider.overrideWithValue(db),
+        streamPrefetcherProvider.overrideWith(
+          (ref) => (track) async {
+            attempts.add(track.sourceId);
+            return track.sourceId != '2';
+          },
+        ),
+      ],
+    );
+    addTearDown(local.dispose);
+
+    final controller = local.read(playbackProvider.notifier);
+    await controller.playAll(tracks);
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+
+    final state = local.read(playbackProvider);
+    // Current playback is untouched; the dead future track disappeared.
+    expect(state.current?.id, '1');
+    expect(state.playing, isTrue);
+    expect(state.queue.map((track) => track.id), ['1', '3', '4', '5']);
+    expect(state.index, 0);
+    // The shifted tail was warmed again.
+    expect(attempts, containsAll(['2', '3', '4']));
+
+    // The persisted queue is updated too.
+    final saved = await QueueRepository(db).load();
+    expect(saved.map((item) => item.sourceId), ['1', '3', '4', '5']);
   });
 
   test('a stale load cannot overwrite a newer skipped track', () async {

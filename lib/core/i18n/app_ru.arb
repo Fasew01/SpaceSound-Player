@@ -178,7 +178,18 @@
   "plDelete": "Удалить плейлист",
   "plListenAll": "Слушать всё",
   "plEmpty": "Плейлисты пока пусты",
-  "plTracks": "{count} треков",
+  "plTracks": "{count, plural, one{{count} трек} few{{count} трека} many{{count} треков} other{{count} треков}}",
+  "@plTracks": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "sidebarCollapse": "Свернуть",
+  "sidebarExpand": "Развернуть",
+  "settingsMobileDataSaver": "Экономия мобильного трафика",
+  "settingsMobileDataSaverSubtitle": "Понижать битрейт звука на треках от 10 минут",
   "plCreateAction": "Создать",
   "plDeleteAction": "Удалить",
   "plCancel": "Отмена",
@@ -242,5 +253,11 @@
   "settingsDislikedArtists": "Дизлайкнутые артисты",
   "settingsNoLikedArtists": "Пока нет лайкнутых артистов",
   "settingsNoDislikes": "Дизлайков пока нет",
-  "settingsRemove": "Убрать"
+  "settingsRemove": "Убрать",
+  "settingsMinimizeToTray": "Сворачивать в системный трей при закрытии",
+  "settingsMinimizeToTraySubtitle": "Закрытие окна прячет SpaceSound в трей, музыка продолжает играть",
+  "trayOpen": "Открыть SpaceSound",
+  "trayPlayPause": "Играть / Пауза",
+  "trayNext": "Следующий трек",
+  "trayQuit": "Выход"
 }

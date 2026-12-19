@@ -1,4 +1,4 @@
-import 'dart:io' show Platform;
+﻿import 'dart:io' show Platform;
 import 'dart:math' as math;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -16,29 +16,32 @@ import 'package:spacesound/shared/motion/spring_motion.dart';
 import 'package:spacesound/shared/widgets/empty_state.dart';
 import 'package:spacesound/shared/widgets/marquee_text.dart';
 
-/// Opens the playback queue as a bottom sheet above the player.
+/// Opens the unified playback queue as a bottom sheet above the player.
 ///
 /// `useRootNavigator` makes the sheet appear over the fullscreen player on
-/// Android, not inside the player route.
+/// Android, not inside the player route. All queue buttons use this one sheet
+/// and it always shows the live unified queue of the player.
 void openQueueSheet(BuildContext context) {
-  final container = ProviderScope.containerOf(context, listen: false);
-  final state = container.read(playbackProvider);
   showModalBottomSheet<void>(
     context: context,
     useRootNavigator: true,
-    builder: (sheetContext) => QueueBottomSheet(tracks: state.queue),
+    builder: (sheetContext) => const QueueBottomSheet(),
   );
 }
 
-/// Bottom sheet with the current queue tracks.
-class QueueBottomSheet extends StatelessWidget {
-  const QueueBottomSheet({super.key, required this.tracks});
-
-  final List<SourceTrack> tracks;
+/// Bottom sheet with the live unified queue tracks.
+class QueueBottomSheet extends ConsumerWidget {
+  /// Creates the queue sheet.
+  const QueueBottomSheet({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
+    final playback = ref.watch(
+      playbackProvider.select((s) => (s.queue, s.index, s.pending)),
+    );
+    final tracks = playback.$1;
+    final currentIndex = playback.$3 ? -1 : playback.$2;
     return SafeArea(
       top: false,
       child: tracks.isEmpty
@@ -61,19 +64,24 @@ class QueueBottomSheet extends StatelessWidget {
                     style: Theme.of(context).textTheme.titleMedium,
                   ),
                 ),
-                for (final track in tracks)
+                for (var i = 0; i < tracks.length; i++)
                   ListTile(
+                    selected: i == currentIndex,
                     leading: CoverArt(
-                      url: track.artworkUrl,
+                      url: tracks[i].artworkUrl,
                       size: 40,
                       radius: 8,
                     ),
                     title: Text(
-                      track.title,
+                      tracks[i].title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
-                    subtitle: ArtistLink(artist: track.artist, maxLines: 1),
+                    subtitle: ArtistLink(artist: tracks[i].artist, maxLines: 1),
+                    onTap: () {
+                      ref.read(playbackProvider.notifier).playAt(i);
+                      Navigator.of(context).pop();
+                    },
                   ),
               ],
             ),
@@ -100,6 +108,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       playbackProvider.select(
         (s) => (
           s.current,
+          s.displayTrack,
           s.playing,
           s.duration,
           s.processing,
@@ -113,29 +122,40 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
           s.wave,
           s.seekSerial,
           s.connectionLost,
+          s.pending,
         ),
       ),
     );
-    final current = view.$1;
+    final displayTrack = view.$2;
     final state = PlaybackSnapshot(
-      queue: current == null ? const <SourceTrack>[] : <SourceTrack>[current],
-      playing: view.$2,
-      duration: view.$3,
-      processing: view.$4,
-      liked: view.$5,
-      disliked: view.$6,
-      error: view.$7,
-      repeat: view.$8,
-      shuffle: view.$9,
-      sleepTimer: view.$10,
-      sleepTimerRemaining: view.$11,
-      wave: view.$12,
-      seekSerial: view.$13,
-      connectionLost: view.$14,
+      queue: displayTrack == null
+          ? const <SourceTrack>[]
+          : <SourceTrack>[displayTrack],
+      playing: view.$3,
+      duration: view.$4,
+      processing: view.$5,
+      liked: view.$6,
+      disliked: view.$7,
+      error: view.$8,
+      repeat: view.$9,
+      shuffle: view.$10,
+      sleepTimer: view.$11,
+      sleepTimerRemaining: view.$12,
+      wave: view.$13,
+      seekSerial: view.$14,
+      connectionLost: view.$15,
+      pending: view.$16,
     );
-    final track = state.current;
+    final track = state.displayTrack ?? displayTrack;
     final notifier = ref.read(playbackProvider.notifier);
     final colors = Theme.of(context).colorScheme;
+
+    if (track == null && state.pending) {
+      return Scaffold(
+        appBar: AppBar(title: Text(l10n.playerNowPlaying)),
+        body: const Center(child: CircularProgressIndicator()),
+      );
+    }
 
     if (track == null) {
       return Scaffold(
@@ -433,8 +453,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                         url: track.artworkUrl,
                         size: side,
                         radius: 24,
-                        memCacheWidth: 500,
-                        memCacheHeight: 500,
+                        memCacheWidth: 512,
+                        memCacheHeight: 512,
                       ),
                     );
                   },
@@ -506,7 +526,13 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                 child: IconButton.filled(
                   tooltip: state.playing ? l10n.playerPause : l10n.playerPlay,
                   iconSize: 42,
-                  icon: _PlayIcon(playing: state.playing, size: 42),
+                  icon: state.pending
+                      ? const SizedBox(
+                          width: 24,
+                          height: 24,
+                          child: CircularProgressIndicator(strokeWidth: 2.5),
+                        )
+                      : _PlayIcon(playing: state.playing, size: 42),
                   onPressed: notifier.togglePlay,
                 ),
               ),
@@ -759,8 +785,8 @@ class _HoverCoverState extends State<_HoverCover> {
                   url: widget.track.artworkUrl,
                   size: widget.size,
                   radius: 0,
-                  memCacheWidth: 640,
-                  memCacheHeight: 640,
+                  memCacheWidth: 512,
+                  memCacheHeight: 512,
                 ),
               ),
             ),
@@ -823,6 +849,7 @@ class _HoverCoverState extends State<_HoverCover> {
                               SizedBox(width: playGap),
                               _CoverPlayButton(
                                 playing: state.playing,
+                                pending: state.pending,
                                 size: playSize,
                                 tooltip: state.playing
                                     ? l10n.playerPause
@@ -990,12 +1017,14 @@ class _CoverAction extends StatelessWidget {
 class _CoverPlayButton extends StatelessWidget {
   const _CoverPlayButton({
     required this.playing,
+    this.pending = false,
     required this.size,
     required this.tooltip,
     required this.onPressed,
   });
 
   final bool playing;
+  final bool pending;
   final double size;
   final String tooltip;
   final VoidCallback onPressed;
@@ -1037,17 +1066,26 @@ class _CoverPlayButton extends StatelessWidget {
             Colors.black.withValues(alpha: 0.55),
           ),
         ),
-        icon: AnimatedSwitcher(
-          duration: Motion.quick,
-          switchInCurve: Motion.spring,
-          switchOutCurve: Motion.settle,
-          transitionBuilder: (child, animation) =>
-              ScaleTransition(scale: animation, child: child),
-          child: Icon(
-            playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
-            key: ValueKey(playing),
-          ),
-        ),
+        icon: pending
+            ? SizedBox(
+                width: size * 0.46,
+                height: size * 0.46,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2.5,
+                  color: colors.onPrimary,
+                ),
+              )
+            : AnimatedSwitcher(
+                duration: Motion.quick,
+                switchInCurve: Motion.spring,
+                switchOutCurve: Motion.settle,
+                transitionBuilder: (child, animation) =>
+                    ScaleTransition(scale: animation, child: child),
+                child: Icon(
+                  playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                  key: ValueKey(playing),
+                ),
+              ),
         onPressed: onPressed,
       ),
     );

@@ -1614,16 +1614,6 @@ final class MySpaceController extends Notifier<MySpaceState> {
       _logWarning('radio sources unavailable: $error');
       return;
     }
-    RecommendationSourceEntry? entry;
-    for (final candidate in sources) {
-      if (candidate.radioLoader != null) {
-        entry = candidate;
-        break;
-      }
-    }
-    final loader = entry?.radioLoader;
-    if (loader == null) return;
-
     final seedIds = <String>[];
     void addSeed(String source, String id) {
       if (source != 'youtube' || id.isEmpty) return;
@@ -1639,22 +1629,67 @@ final class MySpaceController extends Notifier<MySpaceState> {
     for (final item in history.take(2)) {
       addSeed(item.source, item.sourceId);
     }
-    if (seedIds.isEmpty) return;
-    var loaded = 0;
-    for (final id in seedIds.take(2)) {
-      try {
-        final tracks = await loader(id).timeout(const Duration(seconds: 4));
-        if (tracks.isEmpty) continue;
-        loaded += await _addScored(
-          tracks,
-          russianContext: state.language == LanguageFilter.ru,
-          fromRadio: true,
-        );
-        if (loaded >= 20) break;
-      } catch (error) {
-        // Radio is an enhancement; search still builds the wave.
-        _logWarning('radio failed for seed $id: $error');
+
+    final seedArtists = <String>[];
+    void addArtist(String raw) {
+      final name = raw.trim();
+      if (name.isEmpty) return;
+      final key = normalizeText(name);
+      if (seedArtists.any((existing) => normalizeText(existing) == key)) {
+        return;
       }
+      seedArtists.add(name);
+    }
+
+    for (final like in likes.take(3)) {
+      addArtist(like.artist);
+    }
+    for (final item in history.take(3)) {
+      addArtist(item.artist);
+    }
+    const maxPerSource = 20;
+    final russianContext = state.language == LanguageFilter.ru;
+
+    Future<int> runSeeds(
+      Future<List<SourceTrack>> Function(String seed) loader,
+      List<String> seeds,
+    ) async {
+      var loaded = 0;
+      for (final seed in seeds.take(2)) {
+        try {
+          final tracks = await loader(seed).timeout(const Duration(seconds: 4));
+          if (tracks.isEmpty) continue;
+          loaded += await _addScored(
+            tracks,
+            russianContext: russianContext,
+            fromRadio: true,
+          );
+          if (loaded >= maxPerSource) break;
+        } catch (error) {
+          // One graph node failing must not stop the rest of the cascade.
+          _logWarning('radio failed for seed $seed: $error');
+        }
+      }
+      return loaded;
+    }
+
+    // Cascade: InnerTube radio -> Piped relatedStreams -> Deezer artist graph.
+    // SoundCloud stays last in the regular search flow.
+    for (final entry in sources) {
+      var loaded = 0;
+      if (entry.radioLoader != null && seedIds.isNotEmpty) {
+        loaded += await runSeeds(entry.radioLoader!, seedIds);
+      }
+      if (loaded == 0 && entry.relatedLoader != null && seedIds.isNotEmpty) {
+        loaded += await runSeeds(entry.relatedLoader!, seedIds);
+      }
+      if (loaded == 0 &&
+          entry.artistRadioLoader != null &&
+          seedArtists.isNotEmpty) {
+        loaded += await runSeeds(entry.artistRadioLoader!, seedArtists);
+      }
+      if (loaded > 0) return;
+      if (entry.kind == RecommendationSourceKind.soundcloud) return;
     }
   }
 

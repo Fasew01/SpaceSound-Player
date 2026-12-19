@@ -71,34 +71,81 @@ final class PipedSource implements MusicSource {
     final out = <SourceTrack>[];
     for (final raw in items) {
       if (raw is! Map) continue;
-      final map = raw.cast<String, dynamic>();
-      final url = map['url']?.toString() ?? '';
-      final videoId = _videoIdFromUrl(url);
-      if (videoId == null) continue;
-      final title = map['title']?.toString() ?? '';
-      final uploader =
-          (map['uploaderName'] ?? map['uploader'] ?? map['author'])
-              ?.toString() ??
-          '';
-      final durationRaw = map['duration'];
-      final seconds = durationRaw is num
-          ? durationRaw.toInt()
-          : int.tryParse('$durationRaw') ?? 0;
-      final thumb = map['thumbnail']?.toString();
-      out.add(
-        SourceTrack(
-          source: 'youtube',
-          id: videoId,
-          title: title,
-          artist: uploader,
-          duration: Duration(seconds: seconds),
-          artworkUrl: upgradeYouTubeThumbnail(thumb, videoId: videoId),
-          isPreview: false,
-        ),
-      );
+      final track = _trackFromItem(raw.cast<String, dynamic>());
+      if (track == null) continue;
+      out.add(track);
       if (out.length >= limit) break;
     }
     return out;
+  }
+
+  /// Loads the `relatedStreams` graph of [videoId] from the first answering
+  /// Piped mirror. Used as the first recommendation cascade after InnerTube.
+  Future<List<SourceTrack>> fetchRelated(
+    String videoId, {
+    int limit = 25,
+  }) async {
+    if (videoId.isEmpty || instances.isEmpty) return const <SourceTrack>[];
+    Object? lastError;
+    for (final base in instances) {
+      try {
+        final tracks = await _relatedOne(base, videoId, limit);
+        if (tracks.isNotEmpty) return tracks;
+      } catch (error) {
+        lastError = error;
+        log?.call('piped related ${base.host} failed: $error');
+      }
+    }
+    if (lastError != null) {
+      log?.call('piped related exhausted for $videoId: $lastError');
+    }
+    return const <SourceTrack>[];
+  }
+
+  Future<List<SourceTrack>> _relatedOne(
+    Uri base,
+    String videoId,
+    int limit,
+  ) async {
+    final response = await dio.get<dynamic>('${_base(base)}/streams/$videoId');
+    final data = response.data;
+    if (data is! Map) return const <SourceTrack>[];
+    final related = data['relatedStreams'];
+    if (related is! List) return const <SourceTrack>[];
+    final out = <SourceTrack>[];
+    for (final raw in related) {
+      if (raw is! Map) continue;
+      final track = _trackFromItem(raw.cast<String, dynamic>());
+      if (track == null) continue;
+      out.add(track);
+      if (out.length >= limit) break;
+    }
+    return out;
+  }
+
+  SourceTrack? _trackFromItem(Map<String, dynamic> map) {
+    final url = map['url']?.toString() ?? '';
+    final videoId = _videoIdFromUrl(url);
+    if (videoId == null) return null;
+    final title = map['title']?.toString() ?? '';
+    if (title.isEmpty) return null;
+    final uploader =
+        (map['uploaderName'] ?? map['uploader'] ?? map['author'])?.toString() ??
+        '';
+    final durationRaw = map['duration'];
+    final seconds = durationRaw is num
+        ? durationRaw.toInt()
+        : int.tryParse('$durationRaw') ?? 0;
+    final thumb = map['thumbnail']?.toString();
+    return SourceTrack(
+      source: 'youtube',
+      id: videoId,
+      title: title,
+      artist: uploader,
+      duration: Duration(seconds: seconds),
+      artworkUrl: upgradeYouTubeThumbnail(thumb, videoId: videoId),
+      isPreview: false,
+    );
   }
 
   @override

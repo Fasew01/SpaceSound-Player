@@ -31,6 +31,13 @@ final class HistoryRepository {
             ..limit(limit))
           .get();
 
+  /// Removes every history row of one track (used when it failed to play).
+  Future<void> remove(String source, String sourceId) =>
+      (_db.delete(_db.historyEntries)..where(
+            (row) => row.source.equals(source) & row.sourceId.equals(sourceId),
+          ))
+          .go();
+
   /// Removes the whole history.
   Future<void> clear() => _db.delete(_db.historyEntries).go();
 }
@@ -42,15 +49,36 @@ final class LikesRepository {
 
   final AppDatabase _db;
 
+  static String _likeKey(String title, String artist) =>
+      '${normalizeForMatch(title)}|${normalizeForMatch(artist)}';
+
+  Future<List<Like>> _matchingLikes(SourceTrack track) async {
+    final rows = await _db.select(_db.likes).get();
+    final wanted = _likeKey(track.title, track.artist);
+    return [
+      for (final row in rows)
+        if ((row.source == track.source && row.sourceId == track.id) ||
+            _likeKey(row.title, row.artist) == wanted)
+          row,
+    ];
+  }
+
   /// Adds the track to likes or removes it. Returns the new state.
+  ///
+  /// Matching is done by source id and by the normalized `title + artist`
+  /// key, so old likes saved with lower-case text or another id are treated
+  /// as the same track and any duplicates are cleaned up on toggle.
   Future<bool> toggle(SourceTrack track) async {
-    final liked = await isLiked(track.ref);
-    if (liked) {
-      await (_db.delete(_db.likes)..where(
-            (row) =>
-                row.source.equals(track.source) & row.sourceId.equals(track.id),
-          ))
-          .go();
+    final matches = await _matchingLikes(track);
+    if (matches.isNotEmpty) {
+      for (final row in matches) {
+        await (_db.delete(_db.likes)..where(
+              (like) =>
+                  like.source.equals(row.source) &
+                  like.sourceId.equals(row.sourceId),
+            ))
+            .go();
+      }
       return false;
     }
     // A like removes any dislike of the same track and its reuploads.
@@ -85,18 +113,34 @@ final class LikesRepository {
           .write(LikesCompanion(artworkUrl: Value(url)));
 
   /// `true` when the track is liked.
-  Future<bool> isLiked(TrackRef ref) async {
-    final row =
-        await (_db.select(_db.likes)
-              ..where(
-                (row) =>
-                    row.source.equals(ref.source) &
-                    row.sourceId.equals(ref.sourceId),
-              )
-              ..limit(1))
-            .getSingleOrNull();
-    return row != null;
+  ///
+  /// When [title] and [artist] are given, a like with the same normalized
+  /// `title + artist` key also counts even if its id differs.
+  Future<bool> isLiked(TrackRef ref, {String? title, String? artist}) async {
+    if (title == null || artist == null) {
+      final row =
+          await (_db.select(_db.likes)
+                ..where(
+                  (row) =>
+                      row.source.equals(ref.source) &
+                      row.sourceId.equals(ref.sourceId),
+                )
+                ..limit(1))
+              .getSingleOrNull();
+      return row != null;
+    }
+    final rows = await _db.select(_db.likes).get();
+    final wanted = _likeKey(title, artist);
+    return rows.any(
+      (row) =>
+          (row.source == ref.source && row.sourceId == ref.sourceId) ||
+          _likeKey(row.title, row.artist) == wanted,
+    );
   }
+
+  /// `true` when [track] is liked by id or normalized title + artist.
+  Future<bool> isTrackLiked(SourceTrack track) =>
+      isLiked(track.ref, title: track.title, artist: track.artist);
 
   /// Newest likes first.
   Future<List<Like>> all() => (_db.select(
