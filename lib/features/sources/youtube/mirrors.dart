@@ -10,6 +10,7 @@ final class MirrorsConfig {
     required this.piped,
     required this.invidious,
     this.soundcloud = const <Uri>[],
+    this.ruMp3Mirrors = const <Uri>[],
     this.updatedAt,
   });
 
@@ -18,6 +19,7 @@ final class MirrorsConfig {
     piped: <Uri>[],
     invidious: <Uri>[],
     soundcloud: <Uri>[],
+    ruMp3Mirrors: <Uri>[],
   );
 
   /// Built-in fallback mirrors, used when `mirrors.json` is unavailable.
@@ -39,6 +41,10 @@ final class MirrorsConfig {
       Uri.parse('https://api.allorigins.win/raw?url='),
       Uri.parse('https://api.codetabs.com/v1/proxy?quest='),
     ],
+    ruMp3Mirrors: [
+      Uri.parse('https://hitmotop.com'),
+      Uri.parse('https://muzofond.fm'),
+    ],
   );
 
   /// Piped API base addresses.
@@ -50,6 +56,9 @@ final class MirrorsConfig {
   /// SoundCloud proxy prefixes / mirrors. A target URL is appended to the
   /// prefix (URL-encoded), or replaces a `{url}` placeholder when present.
   final List<Uri> soundcloud;
+
+  /// Open Russian MP3 servers (RusMp3Source), usable without a VPN.
+  final List<Uri> ruMp3Mirrors;
 
   /// Timestamp from the file, if present.
   final DateTime? updatedAt;
@@ -70,11 +79,18 @@ final class MirrorsConfig {
       final piped = _uris(json['piped']);
       final invidious = _uris(json['invidious']);
       final soundcloud = _uris(json['soundcloud']);
-      if (piped.isEmpty && invidious.isEmpty && soundcloud.isEmpty) return null;
+      final ruMp3 = _uris(json['ru_mp3_mirrors']);
+      if (piped.isEmpty &&
+          invidious.isEmpty &&
+          soundcloud.isEmpty &&
+          ruMp3.isEmpty) {
+        return null;
+      }
       return MirrorsConfig(
         piped: piped,
         invidious: invidious,
         soundcloud: soundcloud,
+        ruMp3Mirrors: ruMp3,
         updatedAt: DateTime.tryParse('${json['updated_at'] ?? ''}'),
       );
     } on FormatException {

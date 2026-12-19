@@ -5,6 +5,7 @@ import 'package:audio_service/audio_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:spacesound/core/audio/audio_engine.dart';
 import 'package:spacesound/core/audio/media_handler.dart';
+import 'package:spacesound/core/audio/stream_resolution.dart';
 import 'package:spacesound/core/config/network_limits.dart';
 import 'package:spacesound/core/providers/app_providers.dart';
 import 'package:spacesound/core/providers/audio_providers.dart';
@@ -47,6 +48,7 @@ final class PlaybackSnapshot {
     this.muted = false,
     this.disliked = false,
     this.seekSerial = 0,
+    this.connectionLost = false,
   });
 
   /// Tracks in play order.
@@ -100,6 +102,9 @@ final class PlaybackSnapshot {
   /// Increments on every manual seek, so lyrics can reset their scroll state.
   final int seekSerial;
 
+  /// `true` when auto-advance stopped because no source works (no network).
+  final bool connectionLost;
+
   /// Current track, if any.
   SourceTrack? get current =>
       queue.isEmpty || index >= queue.length ? null : queue[index];
@@ -132,6 +137,7 @@ final class PlaybackSnapshot {
     double? volume,
     bool? muted,
     int? seekSerial,
+    bool? connectionLost,
   }) {
     return PlaybackSnapshot(
       queue: queue ?? this.queue,
@@ -153,6 +159,7 @@ final class PlaybackSnapshot {
       volume: volume ?? this.volume,
       muted: muted ?? this.muted,
       seekSerial: seekSerial ?? this.seekSerial,
+      connectionLost: connectionLost ?? this.connectionLost,
     );
   }
 }
@@ -174,11 +181,28 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
   DateTime? _sleepEndsAt;
   Timer? _errorTimer;
   Timer? _startWatchdog;
-  int _stallRetries = 0;
   Stopwatch? _trackWatch;
   bool _playingLogged = false;
   bool _loadingStream = false;
   bool _playRequested = false;
+
+  /// Sources already tried for the current track (failed load or 3 s start).
+  final Set<String> _triedSources = <String>{};
+  final Set<String> _retriedSources = <String>{};
+  String? _currentSource;
+  String? _preloadedKey;
+  _PreloadedNext? _preloadedNext;
+
+  /// Tracks whose every source failed in a row. Three in a row stop playback.
+  int _consecutiveFailedTracks = 0;
+
+  /// Mid-stream recovery protection: at most 2 attempts per track, and never
+  /// a second attempt within 3 seconds after a recovery.
+  int _recoveryAttempts = 0;
+  DateTime? _lastRecoveryAt;
+
+  /// Keys of tracks marked unavailable after failed recovery.
+  final Set<String> _unavailableKeys = <String>{};
 
   /// Generation token for [_loadCurrent]. Every async step checks it so a
   /// slow load from a skipped track can never overwrite the active one.
@@ -844,7 +868,12 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
     // A new track resets stale data: position, like flag and error.
     _cancelErrorTimer();
     _cancelStartWatchdog();
-    _stallRetries = 0;
+    _triedSources.clear();
+    _retriedSources.clear();
+    _currentSource = null;
+    _preloadedKey = null;
+    _recoveryAttempts = 0;
+    _lastRecoveryAt = null;
     _trackWatch = Stopwatch()..start();
     _playingLogged = false;
     _loadingStream = true;
@@ -858,6 +887,7 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
       liked: false,
       disliked: false,
       clearError: true,
+      connectionLost: false,
     );
     _listenTracker.startTrack(track, duration: track.duration);
     final engine = await _ensureEngine();
@@ -865,11 +895,17 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
     try {
       await engine.stop();
       if (!_isCurrentLoad(token, track, queueIndex)) return;
-      await _loadWithRetry(engine, track, token);
-      if (!_isCurrentLoad(token, track, queueIndex)) return;
+      final loaded = await _loadFirstAvailableSource(
+        engine,
+        track,
+        token,
+        queueIndex,
+      );
+      if (!loaded || !_isCurrentLoad(token, track, queueIndex)) return;
       _log(
         'track start: ${track.source}:${track.id} load done in '
-        '${_trackWatch?.elapsedMilliseconds ?? 0} ms',
+        '${_trackWatch?.elapsedMilliseconds ?? 0} ms '
+        'source=$_currentSource',
       );
       // Only playing events from the new load count: a stale `true` emitted
       // by the previous media before the engine stopped must not log a false
@@ -884,6 +920,10 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
       );
       state = state.copyWith(playing: true);
       _syncPlaybackState(playing: true);
+      // Publish metadata immediately after the play request: the system
+      // notification (Android) and SMTC (Windows) update even when the app
+      // is in the background.
+      _publishMediaItem(track);
       _armStartWatchdog(token, track, queueIndex);
       _prefetchNext();
     } catch (error) {
@@ -893,32 +933,8 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
       if (error is LoadCancelledException) {
         return;
       }
-      _showError('$error');
-      // Keep the failed track in the queue so lists and the wave never blink
-      // or lose an entry; just move playback to the next track.
-      if (state.index + 1 < state.queue.length) {
-        state = state.copyWith(index: state.index + 1, position: Duration.zero);
-        await _loadCurrent();
-      } else {
-        state = state.copyWith(playing: false);
-      }
+      await _onTrackExhausted(token, track, queueIndex, reason: '$error');
       return;
-    }
-    try {
-      final handler = ref.read(mediaHandlerProvider);
-      handler?.mediaItem.add(
-        MediaItem(
-          id: track.ref.toString(),
-          title: track.title,
-          artist: track.artist,
-          artUri: track.artworkUrl != null
-              ? Uri.tryParse(track.artworkUrl!)
-              : null,
-          duration: track.duration ?? state.duration,
-        ),
-      );
-    } catch (_) {
-      // Media handler is not available in tests.
     }
     _syncPlaybackState(
       position: Duration.zero,
@@ -943,16 +959,216 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
     _syncPlaybackState();
   }
 
+  /// Resolves a stream for [track], skipping already failed [exclude] sources.
+  ///
+  /// A stream that was preloaded for this track is reused once.
+  Future<ResolvedStream> _resolveTrackStream(
+    SourceTrack track, {
+    Set<String> exclude = const <String>{},
+  }) async {
+    final key = '${track.source}:${track.id}';
+    if (exclude.isEmpty && _preloadedNext?.key == key) {
+      final pre = _preloadedNext!;
+      _preloadedNext = null;
+      _log('track start: using preloaded source ${pre.stream.source}');
+      return pre.stream;
+    }
+    return ref.read(sourcedStreamResolverProvider)(track.ref, exclude: exclude);
+  }
+
+  /// Loads the first working source for [track], trying every fallback.
+  Future<bool> _loadFirstAvailableSource(
+    AudioEngine engine,
+    SourceTrack track,
+    int token,
+    int queueIndex,
+  ) async {
+    while (true) {
+      if (!_isCurrentLoad(token, track, queueIndex)) return false;
+      final ResolvedStream resolved;
+      try {
+        resolved = await _resolveTrackStream(track, exclude: _triedSources);
+      } catch (error) {
+        if (!_isCurrentLoad(token, track, queueIndex)) return false;
+        await _onTrackExhausted(token, track, queueIndex, reason: '$error');
+        return false;
+      }
+      if (!_isCurrentLoad(token, track, queueIndex)) return false;
+      if (_triedSources.contains(resolved.source)) {
+        await _onTrackExhausted(
+          token,
+          track,
+          queueIndex,
+          reason: 'No other audio source',
+        );
+        return false;
+      }
+      _currentSource = resolved.source;
+      final ok = await _loadResolved(
+        engine,
+        track,
+        resolved,
+        token,
+        allowSameRetry: true,
+      );
+      if (!_isCurrentLoad(token, track, queueIndex)) return false;
+      if (ok) return true;
+      // This source is broken: remember it and try every other source.
+      _triedSources.add(resolved.source);
+      if (_currentSource != null) _triedSources.add(_currentSource!);
+      _log(
+        'track retry: ${track.source}:${track.id} source '
+        '${resolved.source} failed, trying next source',
+      );
+    }
+  }
+
+  /// Loads [resolved] into the engine; on failure retries once with a fresh
+  /// URL from the same source before the caller moves to the next source.
+  Future<bool> _loadResolved(
+    AudioEngine engine,
+    SourceTrack track,
+    ResolvedStream resolved,
+    int token, {
+    required bool allowSameRetry,
+  }) async {
+    try {
+      await engine
+          .loadPrepared(track.ref, resolved.uri)
+          .timeout(NetworkLimits.streamLoadTimeout);
+      return true;
+    } catch (error) {
+      if (token != _loadToken || error is LoadCancelledException) return false;
+      _evictStreamCache(track.ref);
+      if (!allowSameRetry || _retriedSources.contains(resolved.source)) {
+        _log(
+          'track failed: ${track.source}:${track.id} load '
+          '${resolved.source} failed: $error',
+        );
+        return false;
+      }
+      _retriedSources.add(resolved.source);
+      _log(
+        'track retry: ${track.source}:${track.id} fresh URL from '
+        '${resolved.source}: $error',
+      );
+      try {
+        await engine.stop();
+        if (token != _loadToken) return false;
+        final fresh = await _resolveTrackStream(track, exclude: _triedSources);
+        _currentSource = fresh.source;
+        await engine
+            .loadPrepared(track.ref, fresh.uri)
+            .timeout(NetworkLimits.streamRetryTimeout);
+        return true;
+      } catch (retryError) {
+        if (token != _loadToken) return false;
+        _log(
+          'track retry: ${track.source}:${track.id} failed again: $retryError',
+        );
+        return false;
+      }
+    }
+  }
+
+  /// Switches the current track to the next untried source and starts it.
+  Future<void> _switchToNextSource(
+    AudioEngine engine,
+    SourceTrack track,
+    int token,
+    int queueIndex,
+  ) async {
+    while (true) {
+      if (!_isCurrentLoad(token, track, queueIndex)) return;
+      final ResolvedStream next;
+      try {
+        next = await _resolveTrackStream(track, exclude: _triedSources);
+      } catch (error) {
+        if (!_isCurrentLoad(token, track, queueIndex)) return;
+        await _onTrackExhausted(token, track, queueIndex, reason: '$error');
+        return;
+      }
+      if (!_isCurrentLoad(token, track, queueIndex)) return;
+      if (_triedSources.contains(next.source)) {
+        await _onTrackExhausted(
+          token,
+          track,
+          queueIndex,
+          reason: 'No other audio source',
+        );
+        return;
+      }
+      _currentSource = next.source;
+      _loadingStream = true;
+      _playRequested = false;
+      try {
+        await engine.stop();
+        if (!_isCurrentLoad(token, track, queueIndex)) return;
+        await engine
+            .loadPrepared(track.ref, next.uri)
+            .timeout(NetworkLimits.streamLoadTimeout);
+        if (!_isCurrentLoad(token, track, queueIndex)) return;
+        _loadingStream = false;
+        _playRequested = true;
+        await engine.play();
+        if (!_isCurrentLoad(token, track, queueIndex)) return;
+        _log(
+          'track start: ${track.source}:${track.id} play requested in '
+          '${_trackWatch?.elapsedMilliseconds ?? 0} ms source=${next.source}',
+        );
+        state = state.copyWith(
+          playing: true,
+          processing: ProcessingState.loading,
+        );
+        _syncPlaybackState(playing: true);
+        _armStartWatchdog(token, track, queueIndex);
+        return;
+      } catch (error) {
+        if (!_isCurrentLoad(token, track, queueIndex)) return;
+        _loadingStream = false;
+        _playRequested = false;
+        if (error is LoadCancelledException) return;
+        _evictStreamCache(track.ref);
+        _triedSources.add(next.source);
+        _log(
+          'track retry: ${track.source}:${track.id} source '
+          '${next.source} failed: $error',
+        );
+      }
+    }
+  }
+
+  void _publishMediaItem(SourceTrack track) {
+    try {
+      final handler = ref.read(mediaHandlerProvider);
+      handler?.mediaItem.add(
+        MediaItem(
+          id: track.ref.toString(),
+          title: track.title,
+          artist: track.artist,
+          album: track.album,
+          artUri: track.artworkUrl != null
+              ? Uri.tryParse(track.artworkUrl!)
+              : null,
+          duration: track.duration ?? state.duration,
+          extras: <String, dynamic>{'source': track.source, 'id': track.id},
+        ),
+      );
+    } catch (_) {
+      // Media handler is not available in tests.
+    }
+  }
+
   void _cancelStartWatchdog() {
     _startWatchdog?.cancel();
     _startWatchdog = null;
   }
 
-  /// Starts the stall timer only after play was requested. It is cancelled on
-  /// the first playing event or audible position update.
+  /// Starts the 3-second start timer only after play was requested. It is
+  /// cancelled on the first playing event or audible position update.
   void _armStartWatchdog(int token, SourceTrack track, int queueIndex) {
     _cancelStartWatchdog();
-    _startWatchdog = Timer(NetworkLimits.startupWatchdog, () {
+    _startWatchdog = Timer(NetworkLimits.streamStartTimeout, () {
       if (!_isCurrentLoad(token, track, queueIndex)) return;
       if (_playingLogged) return;
       unawaited(_handleStartupStall(token, track, queueIndex));
@@ -967,53 +1183,62 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
     if (!_isCurrentLoad(token, track, queueIndex) || _playingLogged) return;
     final engine = _engine;
     if (engine == null) return;
-    if (_stallRetries >= 1) {
-      _log('track stall: ${track.source}:${track.id} did not start, skipping');
-      await _dropCurrentAndAdvance(token, track, queueIndex, 'Stream stalled');
+    // A stream that breaks within 3 seconds after a recovery must not loop:
+    // stop recovery attempts and move to the next track.
+    final lastRecovery = _lastRecoveryAt;
+    if (lastRecovery != null &&
+        DateTime.now().difference(lastRecovery) < const Duration(seconds: 3)) {
+      _log(
+        'recovery: ${track.source}:${track.id} stalled right after recovery, '
+        'skipping',
+      );
+      await _markUnavailableAndNext(track);
       return;
     }
-    _stallRetries++;
-    _log(
-      'track retry: ${track.source}:${track.id} after startup stall '
-      '(${_trackWatch?.elapsedMilliseconds ?? 0} ms)',
-    );
+    final failed = _currentSource;
+    if (failed != null) _triedSources.add(failed);
     _evictStreamCache(track.ref);
-    _loadingStream = true;
-    _playRequested = false;
-    try {
-      await engine.stop();
-      if (!_isCurrentLoad(token, track, queueIndex)) return;
-      await _loadWithRetry(engine, track, token);
-      if (!_isCurrentLoad(token, track, queueIndex)) return;
-      _loadingStream = false;
-      _playRequested = true;
-      await engine.play();
-      if (!_isCurrentLoad(token, track, queueIndex)) return;
-      _log(
-        'track start: ${track.source}:${track.id} play requested in '
-        '${_trackWatch?.elapsedMilliseconds ?? 0} ms',
-      );
-      state = state.copyWith(playing: true);
-      _syncPlaybackState(playing: true);
-      _armStartWatchdog(token, track, queueIndex);
-    } catch (error) {
-      if (!_isCurrentLoad(token, track, queueIndex)) return;
-      _loadingStream = false;
-      _playRequested = false;
-      if (error is LoadCancelledException) return;
-      await _dropCurrentAndAdvance(token, track, queueIndex, '$error');
-    }
+    _log(
+      'track retry: ${track.source}:${track.id} source $failed did not start '
+      'in ${NetworkLimits.streamStartTimeout.inSeconds} s '
+      '(${_trackWatch?.elapsedMilliseconds ?? 0} ms), trying next source',
+    );
+    await _switchToNextSource(engine, track, token, queueIndex);
   }
 
-  Future<void> _dropCurrentAndAdvance(
+  /// Called when every available source for [track] failed.
+  ///
+  /// Three failed tracks in a row (all sources down) stop auto-advance and
+  /// pause with a clear "no connection" state instead of skipping the queue.
+  Future<void> _onTrackExhausted(
     int token,
     SourceTrack track,
-    int queueIndex,
-    String reason,
-  ) async {
+    int queueIndex, {
+    required String reason,
+  }) async {
     if (!_isCurrentLoad(token, track, queueIndex)) return;
     _loadingStream = false;
     _playRequested = false;
+    _cancelStartWatchdog();
+    _consecutiveFailedTracks++;
+    _log(
+      'track failed: ${track.source}:${track.id} all sources exhausted '
+      '(consecutive=$_consecutiveFailedTracks): $reason',
+    );
+    if (_consecutiveFailedTracks >= 3) {
+      _consecutiveFailedTracks = 0;
+      try {
+        await _engine?.stop();
+      } catch (_) {}
+      state = state.copyWith(
+        playing: false,
+        processing: ProcessingState.idle,
+        connectionLost: true,
+        error: 'no connection',
+      );
+      _syncPlaybackState(playing: false);
+      return;
+    }
     _showError(reason);
     if (state.index + 1 < state.queue.length) {
       state = state.copyWith(index: state.index + 1, position: Duration.zero);
@@ -1023,33 +1248,177 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
     }
   }
 
+  /// Marks [track] unavailable after repeated recovery failures and skips it.
+  Future<void> _markUnavailableAndNext(SourceTrack track) async {
+    final current = state.current;
+    if (current == null ||
+        current.source != track.source ||
+        current.id != track.id) {
+      return;
+    }
+    _cancelStartWatchdog();
+    _loadingStream = false;
+    _playRequested = false;
+    _unavailableKeys.add('${track.source}:${track.id}');
+    _log(
+      'track unavailable: ${track.source}:${track.id} '
+      '(recovery attempts=$_recoveryAttempts)',
+    );
+    try {
+      await _engine?.stop();
+    } catch (_) {}
+    _showError('Track unavailable');
+    if (state.index + 1 < state.queue.length) {
+      state = state.copyWith(index: state.index + 1, position: Duration.zero);
+      await _loadCurrent();
+    } else {
+      state = state.copyWith(playing: false);
+    }
+  }
+
+  /// Mid-stream recovery: resume at the saved position from a fresh source.
+  ///
+  /// Hard loop protection: never retry within 3 seconds after a recovery or
+  /// right after a start; at most 2 recovery attempts per track.
+  Future<void> _recoverMidStream(String reason) async {
+    final track = state.current;
+    if (track == null) return;
+    final engine = _engine;
+    if (engine == null) return;
+    if (_playingLogged && (_trackWatch?.elapsedMilliseconds ?? 0) < 3000) {
+      _log(
+        'recovery: ${track.source}:${track.id} broke right after start, '
+        'skipping',
+      );
+      await _markUnavailableAndNext(track);
+      return;
+    }
+    final now = DateTime.now();
+    final lastRecovery = _lastRecoveryAt;
+    final sinceRecovery = lastRecovery == null
+        ? null
+        : now.difference(lastRecovery);
+    if (_recoveryAttempts >= 2 ||
+        (sinceRecovery != null && sinceRecovery < const Duration(seconds: 3))) {
+      _log(
+        'recovery: giving up on ${track.source}:${track.id} '
+        '(attempts=$_recoveryAttempts, sinceRecovery='
+        '${sinceRecovery?.inMilliseconds ?? -1} ms)',
+      );
+      await _markUnavailableAndNext(track);
+      return;
+    }
+    final token = _loadToken;
+    final queueIndex = state.index;
+    final saved = state.position;
+    if (_currentSource != null) _triedSources.add(_currentSource!);
+    _evictStreamCache(track.ref);
+    while (_recoveryAttempts < 2) {
+      if (!_isCurrentLoad(token, track, queueIndex)) return;
+      _recoveryAttempts++;
+      final ResolvedStream resolved;
+      try {
+        resolved = await _resolveTrackStream(track, exclude: _triedSources);
+      } catch (error) {
+        _log(
+          'recovery: no source left for ${track.source}:${track.id}: $error',
+        );
+        await _markUnavailableAndNext(track);
+        return;
+      }
+      if (!_isCurrentLoad(token, track, queueIndex)) return;
+      if (_triedSources.contains(resolved.source)) {
+        await _markUnavailableAndNext(track);
+        return;
+      }
+      _currentSource = resolved.source;
+      _loadingStream = true;
+      _playRequested = false;
+      try {
+        await engine.stop();
+        if (!_isCurrentLoad(token, track, queueIndex)) return;
+        await engine
+            .loadPrepared(track.ref, resolved.uri, startAt: saved)
+            .timeout(NetworkLimits.streamLoadTimeout);
+        if (!_isCurrentLoad(token, track, queueIndex)) return;
+        _loadingStream = false;
+        _playRequested = true;
+        await engine.play();
+        if (!_isCurrentLoad(token, track, queueIndex)) return;
+        _lastRecoveryAt = DateTime.now();
+        state = state.copyWith(
+          playing: true,
+          processing: ProcessingState.loading,
+          position: saved,
+        );
+        _syncPlaybackState(playing: true);
+        _armStartWatchdog(token, track, queueIndex);
+        _log(
+          'recovery: resumed ${track.source}:${track.id} at '
+          '${saved.inMilliseconds} ms from ${resolved.source} '
+          '(attempt $_recoveryAttempts)',
+        );
+        return;
+      } catch (error) {
+        if (!_isCurrentLoad(token, track, queueIndex)) return;
+        _loadingStream = false;
+        _playRequested = false;
+        if (error is LoadCancelledException) return;
+        _evictStreamCache(track.ref);
+        _triedSources.add(resolved.source);
+        _lastRecoveryAt = DateTime.now();
+        _log('recovery: attempt $_recoveryAttempts failed: $error');
+      }
+    }
+    await _markUnavailableAndNext(track);
+  }
+
+  void _onEngineError(Object error) {
+    _log('engine error: ${state.current?.source}:${state.current?.id}: $error');
+    if (_loadingStream) return;
+    if (!_playRequested && !state.playing) return;
+    unawaited(_recoverMidStream('$error'));
+  }
+
+  /// Warms the next queue track through the native player pipeline when the
+  /// current track is 15 seconds away from its end.
+  void _maybePreloadNext(Duration position) {
+    if (!_playRequested || _loadingStream) return;
+    final track = state.current;
+    if (track == null) return;
+    final total = state.duration ?? track.duration;
+    if (total == null || total <= Duration.zero) return;
+    final remaining = total - position;
+    if (remaining > const Duration(seconds: 15)) return;
+    final nextIndex = state.index + 1;
+    if (nextIndex >= state.queue.length) return;
+    final next = state.queue[nextIndex];
+    final key = '${next.source}:${next.id}';
+    if (_preloadedKey == key) return;
+    _preloadedKey = key;
+    unawaited(_preloadNextNative(next, key));
+  }
+
+  Future<void> _preloadNextNative(SourceTrack next, String key) async {
+    try {
+      final resolved = await _resolveTrackStream(next);
+      if (_preloadedKey != key) return;
+      _preloadedNext = _PreloadedNext(key: key, stream: resolved);
+      _engine?.preloadNext(resolved.uri);
+      _log(
+        'preload next: ${next.source}:${next.id} native from '
+        '${resolved.source}',
+      );
+    } catch (error) {
+      _log('preload next: ${next.source}:${next.id} failed: $error');
+    }
+  }
+
   bool _isCurrentLoad(int token, SourceTrack track, int queueIndex) {
     if (token != _loadToken) return false;
     final current = state.current;
     if (current == null || state.index != queueIndex) return false;
     return current.source == track.source && current.id == track.id;
-  }
-
-  /// Loads [track] once; on failure evicts the cached URL and retries fresh
-  /// immediately so a stale resolved stream cannot cause a silent skip.
-  Future<void> _loadWithRetry(
-    AudioEngine engine,
-    SourceTrack track,
-    int token,
-  ) async {
-    try {
-      await engine.load(track.ref).timeout(NetworkLimits.streamLoadTimeout);
-    } catch (firstError) {
-      if (token != _loadToken) return;
-      _evictStreamCache(track.ref);
-      _log(
-        'track retry: ${track.source}:${track.id} after load failure: '
-        '$firstError',
-      );
-      await engine.stop();
-      if (token != _loadToken) return;
-      await engine.load(track.ref).timeout(NetworkLimits.streamRetryTimeout);
-    }
   }
 
   void _evictStreamCache(TrackRef trackRef) {
@@ -1149,10 +1518,20 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
     _subscriptions
       ..add(
         engine.positionStream.listen((position) {
-          if (position > Duration.zero) _cancelStartWatchdog();
+          if (position > Duration.zero) {
+            _cancelStartWatchdog();
+            if (_playRequested && !_loadingStream) {
+              _playingLogged = true;
+              _consecutiveFailedTracks = 0;
+              if (state.connectionLost) {
+                state = state.copyWith(connectionLost: false, clearError: true);
+              }
+            }
+          }
           _listenTracker.onPosition(position, playing: state.playing);
           state = state.copyWith(position: position);
           _syncPlaybackState(position: position);
+          _maybePreloadNext(position);
         }),
       )
       ..add(
@@ -1166,14 +1545,17 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
           if (_loadingStream || !_playRequested) return;
           state = state.copyWith(playing: playing);
           _syncPlaybackState(playing: playing);
-          if (playing && !_playingLogged && _trackWatch != null) {
-            _playingLogged = true;
-            _cancelStartWatchdog();
-            final track = state.current;
-            _log(
-              'track start: ${track?.source}:${track?.id} playing in '
-              '${_trackWatch!.elapsedMilliseconds} ms',
-            );
+          if (playing && !_loadingStream && _playRequested) {
+            _consecutiveFailedTracks = 0;
+            if (!_playingLogged && _trackWatch != null) {
+              _playingLogged = true;
+              _cancelStartWatchdog();
+              final track = state.current;
+              _log(
+                'track start: ${track?.source}:${track?.id} playing in '
+                '${_trackWatch!.elapsedMilliseconds} ms',
+              );
+            }
           }
         }),
       )
@@ -1184,7 +1566,7 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
         }),
       )
       ..add(engine.completedStream.listen((_) => unawaited(_onCompleted())))
-      ..add(engine.errorStream.listen((error) => _showError('$error')));
+      ..add(engine.errorStream.listen(_onEngineError));
     return engine;
   }
 
@@ -1218,3 +1600,10 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
 final playbackProvider = NotifierProvider<PlaybackController, PlaybackSnapshot>(
   PlaybackController.new,
 );
+
+final class _PreloadedNext {
+  const _PreloadedNext({required this.key, required this.stream});
+
+  final String key;
+  final ResolvedStream stream;
+}

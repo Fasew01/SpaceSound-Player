@@ -16,6 +16,7 @@ enum DiagCheck {
   soundCloud,
   soundCloudAudio,
   audius,
+  rusMp3,
   youtubeMusic,
   youtubeMirrors,
   lrcLib,
@@ -138,6 +139,11 @@ final class DiagnosticsController
             '${client.cachedNodes.length} nodes, search failed',
           );
         }
+      case DiagCheck.rusMp3:
+        final source = await ref.read(rusMp3SourceProvider.future);
+        final tracks = await source.searchTracks('Daft Punk', limit: 5);
+        if (tracks.isEmpty) return const _Probe(CheckStatus.warn, '0 tracks');
+        return _Probe(CheckStatus.ok, '${tracks.length} tracks');
       case DiagCheck.youtubeMusic:
         final source = ref.read(youtubeMusicSourceProvider);
         final tracks = await source.searchTracks('Daft Punk', limit: 5);

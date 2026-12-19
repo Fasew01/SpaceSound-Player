@@ -129,6 +129,7 @@ final class PipedSource implements MusicSource {
           dio,
           uri,
           timeout: NetworkLimits.routeTimeout,
+          requireAudio: true,
         )) {
           throw StateError('Piped stream is not playable');
         }

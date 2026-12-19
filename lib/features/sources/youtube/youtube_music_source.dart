@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:spacesound/core/audio/audio_engine.dart';
 import 'package:spacesound/core/config/network_limits.dart';
+import 'package:spacesound/core/utils/isolate_parse.dart';
 import 'package:spacesound/features/my_space/domain/match_score.dart'
     show isNonMusicTrack;
 import 'package:spacesound/features/sources/models/artwork_url.dart';
@@ -83,6 +84,9 @@ final class YouTubeMusicSource implements MusicSource {
   /// Optional log sink for network failures.
   final void Function(String message)? log;
 
+  /// Session token returned by InnerTube, when the server sends one.
+  String? visitorData;
+
   /// Searches songs through YouTube Music.
   @override
   Future<List<SourceTrack>> searchTracks(
@@ -98,7 +102,7 @@ final class YouTubeMusicSource implements MusicSource {
       cancelToken: cancelToken,
     );
     if (json == null) return const <SourceTrack>[];
-    final tracks = YtMusicParser.parseTracks(json);
+    final tracks = await parseInIsolate(() => YtMusicParser.parseTracks(json));
     return tracks.take(limit).toList(growable: false);
   }
 
@@ -109,7 +113,7 @@ final class YouTubeMusicSource implements MusicSource {
       'browseId': 'FEmusic_charts',
     }, gl: gl);
     if (json == null) return const <SourceTrack>[];
-    return YtMusicParser.parseTracks(json);
+    return parseInIsolate(() => YtMusicParser.parseTracks(json));
   }
 
   /// Fetches the YouTube Music home page shelves.
@@ -119,7 +123,7 @@ final class YouTubeMusicSource implements MusicSource {
       'browseId': 'FEmusic_home',
     }, gl: gl);
     if (json == null) return const <SourceTrack>[];
-    return YtMusicParser.parseTracks(json);
+    return parseInIsolate(() => YtMusicParser.parseTracks(json));
   }
 
   /// Charts with a regional RU -> ZZ fallback, then home as a last resort.
@@ -154,7 +158,7 @@ final class YouTubeMusicSource implements MusicSource {
       'playlistId': playlistId ?? 'RDAMVM$videoId',
     }, gl: region);
     if (json == null) return const <SourceTrack>[];
-    return YtMusicParser.parseTracks(json);
+    return parseInIsolate(() => YtMusicParser.parseTracks(json));
   }
 
   /// Resolves a direct audio stream through the InnerTube `player` API.
@@ -175,7 +179,9 @@ final class YouTubeMusicSource implements MusicSource {
           continue;
         }
         for (final uri in parseAudioStreamUris(json)) {
-          if (await StreamProbe.isPlayable(dio, uri)) return uri;
+          if (await StreamProbe.isPlayable(dio, uri, requireAudio: true)) {
+            return uri;
+          }
         }
       } catch (error) {
         lastError = error;
@@ -288,6 +294,14 @@ final class YouTubeMusicSource implements MusicSource {
     }
   }
 
+  void _captureVisitorData(Map<String, dynamic> data) {
+    final context = data['responseContext'];
+    if (context is Map) {
+      final token = context['visitorData'];
+      if (token is String && token.isNotEmpty) visitorData = token;
+    }
+  }
+
   Future<Map<String, dynamic>?> _post(
     String endpoint,
     Map<String, dynamic> body, {
@@ -305,12 +319,15 @@ final class YouTubeMusicSource implements MusicSource {
               'clientVersion': _clientVersion,
               'hl': language,
               'gl': gl,
+              if (visitorData != null) 'visitorData': visitorData,
             },
           },
         },
         cancelToken: cancelToken,
         options: Options(
-          responseType: ResponseType.json,
+          // Raw text is decoded on a background isolate: large JSON trees
+          // never block the UI thread.
+          responseType: ResponseType.plain,
           headers: {
             'User-Agent': NetworkLimits.browserUserAgent,
             'Content-Type': 'application/json',
@@ -319,9 +336,22 @@ final class YouTubeMusicSource implements MusicSource {
         ),
       );
       if (response.statusCode != 200) return null;
-      final data = response.data;
-      if (data is Map<String, dynamic>) return data;
-      if (data is Map) return data.cast<String, dynamic>();
+      final raw = response.data;
+      final dynamic data;
+      if (raw is String) {
+        data = await decodeJsonInIsolate(raw);
+      } else {
+        data = raw;
+      }
+      if (data is Map<String, dynamic>) {
+        _captureVisitorData(data);
+        return data;
+      }
+      if (data is Map) {
+        final map = data.cast<String, dynamic>();
+        _captureVisitorData(map);
+        return map;
+      }
       return null;
     } on DioException catch (error) {
       log?.call('youtube music $endpoint failed: ${error.type.name}');

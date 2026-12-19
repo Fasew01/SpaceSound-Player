@@ -7,7 +7,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:spacesound/core/audio/audio_engine.dart';
 import 'package:spacesound/core/audio/hls_proxy.dart';
+import 'package:spacesound/core/audio/stream_resolution.dart';
 import 'package:spacesound/core/audio/stream_resolve_cache.dart';
+import 'package:spacesound/core/sources/ru_mp3/rus_mp3_source.dart';
 import 'package:spacesound/core/config/network_limits.dart';
 import 'package:spacesound/core/providers/app_providers.dart';
 import 'package:spacesound/core/network/circuit_breaker.dart';
@@ -29,7 +31,9 @@ import 'package:spacesound/features/sources/youtube/mirrors.dart';
 import 'package:spacesound/features/sources/youtube/piped_source.dart';
 import 'package:spacesound/features/sources/youtube/invidious_source.dart';
 import 'package:spacesound/features/sources/youtube/youtube_music_source.dart';
+import 'package:spacesound/features/sources/adaptive_source_scorer.dart';
 import 'package:spacesound/features/sources/fallback_source.dart';
+import 'package:spacesound/features/sources/metadata_match_source.dart';
 
 /// Shared HTTP client for the whole network layer.
 final dioProvider = Provider<Dio>((ref) {
@@ -208,172 +212,250 @@ final youtubeSourceProvider = FutureProvider<MusicSource>((ref) async {
   return FallbackMusicSource([ytMusic, piped, invidious, ?soundCloudMatch]);
 });
 
-/// Full playback stream chain used by PlaybackController.
+/// RusMp3 source: open Russian MP3 servers, usable without a VPN.
+final rusMp3SourceProvider = FutureProvider<MusicSource>((ref) async {
+  List<Uri> mirrors = MirrorsConfig.defaults().ruMp3Mirrors;
+  try {
+    final loaded = await ref
+        .watch(mirrorRepositoryProvider)
+        .load()
+        .timeout(const Duration(seconds: 2));
+    if (loaded.ruMp3Mirrors.isNotEmpty) mirrors = loaded.ruMp3Mirrors;
+  } catch (_) {
+    // Built-in mirrors are always available.
+  }
+  return RusMp3Source(
+    dio: ref.watch(dioProvider),
+    mirrors: mirrors,
+    log: (message) => _log(ref, message),
+    timeout: NetworkLimits.rusMp3Timeout,
+  );
+});
+
+typedef _StreamAttempt = ({
+  String name,
+  Future<MusicSource> Function() load,
+  Duration timeout,
+});
+
+/// Full playback stream chain with source names and exclusions.
 ///
-/// For a YouTube track: direct InnerTube -> Piped -> Invidious -> SoundCloud
-/// match search. Each step has its own timeout. SoundCloud gets a long budget
-/// because Windows merges HLS segments into a local file before playback.
-final playbackStreamResolverProvider = Provider<Future<Uri> Function(TrackRef)>(
-  (ref) {
-    return (track) async {
-      final priority = ref.read(settingsProvider).sourcePriority;
-      Future<MusicSource> soundCloud() =>
-          ref.read(soundCloudSourceProvider.future);
-      Future<MusicSource> audius() => ref.read(audiusSourceProvider.future);
-      Future<MusicSource> ytChain() => ref.read(youtubeSourceProvider.future);
-      Future<MusicSource> ytMusic() async =>
-          ref.read(youtubeMusicSourceProvider);
-      Future<MusicSource> piped() => ref.read(pipedSourceProvider.future);
-      Future<MusicSource> invidious() =>
-          ref.read(invidiousSourceProvider.future);
-      Future<MusicSource> soundCloudMatch() async => SoundCloudMatchSource(
-        soundCloud: await soundCloud(),
-        log: (message) => _log(ref, message),
-      );
+/// The priority source gets a short head start; backups join the race after
+/// that threshold or immediately when the priority source fails. Sources
+/// known to be down (adaptive scorer) are skipped.
+final sourcedPlaybackResolverProvider = Provider<SourcedStreamResolver>((ref) {
+  return (track, {Set<String> exclude = const <String>{}}) async {
+    final priority = ref.read(settingsProvider).sourcePriority;
+    final scorer = ref.read(adaptiveSourceScorerProvider.notifier);
+    final scorerState = ref.read(adaptiveSourceScorerProvider);
+    final label = '${track.source}:${track.sourceId}';
 
-      final label = '${track.source}:${track.sourceId}';
-      Future<Uri> runAttempt(
-        String name,
-        Future<MusicSource> Function() load,
-        Duration timeout,
-      ) async {
-        final stopwatch = Stopwatch()..start();
-        try {
-          final source = await load().timeout(NetworkLimits.sourceInitTimeout);
-          final uri = await source.resolveStream(track).timeout(timeout);
-          _log(
-            ref,
-            'resolve $label $name OK in ${stopwatch.elapsedMilliseconds} ms',
-          );
-          return uri;
-        } catch (error) {
-          _log(
-            ref,
-            'resolve $label $name FAIL in '
-            '${stopwatch.elapsedMilliseconds} ms: $error',
-          );
-          rethrow;
+    Future<MusicSource> soundCloud() =>
+        ref.read(soundCloudSourceProvider.future);
+    Future<MusicSource> audius() async => MetadataMatchSource(
+      source: await ref.read(audiusSourceProvider.future),
+      sourceName: 'audius',
+    );
+    Future<MusicSource> ytMusic() async => ref.read(youtubeMusicSourceProvider);
+    Future<MusicSource> piped() => ref.read(pipedSourceProvider.future);
+    Future<MusicSource> invidious() => ref.read(invidiousSourceProvider.future);
+    Future<MusicSource> rusMp3() => ref.read(rusMp3SourceProvider.future);
+    Future<MusicSource> soundCloudMatch() async => SoundCloudMatchSource(
+      soundCloud: await soundCloud(),
+      log: (message) => _log(ref, message),
+    );
+
+    Future<ResolvedStream> runAttempt(_StreamAttempt attempt) async {
+      final stopwatch = Stopwatch()..start();
+      try {
+        final source = await attempt.load().timeout(
+          NetworkLimits.sourceInitTimeout,
+        );
+        final uri = await source.resolveStream(track).timeout(attempt.timeout);
+        if (uri.scheme.isEmpty || (uri.host.isEmpty && uri.scheme != 'file')) {
+          throw StateError('Empty stream URL from ${attempt.name}');
+        }
+        _log(
+          ref,
+          'resolve $label ${attempt.name} OK in '
+          '${stopwatch.elapsedMilliseconds} ms',
+        );
+        return ResolvedStream(uri: uri, source: attempt.name);
+      } catch (error) {
+        _log(
+          ref,
+          'resolve $label ${attempt.name} FAIL in '
+          '${stopwatch.elapsedMilliseconds} ms: $error',
+        );
+        rethrow;
+      }
+    }
+
+    Future<ResolvedStream> race(List<_StreamAttempt> attempts) {
+      if (attempts.isEmpty) {
+        return Future<ResolvedStream>.error(
+          StateError('No audio source available for $label'),
+        );
+      }
+      if (attempts.length == 1) return runAttempt(attempts.first);
+      final completer = Completer<ResolvedStream>();
+      Object? lastError;
+      StackTrace? lastStack;
+      var pending = attempts.length;
+      Timer? timer;
+      var backupsStarted = false;
+
+      void onOk(ResolvedStream stream) {
+        if (completer.isCompleted) return;
+        timer?.cancel();
+        completer.complete(stream);
+      }
+
+      void onFail(Object error, StackTrace stack) {
+        lastError = error;
+        lastStack = stack;
+        pending--;
+        if (pending == 0 && !completer.isCompleted) {
+          completer.completeError(lastError!, lastStack);
         }
       }
 
-      Future<Uri> race(
-        List<
-          ({String name, Future<MusicSource> Function() load, Duration timeout})
-        >
-        attempts,
-      ) {
-        final completer = Completer<Uri>();
-        var pending = attempts.length;
-        Object? lastError;
-        StackTrace? lastStack;
-        for (final attempt in attempts) {
-          unawaited(
-            runAttempt(attempt.name, attempt.load, attempt.timeout).then(
-              (uri) {
-                if (!completer.isCompleted) completer.complete(uri);
-              },
-              onError: (Object error, StackTrace stack) {
-                lastError = error;
-                lastStack = stack;
-                pending--;
-                if (pending == 0 && !completer.isCompleted) {
-                  completer.completeError(lastError!, lastStack);
-                }
-              },
-            ),
-          );
-        }
-        return completer.future;
+      late void Function() startBackups;
+      void launch(_StreamAttempt attempt, {bool primary = false}) {
+        unawaited(
+          runAttempt(attempt).then(
+            onOk,
+            onError: (Object error, StackTrace stack) {
+              onFail(error, stack);
+              if (primary) startBackups();
+            },
+          ),
+        );
       }
 
-      final attempts =
-          <
-            ({
-              String name,
-              Future<MusicSource> Function() load,
-              Duration timeout,
-            })
-          >[];
-      void add(
-        String name,
-        Future<MusicSource> Function() load,
-        Duration timeout,
-      ) => attempts.add((name: name, load: load, timeout: timeout));
-
-      if (track.source == 'youtube') {
-        // Direct YouTube fails fast when blocked (~0.3 s). After it fails,
-        // run the slow mirrors and the SoundCloud match in parallel: the
-        // first playable stream wins, so a 4 s Invidious timeout never delays
-        // the SoundCloud fallback.
-        try {
-          return await runAttempt(
-            'youtube-direct',
-            ytMusic,
-            NetworkLimits.youtubeSourceTimeout,
-          );
-        } catch (_) {
-          // Continue with the parallel race below.
+      startBackups = () {
+        if (backupsStarted) return;
+        backupsStarted = true;
+        timer?.cancel();
+        timer = null;
+        for (final attempt in attempts.skip(1)) {
+          launch(attempt);
         }
-        return race([
-          (
-            name: 'piped',
-            load: piped,
-            timeout: NetworkLimits.youtubeSourceTimeout,
-          ),
-          (
-            name: 'invidious',
-            load: invidious,
-            timeout: NetworkLimits.youtubeSourceTimeout,
-          ),
-          (
-            name: 'soundcloud-match',
-            load: soundCloudMatch,
-            timeout: NetworkLimits.soundCloudResolveTimeout,
-          ),
-        ]);
-      }
+      };
 
-      switch (priority) {
-        case SourcePriority.soundcloudOnly:
-          add('soundcloud', soundCloud, NetworkLimits.soundCloudResolveTimeout);
-        case SourcePriority.audiusFirst:
-          add('audius', audius, NetworkLimits.streamResolveTimeout);
-          add('soundcloud', soundCloud, NetworkLimits.soundCloudResolveTimeout);
-          add('youtube', ytChain, NetworkLimits.streamResolveTimeout);
-        case SourcePriority.youtubeFirst:
-          add('youtube', ytChain, NetworkLimits.streamResolveTimeout);
-          add('audius', audius, NetworkLimits.streamResolveTimeout);
-          add('soundcloud', soundCloud, NetworkLimits.soundCloudResolveTimeout);
-        case SourcePriority.auto:
-          add('soundcloud', soundCloud, NetworkLimits.soundCloudResolveTimeout);
-          add('audius', audius, NetworkLimits.streamResolveTimeout);
-          add('youtube', ytChain, NetworkLimits.streamResolveTimeout);
+      launch(attempts.first, primary: true);
+      timer = Timer(NetworkLimits.priorityHeadStart, startBackups);
+      return completer.future;
+    }
+
+    final attempts = <_StreamAttempt>[];
+    final addedNames = <String>{};
+    void add(
+      String name,
+      Future<MusicSource> Function() load,
+      Duration timeout,
+    ) {
+      if (exclude.contains(name) || !addedNames.add(name)) return;
+      attempts.add((name: name, load: load, timeout: timeout));
+    }
+
+    bool up(AdaptiveSourceKind kind) => scorerState.isAvailable(kind);
+
+    if (track.source == 'youtube') {
+      // 1) YouTube Music directly (with a head start).
+      if (up(AdaptiveSourceKind.youtube)) {
+        add('youtube', ytMusic, NetworkLimits.youtubeSourceTimeout);
+      }
+      // 2) Mirrors and the SoundCloud cross-match join the race.
+      add('piped', piped, NetworkLimits.youtubeSourceTimeout);
+      add('invidious', invidious, NetworkLimits.youtubeSourceTimeout);
+      if (up(AdaptiveSourceKind.soundcloud)) {
+        add(
+          'soundcloud-match',
+          soundCloudMatch,
+          NetworkLimits.soundCloudResolveTimeout,
+        );
+      }
+      // 3) Russian MP3 / Audius as the last resort (both match by metadata).
+      if (up(AdaptiveSourceKind.rusmp3)) {
+        add('rusmp3', rusMp3, NetworkLimits.rusMp3Timeout);
+      }
+      if (up(AdaptiveSourceKind.audius)) {
+        add('audius', audius, NetworkLimits.streamResolveTimeout);
+      }
+      return race(attempts);
+    }
+
+    // Non-YouTube tracks: the track's own source goes first when available,
+    // then the adaptive order (YouTube Music first when it is up).
+    final order = scorer.streamOrder(priority);
+    final own = switch (track.source) {
+      'soundcloud' => AdaptiveSourceKind.soundcloud,
+      'rusmp3' => AdaptiveSourceKind.rusmp3,
+      'audius' => AdaptiveSourceKind.audius,
+      _ => null,
+    };
+    final ordered = <AdaptiveSourceKind>[];
+    if (own != null && order.contains(own) && up(own)) ordered.add(own);
+    for (final kind in order) {
+      if (up(kind) && !ordered.contains(kind)) ordered.add(kind);
+    }
+    for (final kind in order) {
+      if (!ordered.contains(kind)) ordered.add(kind);
+    }
+    for (final kind in ordered) {
+      switch (kind) {
+        case AdaptiveSourceKind.youtube:
+          if (track.source == 'youtube') {
+            add('youtube', ytMusic, NetworkLimits.youtubeSourceTimeout);
+            add('piped', piped, NetworkLimits.youtubeSourceTimeout);
+            add('invidious', invidious, NetworkLimits.youtubeSourceTimeout);
+          }
+        case AdaptiveSourceKind.soundcloud:
+          if (track.source == 'soundcloud') {
+            add(
+              'soundcloud',
+              soundCloud,
+              NetworkLimits.soundCloudResolveTimeout,
+            );
+          }
           add(
             'soundcloud-match',
             soundCloudMatch,
             NetworkLimits.soundCloudResolveTimeout,
           );
+        case AdaptiveSourceKind.rusmp3:
+          add('rusmp3', rusMp3, NetworkLimits.rusMp3Timeout);
+        case AdaptiveSourceKind.audius:
+          add('audius', audius, NetworkLimits.streamResolveTimeout);
       }
+    }
+    return race(attempts);
+  };
+});
 
-      Object? lastError;
-      StackTrace? lastStack;
-      for (final attempt in attempts) {
-        try {
-          return await runAttempt(attempt.name, attempt.load, attempt.timeout);
-        } catch (error, stack) {
-          lastError = error;
-          lastStack = stack;
-        }
-      }
-      Error.throwWithStackTrace(
-        lastError ?? StateError('No audio source available'),
-        lastStack ?? StackTrace.current,
-      );
-    };
+/// Full playback stream chain used by PlaybackController (URI only).
+///
+/// For a YouTube track: direct InnerTube -> Piped -> Invidious -> SoundCloud
+/// match / RusMp3 / Audius. Each step has its own timeout; the priority
+/// source gets a short head start and backups join the race after it.
+final playbackStreamResolverProvider = Provider<Future<Uri> Function(TrackRef)>(
+  (ref) {
+    final sourced = ref.watch(sourcedPlaybackResolverProvider);
+    return (track) async => (await sourced(track, exclude: const {})).uri;
   },
 );
 
 /// Resolved stream cache shared by the player and the next-track prefetcher.
+final sourcedStreamCacheProvider = Provider<SourcedStreamCache>((ref) {
+  final resolver = ref.watch(sourcedPlaybackResolverProvider);
+  return SourcedStreamCache(
+    resolve: resolver,
+    log: (message) => _log(ref, message),
+  );
+});
+
+/// URI-only view for older call sites.
 final resolvedStreamCacheProvider = Provider<ResolvedStreamCache>((ref) {
   final resolver = ref.watch(playbackStreamResolverProvider);
   return ResolvedStreamCache(

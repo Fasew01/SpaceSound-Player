@@ -18,12 +18,19 @@ final class FakeAudioEngine implements AudioEngine {
 
   final List<TrackRef> loadAttempts = <TrackRef>[];
   final List<TrackRef> loaded = <TrackRef>[];
+  final List<Uri> loadedUris = <Uri>[];
+  final List<Uri?> preloaded = <Uri?>[];
+  final List<Duration?> startAts = <Duration?>[];
   final List<Duration> seeks = <Duration>[];
   final List<double> volumes = <double>[];
   final Set<String> failLoadIds = <String>{};
   final Set<String> failOnceLoadIds = <String>{};
+  final Set<String> failUris = <String>{};
   final Map<String, Completer<void>> loadGates = <String, Completer<void>>{};
   bool disposed = false;
+
+  /// When `true`, [play] does not emit a playing event (silent stream start).
+  bool silentPlay = false;
 
   @override
   Stream<Duration> get positionStream => position.stream;
@@ -49,20 +56,37 @@ final class FakeAudioEngine implements AudioEngine {
   }
 
   @override
-  Future<void> load(TrackRef ref, {Duration? startAt}) async {
+  Future<void> load(TrackRef ref, {Duration? startAt}) => loadPrepared(
+    ref,
+    Uri.parse('https://fake.stream/${ref.source}/${ref.sourceId}'),
+    startAt: startAt,
+  );
+
+  @override
+  Future<void> loadPrepared(TrackRef ref, Uri uri, {Duration? startAt}) async {
     loadAttempts.add(ref);
     final gate = loadGates[ref.sourceId];
     if (gate != null) await gate.future;
     if (failLoadIds.contains(ref.sourceId) ||
-        failOnceLoadIds.remove(ref.sourceId)) {
+        failOnceLoadIds.remove(ref.sourceId) ||
+        failUris.contains(uri.toString())) {
       throw StateError('dead stream ${ref.sourceId}');
     }
     loaded.add(ref);
+    loadedUris.add(uri);
+    startAts.add(startAt);
     duration.add(const Duration(seconds: 205));
   }
 
   @override
-  Future<void> play() async => playing.add(true);
+  void preloadNext(Uri? uri) {
+    preloaded.add(uri);
+  }
+
+  @override
+  Future<void> play() async {
+    if (!silentPlay) playing.add(true);
+  }
 
   @override
   Future<void> pause() async => playing.add(false);

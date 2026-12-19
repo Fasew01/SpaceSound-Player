@@ -1,3 +1,4 @@
+import 'dart:io' show Platform;
 import 'dart:math' as math;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -90,12 +91,48 @@ class PlayerScreen extends ConsumerStatefulWidget {
 }
 
 class _PlayerScreenState extends ConsumerState<PlayerScreen> {
-  double? _dragSeconds;
-
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final state = ref.watch(playbackProvider);
+    // Point subscription: position/duration ticks do not rebuild the whole
+    // player. Only the small _PlayerProgress widget listens to them.
+    final view = ref.watch(
+      playbackProvider.select(
+        (s) => (
+          s.current,
+          s.playing,
+          s.duration,
+          s.processing,
+          s.liked,
+          s.disliked,
+          s.error,
+          s.repeat,
+          s.shuffle,
+          s.sleepTimer,
+          s.sleepTimerRemaining,
+          s.wave,
+          s.seekSerial,
+          s.connectionLost,
+        ),
+      ),
+    );
+    final current = view.$1;
+    final state = PlaybackSnapshot(
+      queue: current == null ? const <SourceTrack>[] : <SourceTrack>[current],
+      playing: view.$2,
+      duration: view.$3,
+      processing: view.$4,
+      liked: view.$5,
+      disliked: view.$6,
+      error: view.$7,
+      repeat: view.$8,
+      shuffle: view.$9,
+      sleepTimer: view.$10,
+      sleepTimerRemaining: view.$11,
+      wave: view.$12,
+      seekSerial: view.$13,
+      connectionLost: view.$14,
+    );
     final track = state.current;
     final notifier = ref.read(playbackProvider.notifier);
     final colors = Theme.of(context).colorScheme;
@@ -111,9 +148,6 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       );
     }
 
-    final total = state.duration ?? track.duration ?? Duration.zero;
-    final maxSeconds = total.inMilliseconds / 1000;
-    final seconds = _dragSeconds ?? state.position.inMilliseconds / 1000;
     final wide = MediaQuery.sizeOf(context).width > 800;
 
     return Scaffold(
@@ -138,9 +172,6 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                         notifier,
                         colors,
                         l10n,
-                        total,
-                        maxSeconds,
-                        seconds,
                       ),
                     ),
                     Positioned(
@@ -174,9 +205,6 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                       notifier,
                       colors,
                       l10n,
-                      total,
-                      maxSeconds,
-                      seconds,
                     ),
                   ),
                 ),
@@ -192,9 +220,6 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     PlaybackController notifier,
     ColorScheme colors,
     AppLocalizations l10n,
-    Duration total,
-    double maxSeconds,
-    double seconds,
   ) {
     final theme = Theme.of(context);
     return LayoutBuilder(
@@ -202,128 +227,121 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         final leftWidth = box.maxWidth * 0.45;
         // Larger cover with breathing room for the overlaid controls. The
         // right column keeps a fixed gap, so lyrics never reach the artwork.
-        final cover = math.min(440.0, math.max(200.0, leftWidth - 72));
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            Expanded(
-              flex: 45,
-              child: Center(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 24,
-                    vertical: 28,
-                  ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      _HoverCover(
-                        track: track,
-                        state: state,
-                        notifier: notifier,
-                        colors: colors,
-                        l10n: l10n,
-                        size: cover,
-                        onLyrics: () => showDialog<void>(
-                          context: context,
-                          builder: (context) => const Dialog.fullscreen(
-                            child: FullscreenLyrics(),
-                          ),
-                        ),
+        final cover = math.min(440.0, math.max(180.0, leftWidth - 72));
+        return Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 1760),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Expanded(
+                  flex: 45,
+                  child: Center(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 24,
+                        vertical: 28,
                       ),
-                      const SizedBox(height: 28),
-                      Text(
-                        track.title,
-                        style: theme.textTheme.headlineSmall?.copyWith(
-                          fontWeight: FontWeight.w800,
-                          color: Colors.white,
-                        ),
-                        maxLines: 2,
-                        textAlign: TextAlign.center,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      const SizedBox(height: 6),
-                      ArtistLink(
-                        artist: track.artist,
-                        style: theme.textTheme.bodyLarge?.copyWith(
-                          color: Colors.white.withValues(alpha: 0.64),
-                        ),
-                        maxLines: 1,
-                        textAlign: TextAlign.center,
-                      ),
-                      if (track.album != null &&
-                          track.album!.trim().isNotEmpty) ...[
-                        const SizedBox(height: 2),
-                        AlbumLink(
-                          artist: track.artist,
-                          album: track.album!,
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            color: Colors.white.withValues(alpha: 0.46),
-                          ),
-                          maxLines: 1,
-                          textAlign: TextAlign.center,
-                        ),
-                      ],
-                      const SizedBox(height: 22),
-                      SizedBox(
-                        width: cover,
-                        child: SliderTheme(
-                          data: SliderTheme.of(context).copyWith(
-                            trackHeight: 3,
-                            activeTrackColor: Colors.white,
-                            inactiveTrackColor: Colors.white.withValues(
-                              alpha: 0.22,
-                            ),
-                            thumbColor: Colors.white,
-                            overlayColor: Colors.white.withValues(alpha: 0.12),
-                            thumbShape: const RoundSliderThumbShape(
-                              enabledThumbRadius: 6,
-                            ),
-                            overlayShape: const RoundSliderOverlayShape(
-                              overlayRadius: 14,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _HoverCover(
+                            track: track,
+                            state: state,
+                            notifier: notifier,
+                            colors: colors,
+                            l10n: l10n,
+                            size: cover,
+                            onLyrics: () => showDialog<void>(
+                              context: context,
+                              builder: (context) => const Dialog.fullscreen(
+                                child: FullscreenLyrics(),
+                              ),
                             ),
                           ),
-                          child: Slider(
-                            value: seconds.clamp(
-                              0,
-                              maxSeconds == 0 ? 1 : maxSeconds,
+                          const SizedBox(height: 28),
+                          Text(
+                            track.title,
+                            style: theme.textTheme.headlineSmall?.copyWith(
+                              fontWeight: FontWeight.w800,
+                              color: Colors.white,
                             ),
-                            max: maxSeconds == 0 ? 1 : maxSeconds,
-                            onChanged: maxSeconds == 0
-                                ? null
-                                : (value) =>
-                                      setState(() => _dragSeconds = value),
-                            onChangeEnd: (value) {
-                              setState(() => _dragSeconds = null);
-                              notifier.seek(
-                                Duration(milliseconds: (value * 1000).round()),
-                              );
-                            },
+                            maxLines: 2,
+                            textAlign: TextAlign.center,
+                            overflow: TextOverflow.ellipsis,
                           ),
-                        ),
-                      ),
-                      if (state.error != null)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 12),
-                          child: Text(
-                            l10n.playerError,
-                            style: TextStyle(color: colors.error),
+                          const SizedBox(height: 6),
+                          ArtistLink(
+                            artist: track.artist,
+                            style: theme.textTheme.bodyLarge?.copyWith(
+                              color: Colors.white.withValues(alpha: 0.64),
+                            ),
+                            maxLines: 1,
                             textAlign: TextAlign.center,
                           ),
-                        ),
-                    ],
+                          if (track.album != null &&
+                              track.album!.trim().isNotEmpty) ...[
+                            const SizedBox(height: 2),
+                            AlbumLink(
+                              artist: track.artist,
+                              album: track.album!,
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                color: Colors.white.withValues(alpha: 0.46),
+                              ),
+                              maxLines: 1,
+                              textAlign: TextAlign.center,
+                            ),
+                          ],
+                          const SizedBox(height: 22),
+                          RepaintBoundary(
+                            child: _PlayerProgress(
+                              width: cover,
+                              notifier: notifier,
+                              sliderTheme: SliderTheme.of(context).copyWith(
+                                trackHeight: 3,
+                                activeTrackColor: Colors.white,
+                                inactiveTrackColor: Colors.white.withValues(
+                                  alpha: 0.22,
+                                ),
+                                thumbColor: Colors.white,
+                                overlayColor: Colors.white.withValues(
+                                  alpha: 0.12,
+                                ),
+                                thumbShape: const RoundSliderThumbShape(
+                                  enabledThumbRadius: 6,
+                                ),
+                                overlayShape: const RoundSliderOverlayShape(
+                                  overlayRadius: 14,
+                                ),
+                              ),
+                            ),
+                          ),
+                          if (state.error != null)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 12),
+                              child: Text(
+                                state.connectionLost
+                                    ? l10n.playerNoConnection
+                                    : l10n.playerError,
+                                style: TextStyle(color: colors.error),
+                                textAlign: TextAlign.center,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
-              ),
+                Expanded(
+                  flex: 55,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(36, 28, 48, 28),
+                    child: LyricsPanel(track: track, embedded: true),
+                  ),
+                ),
+              ],
             ),
-            Expanded(
-              flex: 55,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(36, 28, 48, 28),
-                child: LyricsPanel(track: track, embedded: true),
-              ),
-            ),
-          ],
+          ),
         );
       },
     );
@@ -336,9 +354,6 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     PlaybackController notifier,
     ColorScheme colors,
     AppLocalizations l10n,
-    Duration total,
-    double maxSeconds,
-    double seconds,
   ) {
     final theme = Theme.of(context);
     return Padding(
@@ -458,26 +473,16 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
             ),
           ],
           const SizedBox(height: 10),
-          Slider(
-            value: seconds.clamp(0, maxSeconds == 0 ? 1 : maxSeconds),
-            max: maxSeconds == 0 ? 1 : maxSeconds,
-            onChanged: maxSeconds == 0
-                ? null
-                : (value) => setState(() => _dragSeconds = value),
-            onChangeEnd: (value) {
-              setState(() => _dragSeconds = null);
-              notifier.seek(Duration(milliseconds: (value * 1000).round()));
-            },
-          ),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [Text(_format(state.position)), Text(_format(total))],
+          RepaintBoundary(
+            child: _PlayerProgress(notifier: notifier, showTime: true),
           ),
           if (state.error != null)
             Padding(
               padding: const EdgeInsets.only(top: 4),
               child: Text(
-                l10n.playerError,
+                state.connectionLost
+                    ? l10n.playerNoConnection
+                    : l10n.playerError,
                 style: TextStyle(color: colors.error),
                 textAlign: TextAlign.center,
               ),
@@ -581,13 +586,83 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       ),
     );
   }
+}
 
-  static String _format(Duration value) {
-    final minutes = value.inMinutes.remainder(60).toString().padLeft(2, '0');
-    final seconds = value.inSeconds.remainder(60).toString().padLeft(2, '0');
-    return value.inHours > 0
-        ? '${value.inHours}:$minutes:$seconds'
-        : '$minutes:$seconds';
+/// Formats a duration as `mm:ss` (or `h:mm:ss`).
+String formatPlaybackTime(Duration value) {
+  final minutes = value.inMinutes.remainder(60).toString().padLeft(2, '0');
+  final seconds = value.inSeconds.remainder(60).toString().padLeft(2, '0');
+  return value.inHours > 0
+      ? '${value.inHours}:$minutes:$seconds'
+      : '$minutes:$seconds';
+}
+
+/// Progress slider with its own tick subscription and drag state.
+///
+/// It is wrapped in a [RepaintBoundary] and watches only position and
+/// duration, so a 100-200 ms tick never rebuilds the main player layout.
+class _PlayerProgress extends ConsumerStatefulWidget {
+  const _PlayerProgress({
+    required this.notifier,
+    this.width,
+    this.showTime = false,
+    this.sliderTheme,
+  });
+
+  final PlaybackController notifier;
+  final double? width;
+  final bool showTime;
+  final SliderThemeData? sliderTheme;
+
+  @override
+  ConsumerState<_PlayerProgress> createState() => _PlayerProgressState();
+}
+
+class _PlayerProgressState extends ConsumerState<_PlayerProgress> {
+  double? _dragSeconds;
+
+  @override
+  Widget build(BuildContext context) {
+    final data = ref.watch(
+      playbackProvider.select(
+        (s) => (s.position, s.duration, s.current?.duration),
+      ),
+    );
+    final total = data.$2 ?? data.$3 ?? Duration.zero;
+    final maxSeconds = total.inMilliseconds / 1000;
+    final seconds = _dragSeconds ?? data.$1.inMilliseconds / 1000;
+    final slider = Slider(
+      value: seconds.clamp(0, maxSeconds == 0 ? 1 : maxSeconds),
+      max: maxSeconds == 0 ? 1 : maxSeconds,
+      onChanged: maxSeconds == 0
+          ? null
+          : (value) => setState(() => _dragSeconds = value),
+      onChangeEnd: (value) {
+        setState(() => _dragSeconds = null);
+        widget.notifier.seek(Duration(milliseconds: (value * 1000).round()));
+      },
+    );
+    final content = Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (widget.sliderTheme != null)
+          SliderTheme(data: widget.sliderTheme!, child: slider)
+        else
+          slider,
+        if (widget.showTime)
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(formatPlaybackTime(data.$1)),
+              Text(formatPlaybackTime(total)),
+            ],
+          ),
+      ],
+    );
+    if (widget.width != null) {
+      return SizedBox(width: widget.width, child: content);
+    }
+    return content;
   }
 }
 
@@ -670,9 +745,11 @@ class _HoverCoverState extends State<_HoverCover> {
                 borderRadius: radius,
                 boxShadow: [
                   BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.48),
-                    blurRadius: 56,
-                    offset: const Offset(0, 24),
+                    color: Colors.black.withValues(
+                      alpha: Platform.isWindows ? 0.32 : 0.48,
+                    ),
+                    blurRadius: Platform.isWindows ? 20 : 56,
+                    offset: Offset(0, Platform.isWindows ? 10 : 24),
                   ),
                 ],
               ),

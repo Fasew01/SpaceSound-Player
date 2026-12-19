@@ -50,6 +50,11 @@ DEFAULT_SOUNDCLOUD = [
     "https://api.codetabs.com/v1/proxy?quest=",
 ]
 
+DEFAULT_RU_MP3_MIRRORS = [
+    "https://hitmotop.com",
+    "https://muzofond.fm",
+]
+
 
 def load_base():
     """Load the current pool from assets/mirrors.json."""
@@ -59,14 +64,18 @@ def load_base():
         soundcloud = data.get("soundcloud")
         if not isinstance(soundcloud, list):
             soundcloud = list(DEFAULT_SOUNDCLOUD)
+        ru_mp3 = data.get("ru_mp3_mirrors")
+        if not isinstance(ru_mp3, list):
+            ru_mp3 = list(DEFAULT_RU_MP3_MIRRORS)
         return (
             list(data.get("piped", [])),
             list(data.get("invidious", [])),
             [url for url in soundcloud if isinstance(url, str)],
+            [url for url in ru_mp3 if isinstance(url, str)],
         )
     except (OSError, ValueError) as exc:
         log(f"warning: could not load base mirrors: {exc}")
-        return [], [], list(DEFAULT_SOUNDCLOUD)
+        return [], [], list(DEFAULT_SOUNDCLOUD), list(DEFAULT_RU_MP3_MIRRORS)
 
 
 def fetch_invidious_registry():
@@ -218,13 +227,14 @@ def select_mirrors(base, registry_candidates, kind):
     return final[:MAX_PER_CATEGORY]
 
 
-def write_mirrors(piped, invidious, soundcloud):
+def write_mirrors(piped, invidious, soundcloud, ru_mp3_mirrors):
     data = {
         "schema_version": 1,
         "updated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "piped": piped,
         "invidious": invidious,
         "soundcloud": soundcloud,
+        "ru_mp3_mirrors": ru_mp3_mirrors,
     }
     with open(MIRRORS_PATH, "w", encoding="utf-8") as fh:
         json.dump(data, fh, indent=2)
@@ -232,7 +242,7 @@ def write_mirrors(piped, invidious, soundcloud):
 
 
 def main():
-    base_piped, base_invidious, soundcloud = load_base()
+    base_piped, base_invidious, soundcloud, ru_mp3_mirrors = load_base()
     registry_invidious = fetch_invidious_registry()
     # Piped has no public registry; the base list is the candidate pool.
     registry_piped = fetch_piped_registry()
@@ -253,10 +263,11 @@ def main():
     # Only update updated_at when the actual list changed.
     changed = new_piped != dedup(base_piped) or new_invidious != dedup(base_invidious)
     if changed:
-        write_mirrors(new_piped, new_invidious, soundcloud)
+        write_mirrors(new_piped, new_invidious, soundcloud, ru_mp3_mirrors)
         log(f"updated assets/mirrors.json ({len(new_piped)} piped, "
             f"{len(new_invidious)} invidious, "
-            f"{len(soundcloud)} soundcloud proxies preserved)")
+            f"{len(soundcloud)} soundcloud proxies and "
+            f"{len(ru_mp3_mirrors)} ru_mp3 mirrors preserved)")
     else:
         log("assets/mirrors.json unchanged; no write")
     return 0

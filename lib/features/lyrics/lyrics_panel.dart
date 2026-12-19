@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 import 'dart:math' as math;
 import 'dart:ui';
 
@@ -699,44 +700,48 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
                             letterSpacing: dist == 0 ? -0.2 : 0,
                             color: color,
                           );
-                          return ImageFiltered(
-                            imageFilter: ImageFilter.blur(
-                              sigmaX: blurSigma,
-                              sigmaY: blurSigma,
-                            ),
-                            child: SizedBox(
-                              width: maxTextWidth,
-                              height: wrapped.height,
-                              child: AnimatedScale(
-                                scale: targetScale,
-                                alignment: Alignment.centerLeft,
+                          final line = SizedBox(
+                            width: maxTextWidth,
+                            height: wrapped.height,
+                            child: AnimatedScale(
+                              scale: targetScale,
+                              alignment: Alignment.centerLeft,
+                              duration: const Duration(milliseconds: 750),
+                              curve: Curves.easeInOutCubic,
+                              child: AnimatedDefaultTextStyle(
                                 duration: const Duration(milliseconds: 750),
                                 curve: Curves.easeInOutCubic,
-                                child: AnimatedDefaultTextStyle(
-                                  duration: const Duration(milliseconds: 750),
-                                  curve: Curves.easeInOutCubic,
-                                  style: style,
-                                  child: Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      for (final wrappedLine in wrapped.lines)
-                                        Text(
-                                          wrappedLine,
-                                          maxLines: 1,
-                                          softWrap: false,
-                                          overflow: TextOverflow.visible,
-                                          textAlign: karaoke
-                                              ? TextAlign.left
-                                              : TextAlign.start,
-                                        ),
-                                    ],
-                                  ),
+                                style: style,
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    for (final wrappedLine in wrapped.lines)
+                                      Text(
+                                        wrappedLine,
+                                        maxLines: 1,
+                                        softWrap: false,
+                                        overflow: TextOverflow.visible,
+                                        textAlign: karaoke
+                                            ? TextAlign.left
+                                            : TextAlign.start,
+                                      ),
+                                  ],
                                 ),
                               ),
                             ),
                           );
+                          // Windows skips the per-line blur pass to save GPU
+                          // while games are running.
+                          return Platform.isWindows
+                              ? line
+                              : ImageFiltered(
+                                  imageFilter: ImageFilter.blur(
+                                    sigmaX: blurSigma,
+                                    sigmaY: blurSigma,
+                                  ),
+                                  child: line,
+                                );
                         },
                       ),
                     ),

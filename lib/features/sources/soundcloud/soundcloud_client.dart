@@ -5,6 +5,7 @@ import 'dart:io' show SocketException;
 import 'package:dio/dio.dart';
 import 'package:spacesound/core/audio/audio_engine.dart';
 import 'package:spacesound/core/config/network_limits.dart';
+import 'package:spacesound/core/utils/isolate_parse.dart';
 import 'package:spacesound/features/my_space/domain/match_score.dart'
     show isNonMusicTrack;
 import 'package:spacesound/features/sources/models/source_track.dart';
@@ -86,24 +87,10 @@ final class SoundCloudClient {
     );
     final collection = json['collection'];
     if (collection is! List) return const <SourceTrack>[];
-    // Deduplicate ids and cap one uploader profile to three hits per page,
-    // so a spam profile cannot flood the candidates with its uploads.
-    final seenIds = <String>{};
-    final profileCounts = <String, int>{};
-    final tracks = <SourceTrack>[];
-    for (final raw in collection) {
-      if (raw is! Map<String, dynamic>) continue;
-      final track = SoundCloudTrack.tryParse(raw);
-      if (track == null) continue;
-      final parsed = track.toSourceTrack();
-      if (isNonMusicTrack(parsed)) continue;
-      if (!seenIds.add(parsed.id)) continue;
-      final profile = parsed.artist.trim().toLowerCase();
-      final count = profileCounts[profile] ?? 0;
-      if (profile.isNotEmpty && count >= 3) continue;
-      profileCounts[profile] = count + 1;
-      tracks.add(parsed);
-    }
+    // Large result trees are parsed on a background isolate.
+    final tracks = await parseInIsolate(
+      () => parseSoundCloudSearchInIsolate(collection),
+    );
     log?.call(
       'soundcloud: search "$query" ${tracks.length} hits in '
       '${stopwatch.elapsedMilliseconds} ms',
@@ -523,18 +510,23 @@ final class SoundCloudClient {
     if (response.statusCode != 200) {
       throw StateError('SoundCloud HTTP ${response.statusCode} for $uri');
     }
-    return _decodeJson(response.data);
+    return _decodeJsonAsync(response.data);
   }
 
   Future<Response<dynamic>> _get(
     Uri uri, {
     required Map<String, String> query,
     CancelToken? cancelToken,
+    ResponseType responseType = ResponseType.plain,
   }) {
     final target = uri.replace(
       queryParameters: {...uri.queryParameters, ...query},
     );
-    return _request(target, cancelToken: cancelToken);
+    return _request(
+      target,
+      cancelToken: cancelToken,
+      responseType: responseType,
+    );
   }
 
   Future<String> _getText(Uri target) async {
@@ -636,14 +628,38 @@ final class SoundCloudClient {
     return Uri.tryParse(raw);
   }
 
-  static Object? _decodeJson(Object? data) {
+  static Future<Object?> _decodeJsonAsync(Object? data) async {
     if (data is String) {
       try {
-        return jsonDecode(data);
+        return await decodeJsonInIsolate(data);
       } on FormatException {
         return data;
       }
     }
     return data;
   }
+}
+
+/// Top-level isolate parser for a `collection` array of SoundCloud tracks.
+///
+/// Deduplicates ids and caps one uploader profile to three hits per page, so
+/// a spam profile cannot flood the candidates with its uploads.
+List<SourceTrack> parseSoundCloudSearchInIsolate(List collection) {
+  final seenIds = <String>{};
+  final profileCounts = <String, int>{};
+  final tracks = <SourceTrack>[];
+  for (final raw in collection) {
+    if (raw is! Map) continue;
+    final track = SoundCloudTrack.tryParse(raw.cast<String, dynamic>());
+    if (track == null) continue;
+    final parsed = track.toSourceTrack();
+    if (isNonMusicTrack(parsed)) continue;
+    if (!seenIds.add(parsed.id)) continue;
+    final profile = parsed.artist.trim().toLowerCase();
+    final count = profileCounts[profile] ?? 0;
+    if (profile.isNotEmpty && count >= 3) continue;
+    profileCounts[profile] = count + 1;
+    tracks.add(parsed);
+  }
+  return tracks;
 }

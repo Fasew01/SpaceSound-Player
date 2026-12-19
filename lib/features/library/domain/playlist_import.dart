@@ -1,7 +1,6 @@
-import 'dart:convert';
-
 import 'package:dio/dio.dart';
 import 'package:spacesound/core/config/network_limits.dart';
+import 'package:spacesound/core/utils/isolate_parse.dart';
 import 'package:spacesound/features/my_space/domain/match_score.dart'
     show normalizeText;
 import 'package:spacesound/features/sources/models/source_track.dart';
@@ -172,7 +171,7 @@ final class PlaylistImportService {
     final html = await _fetchText(
       'https://music.youtube.com/playlist?list=${Uri.encodeQueryComponent(listId)}',
     );
-    final data = _extractJsonAssignment(html, 'ytInitialData');
+    final data = await _extractJsonAssignment(html, 'ytInitialData');
     if (data == null) {
       throw StateError('Could not read the YouTube Music playlist');
     }
@@ -215,7 +214,10 @@ final class PlaylistImportService {
 
     walk(data);
     if (title == null) {
-      final meta = _extractJsonAssignment(html, 'ytInitialPlayerResponse');
+      final meta = await _extractJsonAssignment(
+        html,
+        'ytInitialPlayerResponse',
+      );
       if (meta is Map) {
         final details = meta['microformat'];
         if (details is Map) {
@@ -332,14 +334,14 @@ final class PlaylistImportService {
       // still resolves them.
     }
     if (html != null) {
-      Object? state = _extractJsonAssignment(html, '__INITIAL_STATE__');
+      Object? state = await _extractJsonAssignment(html, '__INITIAL_STATE__');
       if (state == null) {
         final scripts = RegExp(
           r'<script[^>]*type="application/json"[^>]*>([\s\S]*?)</script>',
         ).allMatches(html);
         for (final match in scripts) {
           try {
-            state = jsonDecode(match.group(1) ?? '');
+            state = await decodeJsonInIsolate(match.group(1) ?? '');
             if (state != null) break;
           } catch (_) {
             // Try the next script block.
@@ -438,7 +440,7 @@ final class PlaylistImportService {
       final trimmed = data.trim();
       if (trimmed.isEmpty) return null;
       try {
-        return jsonDecode(trimmed);
+        return await decodeJsonInIsolate(trimmed);
       } catch (_) {
         return null;
       }
@@ -469,9 +471,9 @@ final class PlaylistImportService {
     ).firstMatch(html);
     Object? state;
     if (nextDataMatch != null) {
-      state = jsonDecode(nextDataMatch.group(1)!);
+      state = await decodeJsonInIsolate(nextDataMatch.group(1)!);
     } else {
-      state = _extractJsonAssignment(html, '__INITIAL_STATE__');
+      state = await _extractJsonAssignment(html, '__INITIAL_STATE__');
     }
     if (state == null) {
       throw StateError('Could not read the Spotify playlist');
@@ -609,7 +611,10 @@ final class PlaylistImportService {
   }
 
   /// Reads `marker = {...}` / `marker": {...}` from a page and decodes it.
-  static Object? _extractJsonAssignment(String html, String marker) {
+  static Future<Object?> _extractJsonAssignment(
+    String html,
+    String marker,
+  ) async {
     final index = html.indexOf(marker);
     if (index < 0) return null;
     var start = -1;
@@ -626,7 +631,7 @@ final class PlaylistImportService {
     final end = _matchingBracket(html, start);
     if (end < 0) return null;
     try {
-      return jsonDecode(html.substring(start, end + 1));
+      return await decodeJsonInIsolate(html.substring(start, end + 1));
     } catch (_) {
       return null;
     }

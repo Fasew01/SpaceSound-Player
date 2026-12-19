@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:just_audio/just_audio.dart' as ja;
 import 'package:spacesound/core/audio/audio_engine.dart';
 import 'package:spacesound/core/config/network_limits.dart';
@@ -19,6 +21,10 @@ final class JustAudioEngine implements AudioEngine {
   final ja.AudioPlayer _player = ja.AudioPlayer();
   bool _initialized = false;
   int _operationId = 0;
+  // ignore: deprecated_member_use
+  ja.ConcatenatingAudioSource? _playlist;
+  int _playlistIndex = 0;
+  Uri? _queuedNextUri;
   static const Duration _timeout = NetworkLimits.streamLoadTimeout;
 
   /// Browser headers. The SoundCloud referer is sent only to SoundCloud.
@@ -52,11 +58,38 @@ final class JustAudioEngine implements AudioEngine {
     if (op != _operationId) {
       throw const LoadCancelledException();
     }
+    await loadPrepared(ref, uri, startAt: startAt);
+  }
+
+  @override
+  Future<void> loadPrepared(TrackRef ref, Uri uri, {Duration? startAt}) async {
+    await init();
+    final op = ++_operationId;
+    // The preloaded next track is already buffered in the playlist: switch
+    // to it natively instead of re-opening the stream.
+    final existing = _playlist;
+    if (existing != null &&
+        _queuedNextUri == uri &&
+        existing.length > _playlistIndex + 1 &&
+        startAt == null) {
+      _playlistIndex += 1;
+      _queuedNextUri = null;
+      await _player
+          .seek(Duration.zero, index: _playlistIndex)
+          .timeout(_timeout);
+      if (op != _operationId) throw const LoadCancelledException();
+      return;
+    }
+    // ignore: deprecated_member_use
+    final playlist = ja.ConcatenatingAudioSource(
+      useLazyPreparation: false,
+      children: [ja.AudioSource.uri(uri, headers: _httpHeadersFor(uri))],
+    );
+    _playlist = playlist;
+    _playlistIndex = 0;
+    _queuedNextUri = null;
     await _player
-        .setAudioSource(
-          ja.AudioSource.uri(uri, headers: _httpHeadersFor(uri)),
-          initialPosition: startAt,
-        )
+        .setAudioSource(playlist, initialPosition: startAt)
         .timeout(_timeout);
     if (op != _operationId) {
       throw const LoadCancelledException();
@@ -64,9 +97,39 @@ final class JustAudioEngine implements AudioEngine {
   }
 
   @override
+  void preloadNext(Uri? uri) {
+    if (uri == null) {
+      _queuedNextUri = null;
+      return;
+    }
+    final playlist = _playlist;
+    if (playlist == null) {
+      _queuedNextUri = uri;
+      return;
+    }
+    unawaited(() async {
+      try {
+        if (_queuedNextUri == uri) return;
+        while (playlist.length > _playlistIndex + 1) {
+          await playlist.removeAt(playlist.length - 1);
+        }
+        await playlist.add(
+          ja.AudioSource.uri(uri, headers: _httpHeadersFor(uri)),
+        );
+        _queuedNextUri = uri;
+      } catch (_) {
+        // Native preload is best effort; normal load still works.
+      }
+    }());
+  }
+
+  @override
   Future<void> play() async {
     try {
-      await _player.play().timeout(_timeout);
+      // just_audio's play() future resolves only when playback ends or pauses.
+      // Never await it here: the caller must continue right after the start
+      // request (metadata, watchdog, background auto-advance).
+      unawaited(_player.play().catchError((Object _) {}));
     } catch (_) {
       // Ignore native failures so the UI stays responsive.
     }
@@ -83,6 +146,7 @@ final class JustAudioEngine implements AudioEngine {
 
   @override
   Future<void> stop() async {
+    _queuedNextUri = null;
     try {
       await _player.stop().timeout(_timeout);
     } catch (_) {

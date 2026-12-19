@@ -1,3 +1,4 @@
+import 'dart:io' show Platform;
 import 'dart:math' as math;
 import 'dart:ui';
 
@@ -49,6 +50,9 @@ class _CoverBackdropState extends State<CoverBackdrop>
 
   @override
   Widget build(BuildContext context) {
+    // Windows keeps the GPU cost low during games: a lighter blur instead of
+    // the heavy 45 sigma pass.
+    final sigma = Platform.isWindows ? 16.0 : 45.0;
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -58,8 +62,8 @@ class _CoverBackdropState extends State<CoverBackdrop>
               scale: 1.15,
               child: ImageFiltered(
                 imageFilter: ImageFilter.blur(
-                  sigmaX: 45,
-                  sigmaY: 45,
+                  sigmaX: sigma,
+                  sigmaY: sigma,
                   tileMode: TileMode.clamp,
                 ),
                 child: CachedNetworkImage(
@@ -99,7 +103,7 @@ class _StarTwinklePainter extends CustomPainter {
     if (size.isEmpty) return;
     final rng = math.Random(17);
     final paint = Paint();
-    for (var i = 0; i < 90; i++) {
+    for (var i = 0; i < 50; i++) {
       final x = rng.nextDouble() * size.width;
       final y = rng.nextDouble() * size.height;
       final twinkle =

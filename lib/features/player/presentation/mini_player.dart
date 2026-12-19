@@ -35,9 +35,39 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer> {
 
   @override
   Widget build(BuildContext context) {
-    final state = ref.watch(playbackProvider);
-    if (state.current != null) _last = state;
-    final snapshot = state.current != null ? state : _last;
+    // Point subscription: progress ticks (every ~200 ms) never rebuild the
+    // mini player bar. Only the thin progress slot below listens to position.
+    final view = ref.watch(
+      playbackProvider.select(
+        (s) => (
+          s.current,
+          s.playing,
+          s.duration,
+          s.processing,
+          s.liked,
+          s.disliked,
+          s.shuffle,
+          s.repeat,
+          s.volume,
+          s.muted,
+        ),
+      ),
+    );
+    final current = view.$1;
+    final state = PlaybackSnapshot(
+      queue: current == null ? const <SourceTrack>[] : <SourceTrack>[current],
+      playing: view.$2,
+      duration: view.$3,
+      processing: view.$4,
+      liked: view.$5,
+      disliked: view.$6,
+      shuffle: view.$7,
+      repeat: view.$8,
+      volume: view.$9,
+      muted: view.$10,
+    );
+    if (current != null) _last = state;
+    final snapshot = current != null ? state : _last;
     final track = snapshot?.current;
     if (snapshot == null || track == null) return const SizedBox.shrink();
 
@@ -69,17 +99,12 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer> {
           Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              _MiniProgressBar(
-                key: const ValueKey('mini_progress_bar'),
-                position: snapshot.position,
-                duration: snapshot.duration ?? track.duration,
-                enabled:
-                    snapshot.current != null &&
-                    snapshot.processing != ProcessingState.idle &&
-                    snapshot.processing != ProcessingState.loading &&
-                    (snapshot.duration ?? track.duration) != null &&
-                    (snapshot.duration ?? track.duration)! > Duration.zero,
-                onSeek: notifier.seek,
+              RepaintBoundary(
+                child: _MiniProgressSlot(
+                  key: const ValueKey('mini_progress_bar'),
+                  trackDuration: track.duration,
+                  onSeek: notifier.seek,
+                ),
               ),
               SizedBox(
                 height: barHeight,
@@ -587,6 +612,40 @@ class _TransportButton extends StatelessWidget {
   }
 }
 
+/// Listens only to position/duration ticks and rebuilds just the bar.
+class _MiniProgressSlot extends ConsumerWidget {
+  const _MiniProgressSlot({
+    super.key,
+    required this.trackDuration,
+    required this.onSeek,
+  });
+
+  final Duration? trackDuration;
+  final ValueChanged<Duration> onSeek;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final data = ref.watch(
+      playbackProvider.select(
+        (s) => (s.position, s.duration, s.processing, s.current != null),
+      ),
+    );
+    final duration = data.$2 ?? trackDuration;
+    final enabled =
+        data.$4 &&
+        data.$3 != ProcessingState.idle &&
+        data.$3 != ProcessingState.loading &&
+        duration != null &&
+        duration > Duration.zero;
+    return _MiniProgressBar(
+      position: data.$1,
+      duration: duration,
+      enabled: enabled,
+      onSeek: onSeek,
+    );
+  }
+}
+
 /// Interactive progress bar for the mini player.
 ///
 /// Tap seeks at once; drag previews the position locally and seeks on release.
@@ -594,7 +653,6 @@ class _TransportButton extends StatelessWidget {
 /// or drag the bar thickens, shows a thumb dot and a `mm:ss` time label.
 class _MiniProgressBar extends StatefulWidget {
   const _MiniProgressBar({
-    super.key,
     required this.position,
     required this.duration,
     required this.enabled,

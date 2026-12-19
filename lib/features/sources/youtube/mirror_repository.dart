@@ -81,6 +81,7 @@ final class MirrorRepository {
       piped: piped.isNotEmpty ? piped : config.piped,
       invidious: invidious.isNotEmpty ? invidious : config.invidious,
       soundcloud: config.soundcloud,
+      ruMp3Mirrors: config.ruMp3Mirrors,
       updatedAt: config.updatedAt,
     );
     _cached = filtered;

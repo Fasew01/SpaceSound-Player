@@ -34,67 +34,77 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     final results = ref.watch(searchResultsProvider);
     return ScreenBody(
       title: l10n.navSearch,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          TextField(
-            focusNode: searchFocusNode,
-            decoration: InputDecoration(
-              hintText: l10n.searchHint,
-              prefixIcon: const Icon(Icons.search),
-            ),
-            textInputAction: TextInputAction.search,
-            onChanged: ref.read(searchQueryProvider.notifier).setQuery,
-          ),
-          const SizedBox(height: 8),
-          SizedBox(
-            height: 38,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              children: [
-                _FilterChip(
-                  key: const ValueKey('search_filter_all'),
-                  label: l10n.searchFilterAll,
-                  selected: _filter == _SearchFilter.all,
-                  onTap: () => setState(() => _filter = _SearchFilter.all),
+      child: Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1280),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextField(
+                focusNode: searchFocusNode,
+                decoration: InputDecoration(
+                  hintText: l10n.searchHint,
+                  prefixIcon: const Icon(Icons.search),
                 ),
-                const SizedBox(width: 8),
-                _FilterChip(
-                  key: const ValueKey('search_filter_tracks'),
-                  label: l10n.searchFilterTracks,
-                  selected: _filter == _SearchFilter.tracks,
-                  onTap: () => setState(() => _filter = _SearchFilter.tracks),
-                ),
-                const SizedBox(width: 8),
-                _FilterChip(
-                  key: const ValueKey('search_filter_artists'),
-                  label: l10n.searchFilterArtists,
-                  selected: _filter == _SearchFilter.artists,
-                  onTap: () => setState(() => _filter = _SearchFilter.artists),
-                ),
-                const SizedBox(width: 8),
-                _FilterChip(
-                  key: const ValueKey('search_filter_albums'),
-                  label: l10n.searchFilterAlbums,
-                  selected: _filter == _SearchFilter.albums,
-                  onTap: () => setState(() => _filter = _SearchFilter.albums),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 4),
-          Expanded(
-            child: results.when(
-              data: (value) =>
-                  _Results(results: value, query: query, filter: _filter),
-              loading: () => const Center(child: CircularProgressIndicator()),
-              error: (error, _) => _ErrorRetry(
-                message: '$error',
-                onRetry: () => ref.invalidate(searchResultsProvider),
+                textInputAction: TextInputAction.search,
+                onChanged: ref.read(searchQueryProvider.notifier).setQuery,
               ),
-            ),
+              const SizedBox(height: 8),
+              SizedBox(
+                height: 38,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  children: [
+                    _FilterChip(
+                      key: const ValueKey('search_filter_all'),
+                      label: l10n.searchFilterAll,
+                      selected: _filter == _SearchFilter.all,
+                      onTap: () => setState(() => _filter = _SearchFilter.all),
+                    ),
+                    const SizedBox(width: 8),
+                    _FilterChip(
+                      key: const ValueKey('search_filter_tracks'),
+                      label: l10n.searchFilterTracks,
+                      selected: _filter == _SearchFilter.tracks,
+                      onTap: () =>
+                          setState(() => _filter = _SearchFilter.tracks),
+                    ),
+                    const SizedBox(width: 8),
+                    _FilterChip(
+                      key: const ValueKey('search_filter_artists'),
+                      label: l10n.searchFilterArtists,
+                      selected: _filter == _SearchFilter.artists,
+                      onTap: () =>
+                          setState(() => _filter = _SearchFilter.artists),
+                    ),
+                    const SizedBox(width: 8),
+                    _FilterChip(
+                      key: const ValueKey('search_filter_albums'),
+                      label: l10n.searchFilterAlbums,
+                      selected: _filter == _SearchFilter.albums,
+                      onTap: () =>
+                          setState(() => _filter = _SearchFilter.albums),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 4),
+              Expanded(
+                child: results.when(
+                  data: (value) =>
+                      _Results(results: value, query: query, filter: _filter),
+                  loading: () =>
+                      const Center(child: CircularProgressIndicator()),
+                  error: (error, _) => _ErrorRetry(
+                    message: '$error',
+                    onRetry: () => ref.invalidate(searchResultsProvider),
+                  ),
+                ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }

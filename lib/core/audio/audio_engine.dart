@@ -54,6 +54,16 @@ abstract interface class AudioEngine {
   /// Loads a track and optionally starts at [startAt].
   Future<void> load(TrackRef ref, {Duration? startAt});
 
+  /// Loads an already resolved stream URL for [ref].
+  Future<void> loadPrepared(TrackRef ref, Uri uri, {Duration? startAt});
+
+  /// Warms the next stream URL through the native player pipeline.
+  ///
+  /// The native engine buffers it (playlist / concatenating source), so the
+  /// transition to the next track starts without a network wait. Pass `null`
+  /// to drop an outdated preload.
+  void preloadNext(Uri? uri);
+
   /// Starts or resumes playback.
   Future<void> play();
 

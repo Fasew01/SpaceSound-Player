@@ -27,33 +27,43 @@ class ScreenBody extends StatelessWidget {
     final desktop = width > 1200;
     final canPop = Navigator.canPop(context);
     return SafeArea(
-      child: Padding(
-        padding: wide
-            ? EdgeInsets.fromLTRB(desktop ? 24 : 16, 12, desktop ? 24 : 16, 0)
-            : padding,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1840),
+          child: Padding(
+            padding: wide
+                ? EdgeInsets.fromLTRB(
+                    desktop ? 28 : 16,
+                    12,
+                    desktop ? 28 : 16,
+                    0,
+                  )
+                : padding,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (canPop)
-                  IconButton(
-                    icon: const Icon(Icons.arrow_back),
-                    onPressed: () => Navigator.pop(context),
-                  ),
-                Expanded(
-                  child: Text(
-                    title,
-                    style: desktop
-                        ? theme.textTheme.headlineMedium
-                        : theme.textTheme.headlineSmall,
-                  ),
+                Row(
+                  children: [
+                    if (canPop)
+                      IconButton(
+                        icon: const Icon(Icons.arrow_back),
+                        onPressed: () => Navigator.pop(context),
+                      ),
+                    Expanded(
+                      child: Text(
+                        title,
+                        style: desktop
+                            ? theme.textTheme.headlineMedium
+                            : theme.textTheme.headlineSmall,
+                      ),
+                    ),
+                  ],
                 ),
+                SizedBox(height: wide ? 12 : 8),
+                Expanded(child: child),
               ],
             ),
-            SizedBox(height: wide ? 12 : 8),
-            Expanded(child: child),
-          ],
+          ),
         ),
       ),
     );

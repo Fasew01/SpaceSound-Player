@@ -30,6 +30,14 @@ ResponseBody _json(Object body) => ResponseBody.fromString(
   },
 );
 
+ResponseBody _audio() => ResponseBody.fromString(
+  '',
+  206,
+  headers: {
+    Headers.contentTypeHeader: ['audio/mp4'],
+  },
+);
+
 String _encode(Object body) {
   // Minimal JSON encoding for maps/lists.
   if (body is Map) {
@@ -87,6 +95,7 @@ void main() {
   test('PipedSource resolves best audio stream', () async {
     final dio = _dioWith(
       _FakeAdapter((options) async {
+        if (options.uri.host == 'cdn') return _audio();
         return _json({
           'audioStreams': [
             {
@@ -145,6 +154,7 @@ void main() {
   test('InvidiousSource resolves best audio format', () async {
     final dio = _dioWith(
       _FakeAdapter((options) async {
+        if (options.uri.host == 'cdn') return _audio();
         return _json({
           'adaptiveFormats': [
             {

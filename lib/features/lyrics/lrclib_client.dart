@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:dio/dio.dart';
+import 'package:spacesound/core/utils/isolate_parse.dart';
 import 'package:spacesound/features/lyrics/lrc_parser.dart';
 import 'package:spacesound/features/lyrics/lyrics_source.dart';
 
@@ -153,12 +154,18 @@ final class LrcLibClient {
         '${_base.toString()}${path.replaceFirst('/', '')}',
         queryParameters: query,
         options: Options(
-          responseType: ResponseType.json,
+          // JSON is decoded on a background isolate.
+          responseType: ResponseType.plain,
           validateStatus: (status) => status != null && status < 500,
         ),
       );
       if (response.statusCode != 200) return null;
-      return response.data;
+      final data = response.data;
+      if (data is String) {
+        if (data.trim().isEmpty) return null;
+        return await decodeJsonInIsolate(data);
+      }
+      return data;
     } on DioException {
       return null;
     }

@@ -5,6 +5,7 @@ import 'package:spacesound/core/audio/audio_engine.dart';
 import 'package:spacesound/core/audio/just_audio_engine.dart';
 import 'package:spacesound/core/audio/media_handler.dart';
 import 'package:spacesound/core/audio/media_kit_engine.dart';
+import 'package:spacesound/core/audio/stream_resolution.dart';
 import 'package:spacesound/core/providers/app_providers.dart';
 import 'package:spacesound/core/providers/settings_providers.dart';
 
@@ -15,6 +16,31 @@ final streamResolverProvider = Provider<StreamUriResolver>(
         'Sources are not wired yet (phase 1, step 6): $track',
       ),
 );
+
+/// Source-aware stream resolver used by [PlaybackController].
+///
+/// The default wraps [streamResolverProvider] and treats the track source as
+/// the only source, so tests that override only the URI resolver keep
+/// working. `main()` overrides it with the full cached chain.
+final sourcedStreamResolverProvider = Provider<SourcedStreamResolver>((ref) {
+  return (track, {Set<String> exclude = const <String>{}}) async {
+    if (exclude.contains(track.source)) {
+      throw StateError(
+        'No other audio source for ${track.source}:${track.sourceId}',
+      );
+    }
+    try {
+      final uri = await ref.read(streamResolverProvider)(track);
+      return ResolvedStream(uri: uri, source: track.source);
+    } on UnsupportedError {
+      // Isolated controller tests use a fake engine and no real resolver.
+      return ResolvedStream(
+        uri: Uri.parse('spacesound://track/${track.source}/${track.sourceId}'),
+        source: track.source,
+      );
+    }
+  };
+});
 
 /// Background pre-resolve of the next queue track.
 ///

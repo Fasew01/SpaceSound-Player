@@ -24,6 +24,7 @@ import 'package:spacesound/core/theme/app_theme.dart';
 import 'package:spacesound/core/utils/app_logger.dart';
 import 'package:spacesound/features/my_space/domain/release_metadata.dart';
 import 'package:spacesound/features/player/playback_controller.dart';
+import 'package:spacesound/features/sources/adaptive_source_scorer.dart';
 import 'package:spacesound/shared/widgets/window_title_bar.dart';
 import 'package:system_tray/system_tray.dart';
 import 'package:window_manager/legacy.dart';
@@ -107,13 +108,21 @@ class _SpaceSoundBootstrapState extends State<SpaceSoundBootstrap> {
           loggerProvider.overrideWithValue(appLogger),
           databaseProvider.overrideWithValue(database),
           settingsRepositoryProvider.overrideWithValue(settings),
-          // Full chain with a prefetch cache: direct YouTube -> parallel
-          // mirrors/SoundCloud match -> next-track pre-resolve.
+          // Full chain with source names and a prefetch cache: priority
+          // source with a head start -> all fallbacks -> next-track preload.
+          sourcedStreamResolverProvider.overrideWith(
+            (ref) => ref.read(sourcedStreamCacheProvider).resolveForPlayback,
+          ),
           streamResolverProvider.overrideWith(
-            (ref) => ref.read(resolvedStreamCacheProvider).resolveForPlayback,
+            (ref) => (track) async {
+              final stream = await ref
+                  .read(sourcedStreamCacheProvider)
+                  .resolveForPlayback(track);
+              return stream.uri;
+            },
           ),
           streamPrefetcherProvider.overrideWith(
-            (ref) => ref.read(resolvedStreamCacheProvider).prefetch,
+            (ref) => ref.read(sourcedStreamCacheProvider).prefetch,
           ),
           releaseMetadataClientProvider.overrideWith((ref) {
             final logger = ref.read(loggerProvider);
@@ -229,6 +238,13 @@ Future<void> _warmUp(ProviderContainer container) async {
     await container.read(soundCloudClientProvider).clientId();
   } catch (_) {
     // Offline start is fine; the first request retries.
+  }
+  // Warm the adaptive scorer in the background: it measures availability and
+  // latency of every source, then re-checks every 10 minutes.
+  try {
+    unawaited(container.read(adaptiveSourceScorerProvider.notifier).refresh());
+  } catch (_) {
+    // Scoring is best effort.
   }
 }
 

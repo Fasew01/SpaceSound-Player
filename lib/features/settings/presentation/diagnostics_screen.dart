@@ -8,6 +8,7 @@ import 'package:spacesound/core/network/proxy_config.dart';
 import 'package:spacesound/core/providers/settings_providers.dart';
 import 'package:spacesound/features/my_space/presentation/recommendation_sources.dart';
 import 'package:spacesound/features/settings/diagnostics/diagnostics_controller.dart';
+import 'package:spacesound/features/sources/adaptive_source_scorer.dart';
 
 /// Live diagnostics screen (spec 8.9): sources, mirrors and proxy.
 class DiagnosticsScreen extends ConsumerWidget {
@@ -27,60 +28,69 @@ class DiagnosticsScreen extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(title: Text(l10n.settingsDiagnostics)),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          Wrap(
-            spacing: 12,
-            runSpacing: 8,
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1100),
+          child: ListView(
+            padding: const EdgeInsets.all(16),
             children: [
-              FilledButton.icon(
-                onPressed: () =>
-                    ref.read(diagnosticsProvider.notifier).runAll(),
-                icon: const Icon(Icons.play_arrow),
-                label: Text(l10n.diagRunAll),
+              Wrap(
+                spacing: 12,
+                runSpacing: 8,
+                children: [
+                  FilledButton.icon(
+                    onPressed: () =>
+                        ref.read(diagnosticsProvider.notifier).runAll(),
+                    icon: const Icon(Icons.play_arrow),
+                    label: Text(l10n.diagRunAll),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: () => _copyReport(context, ref),
+                    icon: const Icon(Icons.copy_all_outlined),
+                    label: Text(l10n.diagCopyReport),
+                  ),
+                ],
               ),
-              OutlinedButton.icon(
-                onPressed: () => _copyReport(context, ref),
-                icon: const Icon(Icons.copy_all_outlined),
-                label: Text(l10n.diagCopyReport),
+              const SizedBox(height: 16),
+              Card(
+                child: Column(
+                  children: [
+                    ListTile(
+                      leading: const Icon(Icons.info_outline),
+                      title: Text(l10n.diagAppInfo),
+                      subtitle: Text('$version · ${Platform.operatingSystem}'),
+                    ),
+                    ListTile(
+                      leading: const Icon(Icons.folder_outlined),
+                      title: Text(l10n.diagLogs),
+                      subtitle: Text(
+                        logs == null
+                            ? '...'
+                            : '${logs.path}\n${_size(logs.bytes)}',
+                      ),
+                      isThreeLine: true,
+                    ),
+                    ListTile(
+                      leading: const Icon(Icons.queue_music),
+                      title: Text(l10n.diagRecommendationSources),
+                      subtitle: Text(order),
+                    ),
+                  ],
+                ),
               ),
+              const SizedBox(height: 8),
+              const _AdaptiveSourcesCard(),
+              const SizedBox(height: 8),
+              for (final check in DiagCheck.values)
+                _CheckTile(
+                  check: check,
+                  snapshot: checks[check] ?? CheckSnapshot.idle,
+                ),
+              const SizedBox(height: 8),
+              const _ProxyCard(),
             ],
           ),
-          const SizedBox(height: 16),
-          Card(
-            child: Column(
-              children: [
-                ListTile(
-                  leading: const Icon(Icons.info_outline),
-                  title: Text(l10n.diagAppInfo),
-                  subtitle: Text('$version · ${Platform.operatingSystem}'),
-                ),
-                ListTile(
-                  leading: const Icon(Icons.folder_outlined),
-                  title: Text(l10n.diagLogs),
-                  subtitle: Text(
-                    logs == null ? '...' : '${logs.path}\n${_size(logs.bytes)}',
-                  ),
-                  isThreeLine: true,
-                ),
-                ListTile(
-                  leading: const Icon(Icons.queue_music),
-                  title: Text(l10n.diagRecommendationSources),
-                  subtitle: Text(order),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 8),
-          for (final check in DiagCheck.values)
-            _CheckTile(
-              check: check,
-              snapshot: checks[check] ?? CheckSnapshot.idle,
-            ),
-          const SizedBox(height: 8),
-          const _ProxyCard(),
-        ],
+        ),
       ),
     );
   }
@@ -156,11 +166,95 @@ class _CheckTile extends ConsumerWidget {
     DiagCheck.soundCloud => l10n.diagSoundCloud,
     DiagCheck.soundCloudAudio => l10n.diagSoundCloudAudio,
     DiagCheck.audius => 'Audius',
+    DiagCheck.rusMp3 => l10n.diagRusMp3,
     DiagCheck.youtubeMusic => l10n.diagYoutubeMusic,
     DiagCheck.youtubeMirrors => 'YouTube-зеркала',
     DiagCheck.lrcLib => l10n.diagLrcLib,
     DiagCheck.genius => l10n.diagGenius,
     DiagCheck.proxy => l10n.diagProxy,
+  };
+}
+
+/// Shows live availability and ping of every source from the adaptive scorer.
+class _AdaptiveSourcesCard extends ConsumerWidget {
+  const _AdaptiveSourcesCard();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final scorer = ref.watch(adaptiveSourceScorerProvider);
+    final checked = scorer.lastChecked;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    l10n.diagAdaptiveSources,
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                ),
+                IconButton(
+                  tooltip: l10n.diagRunAll,
+                  icon: scorer.refreshing
+                      ? const SizedBox.square(
+                          dimension: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.refresh),
+                  onPressed: scorer.refreshing
+                      ? null
+                      : () => ref
+                            .read(adaptiveSourceScorerProvider.notifier)
+                            .refresh(),
+                ),
+              ],
+            ),
+            if (checked != null)
+              Text(
+                checked.toLocal().toString().substring(0, 19),
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            const SizedBox(height: 8),
+            for (final kind in AdaptiveSourceKind.values)
+              ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(
+                  switch (scorer.statusOf(kind)) {
+                    null => Icons.radio_button_unchecked,
+                    final status when status.available => Icons.check_circle,
+                    _ => Icons.error,
+                  },
+                  color: switch (scorer.statusOf(kind)) {
+                    null => null,
+                    final status when status.available => Colors.green,
+                    _ => Colors.red,
+                  },
+                ),
+                title: Text(_label(kind)),
+                subtitle: Text(switch (scorer.statusOf(kind)) {
+                  null => '...',
+                  final status when status.available =>
+                    '${status.latencyMs ?? 0} ms',
+                  final status => status.error ?? 'unavailable',
+                }),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  static String _label(AdaptiveSourceKind kind) => switch (kind) {
+    AdaptiveSourceKind.youtube => 'YouTube Music',
+    AdaptiveSourceKind.soundcloud => 'SoundCloud',
+    AdaptiveSourceKind.rusmp3 => 'RusMp3',
+    AdaptiveSourceKind.audius => 'Audius',
   };
 }
 

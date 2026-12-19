@@ -22,6 +22,7 @@
   "moodFocus": "Фокус",
   "moodNight": "Ночь",
   "playerError": "Не удалось включить этот трек",
+  "playerNoConnection": "Нет подключения к сети. Воспроизведение поставлено на паузу.",
   "lyricsTitle": "Текст",
   "lyricsNotFound": "Текста нет",
   "searchHint": "Трек, артист или альбом",
@@ -110,6 +111,8 @@
   "diagLrcLib": "LrcLib: тексты",
   "diagGenius": "Genius: тексты",
   "diagRecommendationSources": "Приоритет подбора",
+  "diagRusMp3": "RusMp3 (hitmotop / muzofond)",
+  "diagAdaptiveSources": "Доступность источников и пинг",
   "diagProxy": "Прокси",
   "diagProxyCurrent": "Сейчас: {label}",
   "@diagProxyCurrent": {

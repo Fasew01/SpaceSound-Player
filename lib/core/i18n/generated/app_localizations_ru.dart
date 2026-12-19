@@ -59,6 +59,10 @@ class AppLocalizationsRu extends AppLocalizations {
   String get playerError => 'Не удалось включить этот трек';
 
   @override
+  String get playerNoConnection =>
+      'Нет подключения к сети. Воспроизведение поставлено на паузу.';
+
+  @override
   String get lyricsTitle => 'Текст';
 
   @override
@@ -328,6 +332,12 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get diagRecommendationSources => 'Приоритет подбора';
+
+  @override
+  String get diagRusMp3 => 'RusMp3 (hitmotop / muzofond)';
+
+  @override
+  String get diagAdaptiveSources => 'Доступность источников и пинг';
 
   @override
   String get diagProxy => 'Прокси';

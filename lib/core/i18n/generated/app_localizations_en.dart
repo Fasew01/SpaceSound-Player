@@ -59,6 +59,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get playerError => 'This track failed to play';
 
   @override
+  String get playerNoConnection =>
+      'No internet connection. Playback is paused.';
+
+  @override
   String get lyricsTitle => 'Lyrics';
 
   @override
@@ -330,6 +334,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get diagRecommendationSources => 'Recommendation source order';
+
+  @override
+  String get diagRusMp3 => 'RusMp3 (hitmotop / muzofond)';
+
+  @override
+  String get diagAdaptiveSources => 'Live source availability and ping';
 
   @override
   String get diagProxy => 'Proxy';

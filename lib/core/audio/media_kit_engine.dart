@@ -34,6 +34,8 @@ final class MediaKitAudioEngine implements AudioEngine {
   bool _hasMedia = false;
   bool _buffering = false;
   bool _completed = false;
+  Uri? _currentUri;
+  Uri? _queuedNextUri;
   ProcessingState _lastState = ProcessingState.idle;
 
   static const Duration _timeout = NetworkLimits.streamLoadTimeout;
@@ -146,17 +148,40 @@ final class MediaKitAudioEngine implements AudioEngine {
       'source=${uri.host.isEmpty ? uri.scheme : uri.host} '
       '-> ${uri.scheme}://${uri.host}${uri.path}',
     );
+    await loadPrepared(ref, uri, startAt: startAt);
+  }
 
+  @override
+  Future<void> loadPrepared(TrackRef ref, Uri uri, {Duration? startAt}) async {
+    await init();
+    final op = ++_operationId;
+    _loading = true;
+    _hasMedia = false;
+    _completed = false;
+    _emitState();
     final player = _player;
     if (player == null) throw const LoadCancelledException();
     try {
+      // The preloaded next entry sits right after the current one in the
+      // native libmpv playlist: switch to it without re-opening.
+      if (_queuedNextUri == uri && startAt == null && _hasMedia) {
+        _queuedNextUri = null;
+        _currentUri = uri;
+        await player.next().timeout(_timeout);
+        if (op != _operationId) throw const LoadCancelledException();
+        _loading = false;
+        _hasMedia = true;
+        _emitState();
+        return;
+      }
       final openWatch = Stopwatch()..start();
       log?.call('media_kit open ${uri.host}${uri.path}');
+      // Build a native playlist so libmpv prefetches the next entry.
+      final media = Media(uri.toString(), httpHeaders: _httpHeadersFor(uri));
+      _currentUri = uri;
+      _queuedNextUri = null;
       await player
-          .open(
-            Media(uri.toString(), httpHeaders: _httpHeadersFor(uri)),
-            play: false,
-          )
+          .open(Playlist([media], index: 0), play: false)
           .timeout(_timeout);
       log?.call(
         'media_kit opened ${ref.source}:${ref.sourceId} in '
@@ -176,6 +201,30 @@ final class MediaKitAudioEngine implements AudioEngine {
     _loading = false;
     _hasMedia = true;
     _emitState();
+  }
+
+  @override
+  void preloadNext(Uri? uri) {
+    final player = _player;
+    if (uri == null) {
+      _queuedNextUri = null;
+      return;
+    }
+    if (player == null || _currentUri == null) {
+      _queuedNextUri = uri;
+      return;
+    }
+    if (_queuedNextUri == uri) return;
+    unawaited(() async {
+      try {
+        await player
+            .add(Media(uri.toString(), httpHeaders: _httpHeadersFor(uri)))
+            .timeout(_timeout);
+        _queuedNextUri = uri;
+      } catch (_) {
+        // Native preload is best effort; normal load still works.
+      }
+    }());
   }
 
   @override
@@ -202,6 +251,7 @@ final class MediaKitAudioEngine implements AudioEngine {
     _loading = false;
     _hasMedia = false;
     _completed = false;
+    _queuedNextUri = null;
     _emitState();
     try {
       await _player?.stop().timeout(_timeout);

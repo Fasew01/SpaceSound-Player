@@ -15,6 +15,16 @@ abstract final class NetworkLimits {
   /// Timeout for one YouTube source attempt (direct, Piped, Invidious).
   static const Duration youtubeSourceTimeout = Duration(seconds: 3);
 
+  /// Hard timeout for every RusMp3 request and HTML parse step.
+  static const Duration rusMp3Timeout = Duration(milliseconds: 3500);
+
+  /// How long a chosen stream may stay silent after play is requested before
+  /// it is treated as broken and the next source is tried.
+  static const Duration streamStartTimeout = Duration(seconds: 3);
+
+  /// Head start for the priority source in the source race.
+  static const Duration priorityHeadStart = Duration(milliseconds: 350);
+
   /// Timeout for the SoundCloud match fallback. On Windows the HLS bridge
   /// returns a live streaming URI at once, so only API resolution is covered.
   static const Duration soundCloudResolveTimeout = Duration(seconds: 12);

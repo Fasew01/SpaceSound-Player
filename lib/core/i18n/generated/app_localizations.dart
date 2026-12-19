@@ -191,6 +191,12 @@ abstract class AppLocalizations {
   /// **'Не удалось включить этот трек'**
   String get playerError;
 
+  /// No description provided for @playerNoConnection.
+  ///
+  /// In ru, this message translates to:
+  /// **'Нет подключения к сети. Воспроизведение поставлено на паузу.'**
+  String get playerNoConnection;
+
   /// No description provided for @lyricsTitle.
   ///
   /// In ru, this message translates to:
@@ -718,6 +724,18 @@ abstract class AppLocalizations {
   /// In ru, this message translates to:
   /// **'Приоритет подбора'**
   String get diagRecommendationSources;
+
+  /// No description provided for @diagRusMp3.
+  ///
+  /// In ru, this message translates to:
+  /// **'RusMp3 (hitmotop / muzofond)'**
+  String get diagRusMp3;
+
+  /// No description provided for @diagAdaptiveSources.
+  ///
+  /// In ru, this message translates to:
+  /// **'Доступность источников и пинг'**
+  String get diagAdaptiveSources;
 
   /// No description provided for @diagProxy.
   ///

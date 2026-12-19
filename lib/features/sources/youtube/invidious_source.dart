@@ -171,6 +171,7 @@ final class InvidiousSource implements MusicSource {
           dio,
           uri,
           timeout: NetworkLimits.routeTimeout,
+          requireAudio: true,
         )) {
           throw StateError('Invidious stream is not playable');
         }

@@ -750,6 +750,28 @@ class _QuickAccessRow extends StatelessWidget {
               ),
             );
           }
+          // Desktop window narrower than the full row (e.g. 1024x680):
+          // shrink all cards equally so none of them disappears off screen.
+          const minCardWidth = 156.0;
+          final fitted = (constraints.maxWidth - gaps) / cards.length;
+          if (fitted >= minCardWidth) {
+            return Row(
+              children: [
+                for (var i = 0; i < cards.length; i++) ...[
+                  if (i > 0) const SizedBox(width: 12),
+                  Expanded(
+                    child: SizedBox(
+                      width: fitted,
+                      child: _QuickAccessCard(
+                        key: cards[i].key,
+                        data: cards[i],
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            );
+          }
           return ListView.separated(
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: 2),

@@ -933,3 +933,59 @@ Workflow `.github/workflows/ios-smoke.yml`: `workflow_dispatch` и push в ве�
   `AppVersion=1.6.6`; CHANGELOG, README и документация обновлены.
 - **Не проверено на устройстве.** Показ медиа-уведомления Android проверен по
   коду и тестам; требуется ручная проверка на телефоне после релиза.
+
+## Релиз v1.6.7 — производительность ПК, надёжность источников и фоновое воспроизведение — 19.12.2026
+
+- **Производительность ПК.** На Windows фон обложки использует blur sigma 16 вместо
+  45 и 50 звёзд, текст песни рисуется без `ImageFiltered` на строку, добавлены
+  `RepaintBoundary` (обложка, бегущая строка, прогресс), `MarqueeText` без лишних
+  перерисовок; мини-плеер и плеер подписаны через точечные `select` без позиции,
+  прогресс вынесен в отдельные виджеты (`_MiniProgressSlot`, `_PlayerProgress`).
+- **Адаптивная вёрстка ПК.** `ScreenBody` ограничен 1840 px, плеер — 1760 px,
+  «Настройки» и «Поиск» центрированы, «Диагностика» — 1100 px. Ряд быстрых
+  карточек «Моего потока» на 1024×680 равномерно сжимается в одну строку без
+  горизонтального скролла.
+- **Нативная предзагрузка и гонка источников.** `loadPrepared`/`preloadNext` в
+  `AudioEngine`, `ConcatenatingAudioSource(useLazyPreparation: false)` + переход
+  `seek(index: 1)` в just_audio, `Playlist` + `add(Media)` в media_kit.
+  `SourcedStreamResolver`/`SourcedStreamCache`; `sourcedPlaybackResolverProvider`
+  запускает приоритетный источник с форой 350 мс, затем подключает резервные
+  (Piped, Invidious, SoundCloud-матчинг, RusMp3, Audius через `MetadataMatchSource`)
+  и исключает уже упавшие источники.
+- **Контроль старта и 3 провала подряд.** Watchdog 3 с переключает источник, если
+  поток не стартовал; трек пропускается только после отказа всех источников; после
+  3 неудачных треков подряд — пауза и состояние «Нет соединения»
+  (`PlaybackSnapshot.connectionLost`, строка `playerNoConnection`).
+- **Mid-stream recovery.** При ошибке во время воспроизведения сохраняется позиция
+  и выполняется до 2 попыток с нового источника; обрыв в первые 3 с после старта
+  или восстановления сразу помечает трек недоступным (`_unavailableKeys`) и
+  переводит на следующий. Защита от зацикливания проверена тестами.
+- **Android и MediaHandler.** `play()` больше не блокирует до конца трека
+  (`unawaited`), `_publishMediaItem` вызывается сразу после запроса Play и при
+  смене трека/автопереходе по `completed`, состояние уведомления синхронизируется
+  с лайком/дизлайком. В `release.yml` добавлены guard наличия
+  `key.properties`/keystore и проверка подписи APK `apksigner` (не debug).
+- **RusMp3.** `RusMp3Source`/`RusMp3Parser`: hitmotop.com + muzofond.fm, ±6 с,
+  таймаут 3.5 с, проверка аудио `Content-Type`, `Isolate.run`, пустой список при
+  любой ошибке; зеркала в `assets/mirrors.json` (`ru_mp3_mirrors`) и
+  `scripts/update_mirrors.py`; `PRIVACY.md` дополнен.
+- **AdaptiveSourceScorer.** Прогрев при запуске, пинг/доступность, перепроверка
+  каждые 10 минут, YouTube Music первым; карточка статусов и проверка RusMp3 в
+  «Диагностике».
+- **«Мой поток».** `MySpaceController` удерживается `ref.keepAlive()`, подборки не
+  сбрасываются при смене экранов и при сбое `loadMore` (сохраняются показанные
+  треки).
+- **Изоляция парсинга.** `isolate_parse.dart` (`decodeJsonInIsolate`,
+  `parseInIsolate`, `sortInIsolate`) применён в YouTube Music, SoundCloud,
+  импорте плейлистов, lrclib и RusMp3.
+- **Тесты.** Новые файлы: `rus_mp3_source_test.dart`, `stream_race_test.dart`,
+  `playback_recovery_test.dart`, `adaptive_source_scorer_test.dart`,
+  `my_space_persistence_test.dart`, `desktop_layout_test.dart`; всего 288
+  автотестов.
+- **Проверки.** `flutter gen-l10n`, `dart format lib test`, `flutter analyze` —
+  0 замечаний, `flutter test` — 288 зелёных, `flutter build windows --release`.
+- **Версия.** `pubspec.yaml` — `1.6.7+1`, `windows/installer/spacesound.iss` —
+  `AppVersion=1.6.7`.
+- **Не проверено на устройстве.** Фоновое воспроизведение и уведомление Android,
+  реальная доступность RusMp3 и значки уведомления требуют ручной проверки на
+  телефоне; замеры источников без VPN с устройства не делались.

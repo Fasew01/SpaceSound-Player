@@ -16,6 +16,7 @@
   "moodFocus": "Focus",
   "moodNight": "Night",
   "playerError": "This track failed to play",
+  "playerNoConnection": "No internet connection. Playback is paused.",
   "lyricsTitle": "Lyrics",
   "lyricsNotFound": "No lyrics",
   "searchHint": "Track, artist or album",
@@ -104,6 +105,8 @@
   "diagLrcLib": "LrcLib: lyrics",
   "diagGenius": "Genius: lyrics",
   "diagRecommendationSources": "Recommendation source order",
+  "diagRusMp3": "RusMp3 (hitmotop / muzofond)",
+  "diagAdaptiveSources": "Live source availability and ping",
   "diagProxy": "Proxy",
   "diagProxyCurrent": "Now: {label}",
   "@diagProxyCurrent": {

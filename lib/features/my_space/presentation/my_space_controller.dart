@@ -171,6 +171,10 @@ final class MySpaceController extends Notifier<MySpaceState> {
 
   @override
   MySpaceState build() {
+    // Keep the generated picks and the wave queue alive when the user opens
+    // the full-screen player, lyrics or other screens. Only an explicit
+    // filter change or a like/dislike may regenerate them.
+    ref.keepAlive();
     ref.onDispose(() {
       _restartTimer?.cancel();
       final done = _restartDone;

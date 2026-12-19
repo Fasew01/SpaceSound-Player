@@ -57,14 +57,16 @@ class MarqueeText extends StatelessWidget {
             textAlign: textAlign,
           );
         }
-        return SizedBox(
-          height: height,
-          width: maxWidth,
-          child: _MarqueeScroller(
-            text: text,
-            style: style,
-            distance: textWidth - maxWidth + gap,
-            velocity: velocity,
+        return RepaintBoundary(
+          child: SizedBox(
+            height: height,
+            width: maxWidth,
+            child: _MarqueeScroller(
+              text: text,
+              style: style,
+              distance: textWidth - maxWidth + gap,
+              velocity: velocity,
+            ),
           ),
         );
       },
