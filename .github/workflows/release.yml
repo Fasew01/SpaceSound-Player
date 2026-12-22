@@ -104,7 +104,7 @@ jobs:
     # be busy at peak hours; if a run fails with "job was not acquired by
     # Runner of type hosted", rerun the failed job.
     runs-on: macos-15-intel
-    timeout-minutes: 60
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
