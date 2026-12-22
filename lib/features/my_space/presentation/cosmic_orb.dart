@@ -20,6 +20,7 @@ class CosmicOrb extends StatefulWidget {
     required this.time,
     required this.playing,
     required this.mood,
+    this.starting = false,
     this.onTap,
     this.showPlayAlways = false,
   });
@@ -35,6 +36,9 @@ class CosmicOrb extends StatefulWidget {
 
   /// Mood that subtly tints the outer sparks.
   final Mood mood;
+
+  /// `true` while the first wave tracks are loading and starting.
+  final bool starting;
 
   /// Tapping the sphere starts or pauses the wave.
   final VoidCallback? onTap;
@@ -54,7 +58,9 @@ class _CosmicOrbState extends State<CosmicOrb> {
   Widget build(BuildContext context) {
     final showOverlay =
         widget.onTap != null &&
-        (_hovering || (widget.showPlayAlways && !widget.playing));
+        (widget.starting ||
+            _hovering ||
+            (widget.showPlayAlways && !widget.playing));
     // The stage is intentionally transparent: the single starfield behind
     // My Space stays visible through every corner around the black hole.
     return SizedBox.square(
@@ -75,7 +81,9 @@ class _CosmicOrbState extends State<CosmicOrb> {
           Positioned.fill(
             child: Semantics(
               button: widget.onTap != null,
-              label: widget.playing ? 'Pause' : 'Play',
+              label: widget.starting
+                  ? 'Loading'
+                  : (widget.playing ? 'Pause' : 'Play'),
               child: MouseRegion(
                 cursor: widget.onTap == null
                     ? SystemMouseCursors.basic
@@ -114,13 +122,22 @@ class _CosmicOrbState extends State<CosmicOrb> {
                               ),
                             ],
                           ),
-                          child: Icon(
-                            widget.playing
-                                ? Icons.pause_rounded
-                                : Icons.play_arrow_rounded,
-                            size: widget.size * 0.085,
-                            color: Colors.white,
-                          ),
+                          child: widget.starting
+                              ? SizedBox(
+                                  width: widget.size * 0.08,
+                                  height: widget.size * 0.08,
+                                  child: const CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Colors.white,
+                                  ),
+                                )
+                              : Icon(
+                                  widget.playing
+                                      ? Icons.pause_rounded
+                                      : Icons.play_arrow_rounded,
+                                  size: widget.size * 0.085,
+                                  color: Colors.white,
+                                ),
                         ),
                       ),
                     ),
@@ -679,5 +696,5 @@ class _BlackHolePainter extends CustomPainter {
       oldDelegate.time != time ||
       oldDelegate.playing != playing ||
       oldDelegate.mood != mood ||
-      oldDelegate.hovering != hovering;
+      oldDelegate.hovering != hovering; // keep painter independent of UI overlay
 }

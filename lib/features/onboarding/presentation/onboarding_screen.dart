@@ -1,15 +1,21 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:spacesound/core/i18n/generated/app_localizations.dart';
+import 'package:spacesound/core/providers/network_providers.dart';
 import 'package:spacesound/core/providers/settings_providers.dart';
 import 'package:spacesound/features/artist/presentation/artist_providers.dart';
+import 'package:spacesound/features/sources/models/artist_hit.dart';
 import 'package:spacesound/shared/widgets/cover_art.dart';
 
-/// Onboarding artist picker shown on first launch.
+/// Onboarding artist picker shown on first launch and from settings.
 ///
 /// The chosen artists are stored as recommendation seeds, so My Space tunes
-/// its wave to the user's taste from the very first track.
+/// its wave to the user's taste from the very first track. An empty search
+/// field shows a curated starter list; typing two or more characters starts a
+/// live artist search through YouTube Music, Deezer and iTunes.
 class OnboardingScreen extends ConsumerStatefulWidget {
   /// Creates the screen.
   const OnboardingScreen({super.key});
@@ -22,8 +28,19 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   final TextEditingController _searchController = TextEditingController();
   final Set<String> _selected = <String>{};
   String _query = '';
+  Timer? _debounceTimer;
+  int _searchToken = 0;
+  List<ArtistHit> _hits = const <ArtistHit>[];
+  bool _searching = false;
+  bool _searched = false;
 
-  /// Curated multi-genre popular artists with real photos from Deezer.
+  /// Debounce before a live artist search request.
+  static const Duration _searchDebounce = Duration(milliseconds: 350);
+
+  /// Minimum query length for a live artist search.
+  static const int _minQueryLength = 2;
+
+  /// Curated multi-genre popular artists shown when the field is empty.
   static const List<String> _artists = <String>[
     'The Weeknd',
     'Taylor Swift',
@@ -57,17 +74,65 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
 
   @override
   void dispose() {
+    _debounceTimer?.cancel();
     _searchController.dispose();
     super.dispose();
   }
 
-  List<String> get _visibleArtists {
-    final query = _query.trim().toLowerCase();
-    if (query.isEmpty) return _artists;
-    return [
-      for (final artist in _artists)
-        if (artist.toLowerCase().contains(query)) artist,
-    ];
+  List<ArtistHit> get _displayedArtists {
+    final query = _query.trim();
+    if (query.isEmpty) {
+      return [for (final artist in _artists) ArtistHit(name: artist)];
+    }
+    if (query.length < _minQueryLength) {
+      final lower = query.toLowerCase();
+      return [
+        for (final artist in _artists)
+          if (artist.toLowerCase().contains(lower)) ArtistHit(name: artist),
+      ];
+    }
+    return _hits;
+  }
+
+  void _onQueryChanged(String value) {
+    _debounceTimer?.cancel();
+    final trimmed = value.trim();
+    final token = ++_searchToken;
+    setState(() {
+      _query = value;
+      _hits = const <ArtistHit>[];
+      _searched = false;
+      _searching = trimmed.length >= _minQueryLength;
+    });
+    if (trimmed.length < _minQueryLength) return;
+    _debounceTimer = Timer(_searchDebounce, () => _runSearch(trimmed, token));
+  }
+
+  Future<void> _runSearch(String query, int token) async {
+    List<ArtistHit> results = const <ArtistHit>[];
+    try {
+      results = await ref.read(artistSearchServiceProvider).search(query);
+    } catch (_) {
+      // A failed search leaves the manual add tile available.
+    }
+    if (!mounted || token != _searchToken) return;
+    setState(() {
+      _hits = results;
+      _searching = false;
+      _searched = true;
+    });
+  }
+
+  void _clearSearch() {
+    _debounceTimer?.cancel();
+    _searchToken++;
+    _searchController.clear();
+    setState(() {
+      _query = '';
+      _hits = const <ArtistHit>[];
+      _searching = false;
+      _searched = false;
+    });
   }
 
   void _toggle(String artist) {
@@ -84,12 +149,17 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
-    final visible = _visibleArtists;
+    final visible = _displayedArtists;
     final query = _query.trim();
     final canAddQuery =
         query.isNotEmpty &&
-        !_artists.any((a) => a.toLowerCase() == query.toLowerCase()) &&
+        !visible.any((hit) => hit.name.toLowerCase() == query.toLowerCase()) &&
         !_selected.any((a) => a.toLowerCase() == query.toLowerCase());
+    final nothingFound =
+        query.length >= _minQueryLength &&
+        !_searching &&
+        _searched &&
+        _hits.isEmpty;
 
     return Scaffold(
       body: SafeArea(
@@ -120,7 +190,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                   TextField(
                     key: const ValueKey('onboarding_search'),
                     controller: _searchController,
-                    onChanged: (value) => setState(() => _query = value),
+                    onChanged: _onQueryChanged,
                     textInputAction: TextInputAction.search,
                     decoration: InputDecoration(
                       isDense: true,
@@ -131,16 +201,20 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                           : IconButton(
                               tooltip: '',
                               icon: const Icon(Icons.close_rounded),
-                              onPressed: () {
-                                _searchController.clear();
-                                setState(() => _query = '');
-                              },
+                              onPressed: _clearSearch,
                             ),
                       border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(14),
                       ),
                     ),
                   ),
+                  if (_searching)
+                    const Padding(
+                      padding: EdgeInsets.only(top: 8),
+                      child: LinearProgressIndicator(
+                        key: ValueKey('onboarding_search_loading'),
+                      ),
+                    ),
                   if (_selected.isNotEmpty) ...[
                     const SizedBox(height: 10),
                     Text(
@@ -174,6 +248,17 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                     ),
                   ],
                   const SizedBox(height: 10),
+                  if (nothingFound)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Text(
+                        l10n.onboardingNothingFound,
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
                   Expanded(
                     child: LayoutBuilder(
                       builder: (context, box) {
@@ -185,13 +270,14 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                             spacing: 8,
                             runSpacing: 8,
                             children: [
-                              for (final artist in visible)
+                              for (final hit in visible)
                                 SizedBox(
                                   width: tileWidth,
                                   child: _ArtistPickTile(
-                                    artist: artist,
-                                    selected: _selected.contains(artist),
-                                    onTap: () => _toggle(artist),
+                                    artist: hit.name,
+                                    avatarUrl: hit.avatarUrl,
+                                    selected: _selected.contains(hit.name),
+                                    onTap: () => _toggle(hit.name),
                                   ),
                                 ),
                               if (canAddQuery)
@@ -201,8 +287,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                                     artist: query,
                                     onTap: () {
                                       _toggle(query);
-                                      _searchController.clear();
-                                      setState(() => _query = '');
+                                      _clearSearch();
                                     },
                                   ),
                                 ),
@@ -273,9 +358,11 @@ class _ArtistPickTile extends ConsumerWidget {
     required this.artist,
     required this.selected,
     required this.onTap,
+    this.avatarUrl,
   });
 
   final String artist;
+  final String? avatarUrl;
   final bool selected;
   final VoidCallback onTap;
 
@@ -283,7 +370,10 @@ class _ArtistPickTile extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final avatar = ref.watch(artistAvatarProvider(artist)).value;
+    final provided = avatarUrl?.trim() ?? '';
+    final avatar = provided.isNotEmpty
+        ? provided
+        : ref.watch(artistAvatarProvider(artist)).value;
     return Material(
       color: selected
           ? colors.primaryContainer.withValues(alpha: 0.55)
@@ -367,7 +457,7 @@ class _ArtistPickTile extends ConsumerWidget {
   }
 }
 
-/// Extra tile shown when the live search query matches no curated artist.
+/// Extra tile shown when the query matches no live or curated artist.
 class _AddArtistTile extends StatelessWidget {
   const _AddArtistTile({required this.artist, required this.onTap});
 

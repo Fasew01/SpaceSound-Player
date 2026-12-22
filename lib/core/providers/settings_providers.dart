@@ -52,6 +52,9 @@ final class SettingsNotifier extends Notifier<AppSettings> {
   void setMinimizeToTrayOnClose(bool enabled) =>
       _update(state.copyWith(minimizeToTrayOnClose: enabled));
 
+  /// Changes the desktop UI scale choice.
+  void setUiScale(AppUiScale scale) => _update(state.copyWith(uiScale: scale));
+
   void _update(AppSettings next) {
     state = next;
     unawaited(ref.read(settingsRepositoryProvider).save(next));

@@ -42,7 +42,13 @@ class TrackListScreen extends ConsumerWidget {
               itemBuilder: (context, index) {
                 final track = tracks[index];
                 return ListTile(
-                  leading: CoverArt(url: track.artworkUrl, size: 44, radius: 8),
+                  leading: CoverArt(
+                    url: track.artworkUrl,
+                    artist: track.artist,
+                    title: track.title,
+                    size: 44,
+                    radius: 8,
+                  ),
                   title: Text(
                     track.title,
                     maxLines: 1,

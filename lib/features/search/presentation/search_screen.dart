@@ -38,7 +38,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
       child: Align(
         alignment: Alignment.topCenter,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 960),
+          constraints: const BoxConstraints(maxWidth: 1440),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -159,7 +159,7 @@ class _Results extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     final hasMiniPlayer = ref.watch(
-      playbackProvider.select((state) => state.current != null),
+      playbackProvider.select((state) => state.displayTrack != null),
     );
     final bottomPadding = EdgeInsets.only(
       bottom: _bottomInset(context, hasMiniPlayer),
@@ -378,6 +378,8 @@ class _TrackTile extends ConsumerWidget {
             : const EdgeInsets.symmetric(horizontal: 4),
         leading: CoverArt(
           url: track.artworkUrl,
+          artist: track.artist,
+          title: track.title,
           size: wide ? 56 : 44,
           radius: 10,
         ),

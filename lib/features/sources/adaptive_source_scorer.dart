@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:flutter/services.dart' show ServicesBinding;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:spacesound/core/providers/network_providers.dart';
 import 'package:spacesound/core/providers/settings_providers.dart';
@@ -12,7 +14,15 @@ import 'package:spacesound/core/storage/settings_repository.dart';
 /// recommendations and search; [youtube] tracks the direct audio stream
 /// (`googlevideo`) used by playback. They are independent: recommendations
 /// keep working through InnerTube even when direct audio streams fail.
-enum AdaptiveSourceKind { youtube, youtubeMusic, soundcloud, rusmp3, audius }
+enum AdaptiveSourceKind {
+  youtube,
+  youtubeMusic,
+  piped,
+  deezer,
+  soundcloud,
+  rusmp3,
+  audius,
+}
 
 /// One ping/availability result for a source.
 final class SourceStatus {
@@ -77,14 +87,43 @@ final class AdaptiveScorerState {
 /// One probe function: returns `true` when the source is reachable.
 typedef AdaptiveProbe = Future<bool> Function();
 
-/// How often the scorer re-checks the sources.
-final adaptiveRecheckIntervalProvider = Provider<Duration>(
-  (ref) => const Duration(minutes: 10),
+/// Hard timeout of one source availability probe (2-3 seconds).
+///
+/// All probes run in parallel, so one slow service never delays the scorer by
+/// more than this bound.
+final adaptiveProbeTimeoutProvider = Provider<Duration>(
+  (ref) => const Duration(milliseconds: 2500),
 );
+
+/// How long cached availability stays valid before a fresh probe is required.
+final adaptiveCacheTtlProvider = Provider<Duration>(
+  (ref) => const Duration(minutes: 4),
+);
+
+/// How often the scorer re-checks the sources in the background.
+final adaptiveRecheckIntervalProvider = Provider<Duration>(
+  (ref) => const Duration(minutes: 3),
+);
+
+/// Connectivity change events used to invalidate cached availability.
+///
+/// Overridden in tests; the default keeps working when the native plugin is
+/// missing (for example on desktop or in unit tests).
+final connectivityChangesProvider = Provider<Stream<Object?>>((ref) {
+  try {
+    // Event channels need the Flutter services binding. Pure provider tests
+    // do not initialize it, so they keep an empty stream instead of crashing.
+    ServicesBinding.instance;
+    return Connectivity().onConnectivityChanged;
+  } catch (_) {
+    return const Stream<Object?>.empty();
+  }
+});
 
 /// Live probes for each source. Overridden in tests with fakes.
 final adaptiveProbesProvider = Provider<Map<AdaptiveSourceKind, AdaptiveProbe>>(
   (ref) {
+    final timeout = ref.watch(adaptiveProbeTimeoutProvider);
     return <AdaptiveSourceKind, AdaptiveProbe>{
       // Direct audio stream availability is not probed with its own network
       // request: it is reported from real stream resolutions. A refresh keeps
@@ -97,58 +136,97 @@ final adaptiveProbesProvider = Provider<Map<AdaptiveSourceKind, AdaptiveProbe>>(
         final source = ref.read(youtubeMusicSourceProvider);
         final tracks = await source
             .searchTracks('Daft Punk', limit: 1)
-            .timeout(const Duration(seconds: 4));
+            .timeout(timeout);
+        return tracks.isNotEmpty;
+      },
+      // Piped recommendations over public mirrors.
+      AdaptiveSourceKind.piped: () async {
+        final source = await ref
+            .read(pipedSourceProvider.future)
+            .timeout(timeout);
+        final tracks = await source
+            .searchTracks('Daft Punk', limit: 1)
+            .timeout(timeout);
+        return tracks.isNotEmpty;
+      },
+      // Deezer metadata graph used as a recommendation fallback.
+      AdaptiveSourceKind.deezer: () async {
+        final source = ref.read(deezerSourceProvider);
+        final tracks = await source
+            .searchTracks('Daft Punk', limit: 1)
+            .timeout(timeout);
         return tracks.isNotEmpty;
       },
       AdaptiveSourceKind.soundcloud: () async {
         final client = ref.read(soundCloudClientProvider);
-        await client.clientId().timeout(const Duration(seconds: 4));
+        await client.clientId().timeout(timeout);
         final source = await ref
             .read(soundCloudSourceProvider.future)
-            .timeout(const Duration(seconds: 4));
+            .timeout(timeout);
         final tracks = await source
             .searchTracks('Daft Punk', limit: 1)
-            .timeout(const Duration(seconds: 4));
+            .timeout(timeout);
         return tracks.isNotEmpty;
       },
       AdaptiveSourceKind.rusmp3: () async {
         final source = await ref
             .read(rusMp3SourceProvider.future)
-            .timeout(const Duration(seconds: 4));
+            .timeout(timeout);
         final tracks = await source
             .searchTracks('Daft Punk', limit: 1)
-            .timeout(const Duration(seconds: 4));
+            .timeout(timeout);
         return tracks.isNotEmpty;
       },
       AdaptiveSourceKind.audius: () async {
         final source = await ref
             .read(audiusSourceProvider.future)
-            .timeout(const Duration(seconds: 5));
+            .timeout(timeout);
         final tracks = await source
             .searchTracks('audius', limit: 1)
-            .timeout(const Duration(seconds: 5));
+            .timeout(timeout);
         return tracks.isNotEmpty;
       },
     };
   },
 );
 
-/// Measures source availability and latency at startup and every 10 minutes.
+/// Measures source availability and latency at startup, every few minutes,
+/// after a connectivity change and on demand.
 final class AdaptiveSourceScorer extends Notifier<AdaptiveScorerState> {
   Timer? _timer;
+  StreamSubscription<Object?>? _connectivitySub;
   bool _inFlight = false;
+  bool _pendingRefresh = false;
+
+  /// Incremented when cached statuses are invalidated. Probe results from an
+  /// older generation are discarded, so a connectivity change cannot be
+  /// overwritten by a request that started before it.
+  int _generation = 0;
 
   @override
   AdaptiveScorerState build() {
     ref.onDispose(() {
       _timer?.cancel();
       _timer = null;
+      _connectivitySub?.cancel();
+      _connectivitySub = null;
     });
     final interval = ref.read(adaptiveRecheckIntervalProvider);
     _timer?.cancel();
     _timer = Timer.periodic(interval, (_) {
       unawaited(refresh());
     });
+    try {
+      _connectivitySub = ref.read(connectivityChangesProvider).listen((_) {
+        // A VPN toggle changes the network path: forget cached source
+        // statuses and route cooldowns, so YouTube Music is picked up
+        // on the next attempt without waiting for the breaker timeout.
+        ref.read(circuitBreakerProvider).reset();
+        unawaited(refresh(resetCache: true));
+      }, onError: (Object _) {});
+    } catch (_) {
+      // The native connectivity plugin may be unavailable (desktop/tests).
+    }
     return _restore();
   }
 
@@ -158,25 +236,39 @@ final class AdaptiveSourceScorer extends Notifier<AdaptiveScorerState> {
       if (raw == null || raw.isEmpty) return const AdaptiveScorerState();
       final decoded = jsonDecode(raw);
       if (decoded is! Map) return const AdaptiveScorerState();
+      final ttl = ref.read(adaptiveCacheTtlProvider);
+      final now = DateTime.now();
       final statuses = <AdaptiveSourceKind, SourceStatus>{};
       final map = decoded['statuses'];
       if (map is Map) {
         for (final kind in AdaptiveSourceKind.values) {
           final entry = map[kind.name];
           if (entry is! Map) continue;
+          final checkedAt = DateTime.tryParse(
+            entry['checkedAt']?.toString() ?? '',
+          );
+          // Stale availability is worse than no availability: it would keep
+          // YouTube Music filtered out after the user enabled a VPN.
+          if (checkedAt == null || now.difference(checkedAt) > ttl) continue;
           statuses[kind] = SourceStatus(
             available: entry['available'] == true,
             latencyMs: (entry['latencyMs'] as num?)?.toInt(),
             error: entry['error']?.toString(),
-            checkedAt: DateTime.tryParse(entry['checkedAt']?.toString() ?? ''),
+            checkedAt: checkedAt,
           );
         }
       }
+      final lastChecked = DateTime.tryParse(
+        decoded['lastChecked']?.toString() ?? '',
+      );
       return AdaptiveScorerState(
         statuses: statuses,
-        lastChecked: DateTime.tryParse(
-          decoded['lastChecked']?.toString() ?? '',
-        ),
+        lastChecked:
+            lastChecked != null &&
+                !now.isBefore(lastChecked) &&
+                now.difference(lastChecked) <= ttl
+            ? lastChecked
+            : null,
       );
     } catch (_) {
       return const AdaptiveScorerState();
@@ -211,15 +303,32 @@ final class AdaptiveSourceScorer extends Notifier<AdaptiveScorerState> {
   }
 
   /// Probes all sources in parallel and stores availability and ping.
-  Future<void> refresh() async {
+  ///
+  /// With [resetCache] the old statuses are dropped first. My Space can then
+  /// switch to the best live fallback immediately while the probes run in the
+  /// background.
+  Future<void> refresh({bool resetCache = false}) async {
+    if (resetCache) {
+      _generation++;
+      state = const AdaptiveScorerState();
+      unawaited(persist());
+      if (_inFlight) {
+        // The running probes belong to the old network. Discard them and run
+        // a fresh pass as soon as they finish.
+        _pendingRefresh = true;
+        return;
+      }
+    }
     if (_inFlight) return;
     _inFlight = true;
+    final generation = _generation;
     state = state.copyWith(refreshing: true);
     try {
       final probes = ref.read(adaptiveProbesProvider);
       final results = await Future.wait([
         for (final entry in probes.entries) _probeOne(entry.key, entry.value),
       ]);
+      if (generation != _generation) return;
       final statuses = <AdaptiveSourceKind, SourceStatus>{
         for (final entry in results) entry.key: entry.value,
       };
@@ -230,9 +339,15 @@ final class AdaptiveSourceScorer extends Notifier<AdaptiveScorerState> {
       );
       await persist();
     } catch (_) {
-      state = state.copyWith(refreshing: false);
+      if (generation == _generation) {
+        state = state.copyWith(refreshing: false);
+      }
     } finally {
       _inFlight = false;
+      if (_pendingRefresh) {
+        _pendingRefresh = false;
+        unawaited(refresh());
+      }
     }
   }
 
@@ -241,13 +356,27 @@ final class AdaptiveSourceScorer extends Notifier<AdaptiveScorerState> {
     AdaptiveProbe probe,
   ) async {
     final stopwatch = Stopwatch()..start();
+    final probeTimeout = ref.read(adaptiveProbeTimeoutProvider);
     try {
-      final ok = await probe().timeout(const Duration(seconds: 6));
+      // A small grace over the per-source timeout keeps a probe that is
+      // cancelled right on the boundary from being reported as a crash.
+      final ok = await probe().timeout(
+        probeTimeout + const Duration(milliseconds: 500),
+      );
+      // The direct audio stream probe reads local availability instead of
+      // issuing a network request. Keep the last real resolve latency rather
+      // than reporting a fake near-zero measurement.
+      final preserveLatency = kind == AdaptiveSourceKind.youtube;
+      final previousLatency = state.statuses[kind]?.latencyMs;
       return MapEntry(
         kind,
         SourceStatus(
           available: ok,
-          latencyMs: ok ? stopwatch.elapsedMilliseconds : null,
+          latencyMs: !ok
+              ? null
+              : preserveLatency
+              ? previousLatency
+              : stopwatch.elapsedMilliseconds,
           error: ok ? null : 'empty response',
           checkedAt: DateTime.now(),
         ),
@@ -274,11 +403,12 @@ final class AdaptiveSourceScorer extends Notifier<AdaptiveScorerState> {
     AdaptiveSourceKind kind, {
     required bool available,
     String? error,
+    int? latencyMs,
   }) {
     final previous = state.statuses[kind];
     final next = SourceStatus(
       available: available,
-      latencyMs: available ? previous?.latencyMs : null,
+      latencyMs: available ? (latencyMs ?? previous?.latencyMs) : null,
       error: available ? null : error,
       checkedAt: DateTime.now(),
     );

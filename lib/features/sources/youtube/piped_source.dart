@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:spacesound/core/audio/audio_engine.dart';
 import 'package:spacesound/core/config/network_limits.dart';
+import 'package:spacesound/features/my_space/domain/match_score.dart'
+    show isNonMusicTrack;
 import 'package:spacesound/features/sources/models/artwork_url.dart';
 import 'package:spacesound/features/sources/models/source_track.dart';
 import 'package:spacesound/features/sources/music_source.dart';
@@ -117,10 +119,55 @@ final class PipedSource implements MusicSource {
       if (raw is! Map) continue;
       final track = _trackFromItem(raw.cast<String, dynamic>());
       if (track == null) continue;
+      if (!_relatedCandidateAllowed(track)) continue;
       out.add(track);
       if (out.length >= limit) break;
     }
     return out;
+  }
+
+  /// Chains `relatedStreams` from several liked/played seeds with id dedupe
+  /// and long-mix filtering.
+  Future<List<SourceTrack>> fetchRelatedChain(
+    List<String> videoIds, {
+    int limit = 25,
+  }) async {
+    if (instances.isEmpty || videoIds.isEmpty) return const <SourceTrack>[];
+    final out = <SourceTrack>[];
+    final seen = <String>{};
+    for (final videoId in videoIds) {
+      if (videoId.trim().isEmpty) continue;
+      if (out.length >= limit) break;
+      try {
+        final tracks = await fetchRelated(
+          videoId,
+          limit: (limit - out.length).clamp(1, limit),
+        );
+        for (final track in tracks) {
+          if (seen.add(track.id)) out.add(track);
+          if (out.length >= limit) break;
+        }
+      } catch (error) {
+        log?.call('piped related chain $videoId failed: $error');
+      }
+    }
+    return out;
+  }
+
+  /// Drops DJ sets, podcasts and long mixes from the related graph.
+  static bool _relatedCandidateAllowed(SourceTrack track) {
+    if (isNonMusicTrack(track)) return false;
+    final duration = track.duration;
+    if (duration != null && duration > const Duration(minutes: 12)) {
+      return false;
+    }
+    final text = '${track.title} ${track.artist}'.toLowerCase();
+    if (RegExp(
+      r'\b(dj\s*set|live\s*set|podcast|mixtape|full\s*album|megamix)\b',
+    ).hasMatch(text)) {
+      return false;
+    }
+    return true;
   }
 
   SourceTrack? _trackFromItem(Map<String, dynamic> map) {

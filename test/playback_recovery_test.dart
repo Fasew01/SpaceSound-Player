@@ -279,5 +279,59 @@ void main() {
       expect(controls.first.label, 'Unlike');
       expect(controls.first.action, MediaAction.custom);
     });
+
+    test(
+      'auto-advance republishes a ready playing state after the new track',
+      () async {
+        final handler = MediaHandler(
+          onPlay: () async {},
+          onPause: () async {},
+          onNext: () async {},
+          onPrevious: () async {},
+          onSeek: (_) async {},
+        );
+        Future<ResolvedStream> resolver(
+          TrackRef ref, {
+          Set<String> exclude = const <String>{},
+        }) async => ResolvedStream(
+          uri: Uri.parse('https://youtube.example/${ref.sourceId}.mp3'),
+          source: 'youtube',
+        );
+
+        final container = make(resolver: resolver, handler: handler);
+        final controller = container.read(playbackProvider.notifier);
+        await controller.playAll(_queue);
+        await _until(() => container.read(playbackProvider).playing);
+        expect(handler.mediaItem.value?.title, 'First');
+
+        // Automatic track change when the first track ends.
+        engine.completed.add(null);
+        await _until(() => container.read(playbackProvider).current?.id == '2');
+        await _until(() => handler.mediaItem.value?.title == 'Second');
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+
+        // A delayed pause from the native preloaded-item switch must not
+        // flip the media session back to Play.
+        engine.playing.add(false);
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+
+        final afterAdvance = handler.playbackState.value;
+        expect(afterAdvance.playing, isTrue);
+        expect(afterAdvance.processingState, AudioProcessingState.ready);
+        expect(afterAdvance.speed, 1.0);
+        expect(
+          afterAdvance.updatePosition,
+          container.read(playbackProvider).position,
+        );
+
+        // Progress keeps moving with the real engine position.
+        engine.position.add(const Duration(seconds: 2));
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        final withProgress = handler.playbackState.value;
+        expect(withProgress.playing, isTrue);
+        expect(withProgress.updatePosition, const Duration(seconds: 2));
+        expect(container.read(playbackProvider).playing, isTrue);
+      },
+    );
   });
 }

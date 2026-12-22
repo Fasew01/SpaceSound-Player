@@ -101,7 +101,7 @@ class _CoverBackdropState extends State<CoverBackdrop>
           )
         else
           Container(color: Colors.black),
-        Container(color: Colors.black.withValues(alpha: 0.58)),
+        Container(color: Colors.black.withValues(alpha: 0.42)),
         AnimatedBuilder(
           animation: _controller,
           builder: (context, _) => CustomPaint(

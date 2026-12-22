@@ -57,8 +57,9 @@ DEFAULT_SOUNDCLOUD = [
 ]
 
 DEFAULT_RU_MP3_MIRRORS = [
-    "https://hitmotop.com",
     "https://muzofond.fm",
+    "https://hitmotop.com",
+    "https://muzika.fun",
 ]
 
 

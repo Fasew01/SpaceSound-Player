@@ -183,6 +183,21 @@ class AppLocalizationsRu extends AppLocalizations {
   String get languageEn => 'English';
 
   @override
+  String get settingsUiScale => 'Масштаб интерфейса';
+
+  @override
+  String get uiScaleAuto => 'Авто';
+
+  @override
+  String get uiScale100 => '100%';
+
+  @override
+  String get uiScale115 => '115%';
+
+  @override
+  String get uiScale130 => '130%';
+
+  @override
   String get libraryLikes => 'Мне нравится';
 
   @override
@@ -246,12 +261,16 @@ class AppLocalizationsRu extends AppLocalizations {
   }
 
   @override
-  String backupPlaylistDone(Object count, Object name) {
-    return 'Плейлист «$name» импортирован: $count треков';
+  String backupPlaylistDone(String name, String tracks) {
+    return 'Плейлист «$name» импортирован: $tracks';
   }
 
   @override
   String get backupPlaylistEmpty => 'Треки не найдены';
+
+  @override
+  String get backupPlaylistCaptcha =>
+      'Яндекс Музыка запросила проверку «я не робот». Откройте публичную ссылку в браузере или попробуйте импортировать её позже.';
 
   @override
   String get backupJsonExport => 'Экспорт в JSON';
@@ -311,6 +330,21 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get diagLogs => 'Логи';
+
+  @override
+  String get diagCopyLogPath => 'Скопировать путь';
+
+  @override
+  String get diagLogPathCopied => 'Путь к логу скопирован';
+
+  @override
+  String get diagShareLog => 'Поделиться логом';
+
+  @override
+  String get diagLogCopied => 'Лог скопирован в буфер обмена';
+
+  @override
+  String get diagLogShareFailed => 'Не удалось прочитать лог';
 
   @override
   String get diagSoundCloud => 'SoundCloud: поиск';
@@ -417,6 +451,9 @@ class AppLocalizationsRu extends AppLocalizations {
   String get mySpaceFilterMood => 'Настроение';
 
   @override
+  String get mySpaceFilterGenre => 'Жанр';
+
+  @override
   String get mySpaceFilterCharacter => 'Характер';
 
   @override
@@ -445,6 +482,10 @@ class AppLocalizationsRu extends AppLocalizations {
   String onboardingAddArtist(Object name) {
     return 'Добавить «$name»';
   }
+
+  @override
+  String get onboardingNothingFound =>
+      'Ничего не найдено. Добавьте исполнителя вручную.';
 
   @override
   String onboardingSelectedCount(Object count) {

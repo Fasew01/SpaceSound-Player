@@ -10,12 +10,14 @@ import 'package:spacesound/core/audio/audio_engine.dart';
 import 'package:spacesound/core/audio/hls_proxy.dart';
 import 'package:spacesound/core/audio/stream_resolution.dart';
 import 'package:spacesound/core/audio/stream_resolve_cache.dart';
+import 'package:spacesound/core/audio/stream_source_policy.dart';
 import 'package:spacesound/core/sources/ru_mp3/rus_mp3_source.dart';
 import 'package:spacesound/core/config/network_limits.dart';
 import 'package:spacesound/core/providers/app_providers.dart';
 import 'package:spacesound/core/network/circuit_breaker.dart';
 import 'package:spacesound/core/network/network_client.dart';
 import 'package:spacesound/core/network/route_racer.dart';
+import 'package:spacesound/features/sources/artist_search_service.dart';
 import 'package:spacesound/features/sources/music_source.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:spacesound/core/providers/settings_providers.dart';
@@ -34,6 +36,7 @@ import 'package:spacesound/features/sources/youtube/piped_source.dart';
 import 'package:spacesound/features/sources/youtube/invidious_source.dart';
 import 'package:spacesound/features/sources/youtube/youtube_music_source.dart';
 import 'package:spacesound/features/sources/adaptive_source_scorer.dart';
+import 'package:spacesound/features/sources/artwork/itunes_artwork_resolver.dart';
 import 'package:spacesound/features/sources/fallback_source.dart';
 import 'package:spacesound/features/sources/metadata_match_source.dart';
 
@@ -43,6 +46,11 @@ final dioProvider = Provider<Dio>((ref) {
   ref.onDispose(() => dio.close(force: true));
   return dio;
 });
+
+/// iTunes cover-art fallback, cached per track and shared by all cover tiles.
+final itunesArtworkResolverProvider = Provider<ItunesArtworkResolver>(
+  (ref) => ItunesArtworkResolver(dio: ref.watch(dioProvider)),
+);
 
 /// Shared circuit breaker for all routes.
 final circuitBreakerProvider = Provider<CircuitBreaker>((ref) {
@@ -203,6 +211,15 @@ final youtubeMusicSourceProvider = Provider<YouTubeMusicSource>(
   ),
 );
 
+/// Live artist search for the favorite artists picker.
+final artistSearchServiceProvider = Provider<ArtistSearcher>(
+  (ref) => ArtistSearchService(
+    dio: ref.watch(dioProvider),
+    youtube: ref.watch(youtubeMusicSourceProvider),
+    log: (message) => _log(ref, message),
+  ),
+);
+
 /// Search source for the combined smart search. Overridable in tests.
 final searchYoutubeSourceProvider = Provider<MusicSource>(
   (ref) => ref.watch(youtubeMusicSourceProvider),
@@ -229,11 +246,24 @@ final youtubeSourceProvider = FutureProvider<MusicSource>((ref) async {
 final rusMp3SourceProvider = FutureProvider<MusicSource>((ref) async {
   List<Uri> mirrors = MirrorsConfig.defaults().ruMp3Mirrors;
   try {
+    // Never hold playback behind a slow mirror-list download: built-in
+    // mirrors already work without a VPN, so wait only a short moment for the
+    // cached/remote list.
     final loaded = await ref
         .watch(mirrorRepositoryProvider)
         .load()
-        .timeout(const Duration(seconds: 2));
-    if (loaded.ruMp3Mirrors.isNotEmpty) mirrors = loaded.ruMp3Mirrors;
+        .timeout(const Duration(milliseconds: 800));
+    if (loaded.ruMp3Mirrors.isNotEmpty) {
+      // Keep the remote order, but always append built-in backups (for
+      // example Muzika) that the remote file may not list yet.
+      final merged = <Uri>[...loaded.ruMp3Mirrors];
+      for (final fallback in mirrors) {
+        if (!merged.any((uri) => uri.host == fallback.host)) {
+          merged.add(fallback);
+        }
+      }
+      mirrors = merged;
+    }
   } catch (_) {
     // Built-in mirrors are always available.
   }
@@ -297,6 +327,7 @@ final sourcedPlaybackResolverProvider = Provider<SourcedStreamResolver>((ref) {
           scorer.reportStreamAvailability(
             AdaptiveSourceKind.youtube,
             available: true,
+            latencyMs: stopwatch.elapsedMilliseconds,
           );
         }
         return ResolvedStream(uri: uri, source: attempt.name);
@@ -324,6 +355,16 @@ final sourcedPlaybackResolverProvider = Provider<SourcedStreamResolver>((ref) {
           StateError('No audio source available for $label'),
         );
       }
+      // Grade attempts by quality and exactness independent of which service
+      // recommended the track. The first ranked attempt gets the head start;
+      // the rest join only if it is slow or fails.
+      final rankedNames = StreamSourcePolicy.rank(
+        attempts.map((attempt) => attempt.name),
+      );
+      attempts.sort(
+        (a, b) =>
+            rankedNames.indexOf(a.name).compareTo(rankedNames.indexOf(b.name)),
+      );
       if (attempts.length == 1) return runAttempt(attempts.first);
       final completer = Completer<ResolvedStream>();
       Object? lastError;
@@ -404,9 +445,9 @@ final sourcedPlaybackResolverProvider = Provider<SourcedStreamResolver>((ref) {
         );
       }
       // 3) Russian MP3 / Audius as the last resort (both match by metadata).
-      if (up(AdaptiveSourceKind.rusmp3)) {
-        add('rusmp3', rusMp3, NetworkLimits.rusMp3Timeout);
-      }
+      // RusMp3 is always tried: one failed probe or a single 403 must not
+      // disable it for a manual Play tap.
+      add('rusmp3', rusMp3, NetworkLimits.rusMp3Timeout);
       if (up(AdaptiveSourceKind.audius)) {
         add('audius', audius, NetworkLimits.streamResolveTimeout);
       }
@@ -433,6 +474,8 @@ final sourcedPlaybackResolverProvider = Provider<SourcedStreamResolver>((ref) {
     for (final kind in ordered) {
       switch (kind) {
         case AdaptiveSourceKind.youtubeMusic:
+        case AdaptiveSourceKind.piped:
+        case AdaptiveSourceKind.deezer:
           break;
         case AdaptiveSourceKind.youtube:
           if (track.source == 'youtube') {

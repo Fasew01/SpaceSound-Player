@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -29,6 +31,7 @@ final class _HlsAdapter implements HttpClientAdapter {
   final String playlist;
   final List<String> requested = <String>[];
   final List<String> rangeHeaders = <String>[];
+  final List<RequestOptions> receivedOptions = <RequestOptions>[];
 
   @override
   Future<ResponseBody> fetch(
@@ -37,6 +40,7 @@ final class _HlsAdapter implements HttpClientAdapter {
     Future<void>? cancelFuture,
   ) async {
     requested.add(options.uri.toString());
+    receivedOptions.add(options);
     final path = options.uri.path;
     if (path.endsWith('.m3u8')) {
       return ResponseBody.fromString(
@@ -56,6 +60,39 @@ final class _HlsAdapter implements HttpClientAdapter {
     if (bytes == null) return ResponseBody.fromString('missing', 404);
     return ResponseBody.fromBytes(
       bytes,
+      200,
+      headers: {
+        Headers.contentTypeHeader: ['audio/mp4'],
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
+final class _StreamingAdapter implements HttpClientAdapter {
+  _StreamingAdapter(this.body);
+
+  final Stream<Uint8List> body;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<List<int>>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    if (options.uri.path.endsWith('.m3u8')) {
+      return ResponseBody.fromString(
+        _playlist,
+        200,
+        headers: {
+          Headers.contentTypeHeader: ['application/vnd.apple.mpegurl'],
+        },
+      );
+    }
+    return ResponseBody(
+      body,
       200,
       headers: {
         Headers.contentTypeHeader: ['audio/mp4'],
@@ -152,6 +189,126 @@ void main() {
         'bytes 1-3/6',
       );
       expect(await _collect(rangeResponse), [2, 3, 4]);
+    },
+  );
+
+  test(
+    'bridge serves HLS playlist content-type and proxies Range segments',
+    () async {
+      final directory = await Directory.systemTemp.createTemp(
+        'spacesound_hls_bridge_test',
+      );
+      final adapter = _HlsAdapter({
+        'init.mp4': [0, 1],
+        'seg1.m4s': [1, 2, 3, 4],
+        'seg2.m4s': [5, 6],
+      });
+      final proxy = await HlsProxy.start(
+        dio: Dio()..httpClientAdapter = adapter,
+        cacheDirectory: directory,
+      );
+      final client = HttpClient();
+      addTearDown(() async {
+        client.close(force: true);
+        await proxy.close();
+        if (await directory.exists()) await directory.delete(recursive: true);
+      });
+
+      final bridge = proxy.bridge(
+        Uri.parse('https://sndcdn.com/tracks/master.m3u8'),
+      );
+      expect(bridge.host, '127.0.0.1');
+      expect(bridge.scheme, 'http');
+
+      final playlistRequest = await client.getUrl(bridge);
+      final playlistResponse = await playlistRequest.close();
+      expect(playlistResponse.statusCode, HttpStatus.ok);
+      expect(
+        playlistResponse.headers.value(HttpHeaders.contentTypeHeader),
+        'application/vnd.apple.mpegurl',
+      );
+      final rewritten = await playlistResponse.transform(utf8.decoder).join();
+      final segmentLine = rewritten
+          .split('\n')
+          .map((line) => line.trim())
+          .firstWhere(
+            (line) => !line.startsWith('#') && line.contains('/segment?u='),
+          );
+      final segmentUri = Uri.parse(segmentLine);
+      expect(segmentUri.host, '127.0.0.1');
+
+      final segmentRequest = await client.getUrl(segmentUri);
+      segmentRequest.headers.set(HttpHeaders.rangeHeader, 'bytes=0-1');
+      final segmentResponse = await segmentRequest.close();
+      expect(segmentResponse.statusCode, HttpStatus.ok);
+      expect(await _collect(segmentResponse), [1, 2, 3, 4]);
+
+      final segmentOptions = adapter.receivedOptions.last;
+      expect(segmentOptions.uri.toString(), contains('seg1.m4s'));
+      expect(segmentOptions.headers[HttpHeaders.rangeHeader], 'bytes=0-1');
+      expect(segmentOptions.receiveTimeout, const Duration(seconds: 4));
+      expect(segmentOptions.connectTimeout, const Duration(seconds: 4));
+      expect(segmentOptions.sendTimeout, const Duration(seconds: 4));
+    },
+  );
+
+  test(
+    'bridge streams segment chunks before the upstream body closes',
+    () async {
+      final directory = await Directory.systemTemp.createTemp(
+        'spacesound_hls_bridge_stream_test',
+      );
+      final chunks = StreamController<Uint8List>();
+      final proxy = await HlsProxy.start(
+        dio: Dio()..httpClientAdapter = _StreamingAdapter(chunks.stream),
+        cacheDirectory: directory,
+      );
+      final client = HttpClient();
+      addTearDown(() async {
+        client.close(force: true);
+        await proxy.close();
+        if (!chunks.isClosed) await chunks.close();
+        if (await directory.exists()) await directory.delete(recursive: true);
+      });
+
+      final bridge = proxy.bridge(
+        Uri.parse('https://cdn.example/tracks/master.m3u8'),
+      );
+      final playlistRequest = await client.getUrl(bridge);
+      final playlistResponse = await playlistRequest.close();
+      final rewritten = await playlistResponse.transform(utf8.decoder).join();
+      final segmentLine = rewritten
+          .split('\n')
+          .map((line) => line.trim())
+          .firstWhere(
+            (line) => !line.startsWith('#') && line.contains('/segment?u='),
+          );
+      final segmentRequest = await client.getUrl(Uri.parse(segmentLine));
+      final responseFuture = segmentRequest.close();
+      chunks.add(Uint8List.fromList([1, 2]));
+      final segmentResponse = await responseFuture.timeout(
+        const Duration(seconds: 2),
+      );
+      expect(segmentResponse.statusCode, HttpStatus.ok);
+
+      final iterator = StreamIterator<List<int>>(segmentResponse);
+      expect(
+        await iterator.moveNext().timeout(const Duration(seconds: 2)),
+        isTrue,
+      );
+      expect(iterator.current, [1, 2]);
+      // The upstream stream is still open: the first chunk was delivered.
+      expect(chunks.isClosed, isFalse);
+
+      chunks.add(Uint8List.fromList([3, 4]));
+      expect(
+        await iterator.moveNext().timeout(const Duration(seconds: 2)),
+        isTrue,
+      );
+      expect(iterator.current, [3, 4]);
+      await chunks.close();
+      while (await iterator.moveNext().timeout(const Duration(seconds: 2))) {}
+      await iterator.cancel();
     },
   );
 

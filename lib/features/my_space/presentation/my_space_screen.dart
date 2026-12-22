@@ -16,7 +16,9 @@ import 'package:spacesound/features/onboarding/presentation/onboarding_screen.da
 import 'package:spacesound/features/player/playback_controller.dart';
 import 'package:spacesound/features/player/presentation/player_screen.dart';
 import 'package:spacesound/shared/motion/spring_motion.dart';
+import 'package:spacesound/shared/utils/track_count_format.dart';
 import 'package:spacesound/shared/widgets/cover_art.dart';
+import 'package:spacesound/shared/widgets/dialog_constraints.dart';
 import 'package:spacesound/shared/widgets/screen_body.dart';
 
 /// Start tab: endless recommendation queue with a mood switch (spec 8.3).
@@ -36,6 +38,9 @@ class _MySpaceScreenState extends ConsumerState<MySpaceScreen>
   late final List<_Star> _stars = _createStars();
   bool _cosmosThrottle = false;
   DateTime _lastCosmosUpdate = DateTime.now();
+
+  /// `true` while the planet tap is loading tracks or starting playback.
+  bool _isStartingWave = false;
 
   @override
   void initState() {
@@ -109,7 +114,7 @@ class _MySpaceScreenState extends ConsumerState<MySpaceScreen>
     }
     final state = ref.watch(mySpaceProvider);
     final playing = ref.watch(playbackProvider.select((s) => s.playing));
-    final current = ref.watch(playbackProvider.select((s) => s.current));
+    final current = ref.watch(playbackProvider.select((s) => s.displayTrack));
     final artworkLikes = ref.watch(likesWithArtworkProvider);
     final history = ref.watch(recentHistoryProvider);
     final playlists = ref.watch(playlistsProvider);
@@ -148,84 +153,95 @@ class _MySpaceScreenState extends ConsumerState<MySpaceScreen>
         ScreenBody(
           title: l10n.navMySpace,
           showBackButton: false,
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final desktop =
-                  constraints.maxWidth >= 1000 && constraints.maxHeight >= 620;
-              final orbSize = desktop
-                  ? math.max(
-                      240.0,
-                      math.min(
-                        constraints.maxWidth * 0.42,
-                        constraints.maxHeight - 310,
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 1200),
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final desktop =
+                      constraints.maxWidth >= 1000 &&
+                      constraints.maxHeight >= 620;
+                  final mobile = constraints.maxWidth < 600;
+                  final orbSize = desktop
+                      ? math.max(
+                          240.0,
+                          math.min(
+                            constraints.maxWidth * 0.42,
+                            constraints.maxHeight - 310,
+                          ),
+                        )
+                      : math.max(
+                          170.0,
+                          math.min(
+                            constraints.maxWidth * 0.7,
+                            constraints.maxHeight * 0.58,
+                          ),
+                        );
+
+                  final stage = _WaveStage(
+                    orb: RepaintBoundary(
+                      child: AnimatedBuilder(
+                        animation: _cosmosTime,
+                        builder: (context, _) => CosmicOrb(
+                          size: orbSize,
+                          time: _cosmosTime.value,
+                          playing: playing,
+                          mood: state.mood,
+                          starting: _isStartingWave,
+                          onTap: () => _launchWave(state),
+                          showPlayAlways: !desktop,
+                        ),
                       ),
-                    )
-                  : math.max(
-                      170.0,
-                      math.min(
-                        constraints.maxWidth * 0.7,
-                        constraints.maxHeight * 0.58,
-                      ),
+                    ),
+                    trackLabel: trackLabel,
+                    accent: accent,
+                    l10n: l10n,
+                    onTune: () => _openTuneSheet(
+                      context,
+                      state,
+                      ref.read(mySpaceProvider.notifier),
+                      l10n,
+                    ),
+                    onQueue: () => openQueueSheet(context),
+                  );
+
+                  if (desktop) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(child: Center(child: stage)),
+                        const SizedBox(height: 8),
+                        _QuickAccessRow(
+                          cards: quickCards,
+                          height: 108,
+                          cardWidth: 250,
+                        ),
+                      ],
                     );
+                  }
 
-              final stage = _WaveStage(
-                orb: RepaintBoundary(
-                  child: AnimatedBuilder(
-                    animation: _cosmosTime,
-                    builder: (context, _) => CosmicOrb(
-                      size: orbSize,
-                      time: _cosmosTime.value,
-                      playing: playing,
-                      mood: state.mood,
-                      onTap: () => _launchWave(state),
-                      showPlayAlways: !desktop,
+                  return SingleChildScrollView(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const SizedBox(height: 4),
+                        stage,
+                        const SizedBox(height: 18),
+                        if (mobile)
+                          _QuickAccessGrid(cards: quickCards)
+                        else
+                          _QuickAccessRow(
+                            cards: quickCards,
+                            height: 96,
+                            cardWidth: 210,
+                          ),
+                      ],
                     ),
-                  ),
-                ),
-                trackLabel: trackLabel,
-                accent: accent,
-                l10n: l10n,
-                onTune: () => _openTuneSheet(
-                  context,
-                  state,
-                  ref.read(mySpaceProvider.notifier),
-                  l10n,
-                ),
-                onQueue: () => openQueueSheet(context),
-              );
-
-              if (desktop) {
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Expanded(child: Center(child: stage)),
-                    const SizedBox(height: 8),
-                    _QuickAccessRow(
-                      cards: quickCards,
-                      height: 108,
-                      cardWidth: 236,
-                    ),
-                  ],
-                );
-              }
-
-              return SingleChildScrollView(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    const SizedBox(height: 4),
-                    stage,
-                    const SizedBox(height: 18),
-                    _QuickAccessRow(
-                      cards: quickCards,
-                      height: 96,
-                      cardWidth: 210,
-                    ),
-                  ],
-                ),
-              );
-            },
+                  );
+                },
+              ),
+            ),
           ),
         ),
       ],
@@ -233,17 +249,31 @@ class _MySpaceScreenState extends ConsumerState<MySpaceScreen>
   }
 
   /// Starts the wave, pauses it, or loads the first page when it is empty.
-  void _launchWave(MySpaceState state) {
-    if (state.tracks.isEmpty) {
-      ref.read(mySpaceProvider.notifier).loadMore();
+  Future<void> _launchWave(MySpaceState state) async {
+    if (_isStartingWave) return;
+    final snapshot = ref.read(playbackProvider);
+    if (snapshot.wave && snapshot.displayTrack != null) {
+      await ref.read(playbackProvider.notifier).togglePlay();
       return;
     }
-    final playback = ref.read(playbackProvider.notifier);
-    final snapshot = ref.read(playbackProvider);
-    if (snapshot.wave && snapshot.current != null) {
-      playback.togglePlay();
-    } else {
-      playback.playAll(state.tracks, index: 0, wave: true);
+    setState(() => _isStartingWave = true);
+    try {
+      var tracks = state.tracks;
+      if (tracks.isEmpty || state.loading) {
+        await ref.read(mySpaceProvider.notifier).loadMore();
+        if (!mounted) return;
+        tracks = ref.read(mySpaceProvider).tracks;
+      }
+      if (tracks.isEmpty) return;
+      await ref
+          .read(playbackProvider.notifier)
+          .playAll(tracks, index: 0, wave: true);
+    } finally {
+      if (mounted) {
+        setState(() => _isStartingWave = false);
+      } else {
+        _isStartingWave = false;
+      }
     }
   }
 
@@ -259,14 +289,14 @@ class _MySpaceScreenState extends ConsumerState<MySpaceScreen>
     final cards = <_QuickCardData>[
       _QuickCardData(
         title: l10n.libraryLikes,
-        subtitle: l10n.plTracks(likesCount),
+        subtitle: formatTrackCount(likesCount, languageCode: l10n.localeName),
         icon: Icons.favorite_rounded,
         colors: const [Color(0xFF8C5CFF), Color(0xFF3F51B5)],
         onTap: () => context.go('/library/likes'),
       ),
       _QuickCardData(
         title: l10n.mySpaceQuickRecent,
-        subtitle: l10n.plTracks(historyCount),
+        subtitle: formatTrackCount(historyCount, languageCode: l10n.localeName),
         icon: Icons.history_rounded,
         colors: const [Color(0xFF1F3A5F), Color(0xFF0B1E33)],
         onTap: () => context.go('/library/history'),
@@ -274,7 +304,10 @@ class _MySpaceScreenState extends ConsumerState<MySpaceScreen>
       for (final playlist in pinned.take(PlaylistsController.maxPinned))
         _QuickCardData(
           title: playlist.name,
-          subtitle: l10n.plTracks(playlist.tracks.length),
+          subtitle: formatTrackCount(
+            playlist.tracks.length,
+            languageCode: l10n.localeName,
+          ),
           icon: Icons.queue_music_rounded,
           colors: const [Color(0xFF2A2F45), Color(0xFF141826)],
           artworkUrl: playlist.tracks.isEmpty
@@ -289,7 +322,10 @@ class _MySpaceScreenState extends ConsumerState<MySpaceScreen>
         _QuickCardData(
           key: const ValueKey('my_space_pin_playlist'),
           title: l10n.plPinHome,
-          subtitle: l10n.plTracks(playlists.length),
+          subtitle: formatTrackCount(
+            playlists.length,
+            languageCode: l10n.localeName,
+          ),
           icon: Icons.push_pin_outlined,
           colors: const [Color(0xFF2A2F45), Color(0xFF141826)],
           onTap: () => _openPinPlaylistDialog(context),
@@ -312,9 +348,10 @@ class _MySpaceScreenState extends ConsumerState<MySpaceScreen>
               .toList(growable: false);
           final pinnedCount = playlists.where((p) => p.isPinned).length;
           return AlertDialog(
+            constraints: desktopDialogConstraints(context),
             title: Text(l10n.plPinDialogTitle),
             content: SizedBox(
-              width: 360,
+              width: MediaQuery.sizeOf(context).width >= 768 ? 480 : 380,
               child: available.isEmpty
                   ? Text(l10n.plNoPlaylistsToPin)
                   : ListView.builder(
@@ -322,14 +359,17 @@ class _MySpaceScreenState extends ConsumerState<MySpaceScreen>
                       itemCount: available.length,
                       itemBuilder: (context, index) {
                         final playlist = available[index];
+                        final firstTrack = playlist.tracks.isEmpty
+                            ? null
+                            : playlist.tracks.first;
                         return ListTile(
                           key: ValueKey('pin_choice_${playlist.id}'),
                           contentPadding: EdgeInsets.zero,
                           leading: CoverArt(
-                            url: playlist.tracks.isEmpty
-                                ? null
-                                : playlist.tracks.first.artworkUrl,
+                            url: firstTrack?.artworkUrl,
                             filePath: playlist.coverPath,
+                            artist: firstTrack?.artist,
+                            title: firstTrack?.title,
                             size: 42,
                             radius: 8,
                           ),
@@ -338,7 +378,12 @@ class _MySpaceScreenState extends ConsumerState<MySpaceScreen>
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
-                          subtitle: Text(l10n.plTracks(playlist.tracks.length)),
+                          subtitle: Text(
+                            formatTrackCount(
+                              playlist.tracks.length,
+                              languageCode: l10n.localeName,
+                            ),
+                          ),
                           trailing: const Icon(Icons.push_pin_outlined),
                           onTap: () async {
                             if (pinnedCount >= PlaylistsController.maxPinned) {
@@ -407,10 +452,14 @@ class _MySpaceScreenState extends ConsumerState<MySpaceScreen>
         return Consumer(
           builder: (context, sheetRef, _) {
             final current = sheetRef.watch(mySpaceProvider);
+            final desktop = MediaQuery.sizeOf(context).width >= 768;
             return SafeArea(
               child: Center(
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 540),
+                  constraints: BoxConstraints(
+                    minWidth: desktop ? 420 : 0,
+                    maxWidth: 560,
+                  ),
                   child: Padding(
                     padding: const EdgeInsets.all(16),
                     child: SingleChildScrollView(
@@ -440,6 +489,7 @@ class _MySpaceScreenState extends ConsumerState<MySpaceScreen>
                                   onPressed: current.hasActiveFilters
                                       ? () => notifier.setFilters(
                                           mood: Mood.any,
+                                          genre: '',
                                           vocal: VocalFilter.any,
                                           language: LanguageFilter.any,
                                           familiarity: Familiarity.balance,
@@ -473,6 +523,35 @@ class _MySpaceScreenState extends ConsumerState<MySpaceScreen>
                                 onTap: () => notifier.setMood(m),
                               );
                             }).toList(),
+                          ),
+                          const SizedBox(height: 12),
+                          _FilterGroup(
+                            title: l10n.mySpaceFilterGenre,
+                            children: [
+                              _NeonChip(
+                                label: l10n.mySpaceAny,
+                                selected: current.genre.isEmpty,
+                                onTap: () => notifier.setFilters(genre: ''),
+                              ),
+                              for (final entry in <(String, String)>[
+                                ('pop', l10n.genrePop),
+                                ('rock', l10n.genreRock),
+                                ('rap', l10n.genreRap),
+                                ('electronic', l10n.genreElectronic),
+                                ('phonk', l10n.genrePhonk),
+                                ('indie', l10n.genreIndie),
+                                ('metal', l10n.genreMetal),
+                                ('lofi', l10n.genreLofi),
+                                ('classical', l10n.genreClassical),
+                                ('rnb', l10n.genreRnb),
+                              ])
+                                _NeonChip(
+                                  label: entry.$2,
+                                  selected: current.genre == entry.$1,
+                                  onTap: () =>
+                                      notifier.setFilters(genre: entry.$1),
+                                ),
+                            ],
                           ),
                           const SizedBox(height: 12),
                           _FilterGroup(
@@ -767,17 +846,89 @@ class _QuickAccessRow extends StatelessWidget {
   }
 }
 
+/// Two-column mobile grid for quick access cards: each card takes the full
+/// half width so no card is cut off at the screen edge.
+class _QuickAccessGrid extends StatelessWidget {
+  const _QuickAccessGrid({required this.cards});
+
+  final List<_QuickCardData> cards;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        const spacing = 12.0;
+        final cardWidth = math.max(120.0, (constraints.maxWidth - spacing) / 2);
+        return Wrap(
+          spacing: spacing,
+          runSpacing: spacing,
+          children: [
+            for (final card in cards)
+              SizedBox(
+                width: cardWidth,
+                height: 136,
+                child: _QuickAccessCard(
+                  key: card.key,
+                  data: card,
+                  compact: true,
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
+}
+
 class _QuickAccessCard extends StatelessWidget {
-  const _QuickAccessCard({super.key, required this.data});
+  const _QuickAccessCard({super.key, required this.data, this.compact = false});
 
   final _QuickCardData data;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final isPinCard = data.key == const ValueKey('my_space_pin_playlist');
     final artwork = data.artworkUrl;
     final coverPath = data.coverPath;
+    final artworkSize = compact ? 40.0 : 56.0;
+    final preview =
+        (coverPath != null && coverPath.isNotEmpty) ||
+            (artwork != null && artwork.isNotEmpty)
+        ? CoverArt(url: artwork, filePath: coverPath, radius: 0)
+        : DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: data.colors,
+              ),
+            ),
+            child: Icon(
+              data.icon,
+              color: Colors.white,
+              size: compact ? 22 : 26,
+            ),
+          );
+    final cover = ClipRRect(
+      borderRadius: BorderRadius.circular(compact ? 10 : 12),
+      child: SizedBox(width: artworkSize, height: artworkSize, child: preview),
+    );
+    final title = Text(
+      data.title,
+      maxLines: 2,
+      softWrap: true,
+      overflow: TextOverflow.ellipsis,
+      style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+    );
+    final subtitle = Text(
+      data.subtitle,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: theme.textTheme.bodySmall?.copyWith(
+        color: theme.colorScheme.onSurfaceVariant,
+      ),
+    );
     return Material(
       color: theme.colorScheme.surfaceContainerHigh,
       borderRadius: BorderRadius.circular(18),
@@ -786,60 +937,31 @@ class _QuickAccessCard extends StatelessWidget {
         onTap: data.onTap,
         child: Padding(
           padding: const EdgeInsets.all(12),
-          child: Row(
-            children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(12),
-                child: SizedBox(
-                  width: 56,
-                  height: 56,
-                  child:
-                      (coverPath != null && coverPath.isNotEmpty) ||
-                          (artwork != null && artwork.isNotEmpty)
-                      ? CoverArt(url: artwork, filePath: coverPath, radius: 0)
-                      : DecoratedBox(
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                              colors: data.colors,
-                            ),
-                          ),
-                          child: Icon(data.icon, color: Colors.white, size: 26),
-                        ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
+          child: compact
+              ? Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      data.title,
-                      maxLines: isPinCard ? 2 : 1,
-                      softWrap: true,
-                      overflow: isPinCard
-                          ? TextOverflow.visible
-                          : TextOverflow.ellipsis,
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      data.subtitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
+                    cover,
+                    const SizedBox(height: 8),
+                    title,
+                    const SizedBox(height: 2),
+                    subtitle,
+                  ],
+                )
+              : Row(
+                  children: [
+                    cover,
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [title, const SizedBox(height: 4), subtitle],
                       ),
                     ),
                   ],
                 ),
-              ),
-            ],
-          ),
         ),
       ),
     );

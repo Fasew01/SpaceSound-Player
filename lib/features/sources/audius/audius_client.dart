@@ -39,10 +39,15 @@ final class AudiusClient {
   static const Duration _nodeTtl = Duration(hours: 6);
   static const Duration _timeout = Duration(milliseconds: 1800);
 
+  /// Failed nodes are skipped for 10 minutes. When every cached node is in
+  /// cooldown the fallback public list is tried immediately; if those are
+  /// cooling down too, the request fails fast instead of hanging.
+  static const Duration _failedNodeCooldown = Duration(minutes: 10);
+
   final List<String> _memoryNodes = <String>[];
   DateTime? _memoryFetchedAt;
   String? _currentNode;
-  final Set<String> _badNodes = <String>{};
+  final Map<String, DateTime> _badUntil = <String, DateTime>{};
   Future<List<String>>? _discoveryInFlight;
 
   /// Cached nodes, or `null` when nothing is cached yet.
@@ -250,20 +255,33 @@ final class AudiusClient {
     throw const FormatException('Audius node returned an unexpected body');
   }
 
-  /// Runs [request] against every node concurrently and returns the first
-  /// answer within the node timeout. Slow or dead nodes never delay a live
-  /// one.
-  Future<T> _withNode<T>(Future<T> Function(String node) request) async {
-    var nodes = await discoverNodes();
-    if (nodes.isEmpty) {
-      nodes = List<String>.from(_fallbackNodes);
+  bool _isNodeCoolingDown(String node) {
+    final until = _badUntil[node];
+    if (until == null) return false;
+    if (!_clock().isBefore(until)) {
+      _badUntil.remove(node);
+      return false;
     }
-    final candidates = nodes
-        .where((node) => !_badNodes.contains(node))
-        .toList();
-    final tryNodes = candidates.isNotEmpty ? candidates : nodes;
+    return true;
+  }
+
+  void _markNodeFailed(String node) {
+    _badUntil[node] = _clock().add(_failedNodeCooldown);
+  }
+
+  /// Runs [request] against every eligible node concurrently and returns the
+  /// first answer within the node timeout. Slow or dead nodes never delay a
+  /// live one.
+  Future<T> _withNode<T>(Future<T> Function(String node) request) async {
+    final discovered = await discoverNodes();
+    // Always include the public fallback list: cached discovery nodes may all
+    // be dead, and the fallback hosts are the safety net for that case.
+    final tryNodes = <String>{
+      ...discovered,
+      ..._fallbackNodes,
+    }.where((node) => !_isNodeCoolingDown(node)).toList();
     if (tryNodes.isEmpty) {
-      throw StateError('Audius: no node answered');
+      throw StateError('Audius: all nodes are cooling down');
     }
     final completer = Completer<T>();
     Object? lastError;
@@ -280,7 +298,7 @@ final class AudiusClient {
         } catch (error, stack) {
           log?.call('audius: node $node failed: $error');
           if (!completer.isCompleted) {
-            _badNodes.add(node);
+            _markNodeFailed(node);
             lastError ??= error;
             lastStack ??= stack;
           }

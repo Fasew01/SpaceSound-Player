@@ -7,6 +7,7 @@ import 'package:spacesound/core/providers/db_providers.dart';
 import 'package:spacesound/features/library/presentation/playlist_cover.dart';
 import 'package:spacesound/features/library/presentation/playlist_dialogs.dart';
 import 'package:spacesound/shared/motion/spring_motion.dart';
+import 'package:spacesound/shared/utils/track_count_format.dart';
 import 'package:spacesound/shared/widgets/cover_art.dart';
 import 'package:spacesound/shared/widgets/screen_body.dart';
 
@@ -29,14 +30,15 @@ class LibraryScreen extends ConsumerWidget {
         _LibraryTile(kind: _TileKind.playlist, playlist: playlist),
     ];
 
+    final desktop = MediaQuery.sizeOf(context).width >= 1200;
     return ScreenBody(
       title: l10n.navLibrary,
       showBackButton: false,
       child: GridView.builder(
-        gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+        gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
           maxCrossAxisExtent: 220,
-          mainAxisSpacing: 14,
-          crossAxisSpacing: 14,
+          mainAxisSpacing: desktop ? 16 : 14,
+          crossAxisSpacing: desktop ? 16 : 14,
           childAspectRatio: 0.92,
         ),
         itemCount: tiles.length,
@@ -179,9 +181,10 @@ class _LikesTileCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    final trackCount = formatTrackCount(count, languageCode: l10n.localeName);
     return _TileShell(
       title: l10n.libraryLikes,
-      subtitle: '$count',
+      subtitle: trackCount,
       preview: Container(
         decoration: const BoxDecoration(
           gradient: LinearGradient(
@@ -214,9 +217,13 @@ class _SimpleTileCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final trackCount = count == null
+        ? null
+        : formatTrackCount(count!, languageCode: l10n.localeName);
     return _TileShell(
       title: label,
-      subtitle: count?.toString(),
+      subtitle: trackCount,
       preview: Container(
         decoration: BoxDecoration(
           gradient: LinearGradient(
@@ -258,7 +265,13 @@ class _PlaylistTileCard extends ConsumerWidget {
       fit: StackFit.expand,
       children: [
         if (hasCover)
-          CoverArt(url: coverUrl, filePath: coverPath, radius: 0)
+          CoverArt(
+            url: coverUrl,
+            filePath: coverPath,
+            artist: tracks.isEmpty ? null : tracks.first.artist,
+            title: tracks.isEmpty ? null : tracks.first.title,
+            radius: 0,
+          )
         else
           Container(
             decoration: BoxDecoration(
@@ -354,7 +367,7 @@ class _PlaylistTileCard extends ConsumerWidget {
     );
     return _TileShell(
       title: item.name,
-      subtitle: '${tracks.length}',
+      subtitle: formatTrackCount(tracks.length, languageCode: l10n.localeName),
       preview: preview,
     );
   }

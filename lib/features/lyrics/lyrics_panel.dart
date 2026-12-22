@@ -7,7 +7,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart' hide RepeatMode;
 import 'package:spacesound/core/i18n/generated/app_localizations.dart';
 import 'package:spacesound/features/lyrics/lrc_parser.dart';
-import 'package:spacesound/core/providers/settings_providers.dart';
 import 'package:spacesound/features/lyrics/lyrics_backdrop.dart';
 import 'package:spacesound/features/lyrics/lyrics_providers.dart';
 import 'package:spacesound/features/player/playback_controller.dart';
@@ -84,7 +83,13 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
   Timer? _scrollIdleTimer;
   bool _karaokeMode = false;
   String? _lastTrackId;
-  double _lyricsOffsetSeconds = 0.0;
+  bool _pendingCenter = true;
+  bool _metricsDirty = true;
+  double _metricsViewport = 0;
+  double _metricsPaddingTop = 0;
+  List<double> _lineTops = const <double>[];
+  List<double> _lineHeights = const <double>[];
+  List<LyricsLine>? _metricsLines;
   final Map<int, _WrappedLyricsLine> _wrapCache = {};
   double? _wrapWidth;
   double? _wrapFontSize;
@@ -94,39 +99,37 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
     super.didUpdateWidget(oldWidget);
     final before = oldWidget.track?.id;
     final after = widget.track?.id;
+    final modeChanged =
+        oldWidget.fullscreen != widget.fullscreen ||
+        oldWidget.embedded != widget.embedded ||
+        oldWidget.preview != widget.preview;
     if (before != after) {
       _lastTrackId = after;
-      if (after != null && widget.track != null) {
-        try {
-          _lyricsOffsetSeconds = ref
-              .read(settingsRepositoryProvider)
-              .loadLyricsOffset(widget.track!.title, widget.track!.artist);
-        } catch (_) {
-          _lyricsOffsetSeconds = 0.0;
-        }
-      } else {
-        _lyricsOffsetSeconds = 0.0;
-      }
       _resetTrackState();
+    } else if (modeChanged) {
+      // The text view switched mode (panel, preview or fullscreen): center
+      // the active line again for the current playback position.
+      _pendingCenter = true;
+      _forceScroll = true;
+      _highlighted = -1;
+      _metricsDirty = true;
     }
   }
 
-  Future<void> _adjustLyricsOffset(double delta) async {
-    final track = widget.track;
-    if (track == null) return;
-    setState(() => _lyricsOffsetSeconds += delta);
-    try {
-      await ref
-          .read(settingsRepositoryProvider)
-          .saveLyricsOffset(track.title, track.artist, _lyricsOffsetSeconds);
-    } catch (_) {
-      // Settings storage may be unavailable in tests.
-    }
+  Future<void> _adjustLyricsOffset(SourceTrack track, double delta) async {
+    await ref
+        .read(
+          lyricsOffsetProvider((title: track.title, artist: track.artist))
+              .notifier,
+        )
+        .adjust(delta);
   }
 
   void _resetTrackState() {
     _highlighted = -1;
     _forceScroll = false;
+    _pendingCenter = true;
+    _metricsDirty = true;
     _isUserScrolling = false;
     _wrapCache.clear();
     _lineKeys.clear();
@@ -158,17 +161,16 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
     // Reset the view when the track changes, so the text starts at the top.
     if (_lastTrackId != currentTrack.id) {
       _lastTrackId = currentTrack.id;
-      try {
-        _lyricsOffsetSeconds = ref
-            .read(settingsRepositoryProvider)
-            .loadLyricsOffset(currentTrack.title, currentTrack.artist);
-      } catch (_) {
-        _lyricsOffsetSeconds = 0.0;
-      }
       _resetTrackState();
     }
 
     final lyrics = ref.watch(lyricsProvider(currentTrack));
+    final offsetSeconds = ref.watch(
+      lyricsOffsetProvider((
+        title: currentTrack.title,
+        artist: currentTrack.artist,
+      )),
+    );
     final position = ref.watch(
       playbackProvider.select((state) => state.position),
     );
@@ -216,12 +218,20 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
             ),
           );
         }
-        return _lines(value.lines, position);
+        return _lines(value.lines, position, offsetSeconds);
       },
     );
 
     if (widget.fullscreen) {
-      return _fullscreen(context, l10n, theme, body, state, currentTrack);
+      return _fullscreen(
+        context,
+        l10n,
+        theme,
+        body,
+        state,
+        currentTrack,
+        offsetSeconds,
+      );
     }
 
     if (widget.embedded) {
@@ -318,6 +328,7 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
     Widget body,
     PlaybackSnapshot state,
     SourceTrack track,
+    double offsetSeconds,
   ) {
     final total = state.duration ?? track.duration ?? Duration.zero;
     final maxSeconds = total.inMilliseconds / 1000;
@@ -338,7 +349,13 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             child: Row(
               children: [
-                CoverArt(url: track.artworkUrl, size: 40, radius: 8),
+                CoverArt(
+                  url: track.artworkUrl,
+                  artist: track.artist,
+                  title: track.title,
+                  size: 40,
+                  radius: 8,
+                ),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(
@@ -382,14 +399,14 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
                           minimumSize: const Size(0, 20),
                           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                         ),
-                        onPressed: () => _adjustLyricsOffset(-0.5),
+                        onPressed: () => _adjustLyricsOffset(track, -0.5),
                         child: Text(
                           '-0.5$secondsSuffix',
                           style: const TextStyle(fontSize: 11),
                         ),
                       ),
                       Text(
-                        '${_lyricsOffsetSeconds.toStringAsFixed(1)}$secondsSuffix',
+                        '${offsetSeconds.toStringAsFixed(1)}$secondsSuffix',
                         key: const ValueKey('lyrics_offset_value'),
                         style: const TextStyle(fontSize: 11),
                       ),
@@ -400,7 +417,7 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
                           minimumSize: const Size(0, 20),
                           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                         ),
-                        onPressed: () => _adjustLyricsOffset(0.5),
+                        onPressed: () => _adjustLyricsOffset(track, 0.5),
                         child: Text(
                           '+0.5$secondsSuffix',
                           style: const TextStyle(fontSize: 11),
@@ -598,16 +615,33 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
     ).createShader(bounds);
   }
 
-  Widget _lines(List<LyricsLine> lines, Duration position) {
+  Widget _lines(
+    List<LyricsLine> lines,
+    Duration position,
+    double offsetSeconds,
+  ) {
     final theme = Theme.of(context);
     final karaoke = widget.embedded || widget.fullscreen;
     _karaokeMode = karaoke;
     final effectivePosition =
-        position -
-        Duration(microseconds: (_lyricsOffsetSeconds * 1000000).round());
+        position - Duration(microseconds: (offsetSeconds * 1000000).round());
     final index = LrcParser.currentIndex(lines, effectivePosition);
     final force = _forceScroll;
-    if (index != _highlighted || force) {
+    if (_pendingCenter) {
+      // First appearance, track change or a display-mode switch: land on the
+      // active line at once instead of waiting for the next line to start.
+      _pendingCenter = false;
+      _highlighted = index;
+      _forceScroll = false;
+      if (index > 0) {
+        _isUserScrolling = false;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) {
+            _scrollTo(index, karaoke: karaoke, duration: Duration.zero);
+          }
+        });
+      }
+    } else if (index != _highlighted || force) {
       _highlighted = index;
       if ((force || !_isUserScrolling) && index >= 0) {
         _forceScroll = false;
@@ -646,6 +680,9 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
             final double itemVertical = widget.preview ? 8.0 : 22.0;
             _lastViewportHeight = constraints.maxHeight;
             _avgLineHeight = 1.35 * baseFontSize + itemVertical * 2;
+            final double topPadding = widget.preview
+                ? math.max(0.0, (constraints.maxHeight - _avgLineHeight) / 2)
+                : constraints.maxHeight * 0.42;
 
             // The active line is scaled around its left edge. Reserve room for
             // the full scale so wrapped text never crosses the panel bounds or
@@ -662,10 +699,14 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
               constraints.maxWidth - listHorizontal * 2 - itemHorizontal * 2,
             );
             final double maxTextWidth = usableWidth / activeScale;
-            if (_wrapWidth != maxTextWidth || _wrapFontSize != baseFontSize) {
+            if (_wrapWidth != maxTextWidth ||
+                _wrapFontSize != baseFontSize ||
+                !identical(_metricsLines, lines)) {
               _wrapCache.clear();
               _wrapWidth = maxTextWidth;
               _wrapFontSize = baseFontSize;
+              _metricsLines = lines;
+              _metricsDirty = true;
             }
             final textScaler =
                 MediaQuery.maybeTextScalerOf(context) ?? TextScaler.noScaling;
@@ -682,18 +723,45 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
               letterSpacing: 0,
             );
 
+            // Exact line geometry for an instant scroll to the active line
+            // before the target item is built by the lazy list.
+            if (_metricsDirty ||
+                _metricsViewport != constraints.maxHeight ||
+                _metricsPaddingTop != topPadding) {
+              _metricsDirty = false;
+              _metricsViewport = constraints.maxHeight;
+              _metricsPaddingTop = topPadding;
+              final tops = <double>[];
+              final heights = <double>[];
+              var y = topPadding;
+              for (var i = 0; i < lines.length; i++) {
+                final rawText = lines[i].text.isEmpty ? '♪' : lines[i].text;
+                final wrapped = _wrapCache.putIfAbsent(
+                  i,
+                  () => _wrapLyricsLine(
+                    rawText,
+                    layoutStyle,
+                    maxTextWidth,
+                    textScaler,
+                    textDirection,
+                  ),
+                );
+                final height = wrapped.height + itemVertical * 2;
+                tops.add(y);
+                heights.add(height);
+                y += height;
+              }
+              _lineTops = tops;
+              _lineHeights = heights;
+            }
+
             return ListView.builder(
               controller: _controller,
               physics: const BouncingScrollPhysics(
                 parent: AlwaysScrollableScrollPhysics(),
               ),
               padding: EdgeInsets.symmetric(
-                vertical: widget.preview
-                    ? math.max(
-                        0.0,
-                        (constraints.maxHeight - _avgLineHeight) / 2,
-                      )
-                    : constraints.maxHeight * 0.42,
+                vertical: topPadding,
                 horizontal: listHorizontal,
               ),
               itemCount: lines.length,
@@ -939,17 +1007,50 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
       );
       return;
     }
-    final double avgLineHeight = _avgLineHeight;
-    final double viewportHeight = _lastViewportHeight;
-    if (avgLineHeight <= 0 || viewportHeight <= 0) return;
-    final double target =
-        index * avgLineHeight + avgLineHeight / 2 - viewportHeight / 2;
     if (!_controller.hasClients) return;
+    final position = _controller.position;
+    final double viewportHeight = position.viewportDimension > 0
+        ? position.viewportDimension
+        : _lastViewportHeight;
+    final double avgLineHeight = _avgLineHeight;
+    if (avgLineHeight <= 0 || viewportHeight <= 0) return;
+    final double target;
+    if (index < _lineTops.length && index < _lineHeights.length) {
+      target = _lineTops[index] + _lineHeights[index] / 2 - viewportHeight / 2;
+    } else {
+      final double paddingTop = _metricsPaddingTop > 0
+          ? _metricsPaddingTop
+          : (widget.preview
+                ? math.max(0.0, (viewportHeight - avgLineHeight) / 2)
+                : viewportHeight * 0.42);
+      target =
+          paddingTop +
+          index * avgLineHeight +
+          avgLineHeight / 2 -
+          viewportHeight / 2;
+    }
+    final clamped = target.clamp(
+      position.minScrollExtent,
+      position.maxScrollExtent,
+    );
+    if (duration == Duration.zero) {
+      _controller.jumpTo(clamped);
+      // The target line is built now: center it exactly with its real box.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_controller.hasClients) return;
+        final lineCtx = _keyFor(index).currentContext;
+        if (lineCtx != null) {
+          Scrollable.ensureVisible(
+            lineCtx,
+            alignment: 0.5,
+            duration: Duration.zero,
+          );
+        }
+      });
+      return;
+    }
     _controller.animateTo(
-      target.clamp(
-        _controller.position.minScrollExtent,
-        _controller.position.maxScrollExtent,
-      ),
+      clamped,
       duration: duration,
       curve: Curves.easeInOutCubic,
     );

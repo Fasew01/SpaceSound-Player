@@ -1,11 +1,30 @@
+import 'dart:math' as math;
+
 import 'package:dio/dio.dart';
 import 'package:spacesound/core/config/network_limits.dart';
 import 'package:spacesound/core/utils/isolate_parse.dart';
-import 'package:spacesound/features/my_space/domain/match_score.dart'
-    show normalizeText;
+import 'package:spacesound/features/my_space/domain/track_fingerprint.dart'
+    show
+        artistsMatch,
+        hasReuploadMarkers,
+        isOfficialRelease,
+        normalizeForMatch,
+        splitArtistTitle,
+        titlesSimilar;
 import 'package:spacesound/features/sources/models/source_track.dart';
 import 'package:spacesound/features/sources/music_source.dart';
 import 'package:spacesound/features/sources/soundcloud/soundcloud_client.dart';
+
+/// Thrown when Yandex Music shows a captcha / anti-bot page instead of a
+/// public playlist. The app never tries to bypass it; the UI shows a safe
+/// "open in browser or try later" style message for this error.
+final class YandexCaptchaException implements Exception {
+  /// Creates the captcha error.
+  const YandexCaptchaException();
+
+  @override
+  String toString() => 'Yandex Music requires captcha confirmation';
+}
 
 /// A playlist resolved from a public link or a pasted track list.
 final class ImportedPlaylist {
@@ -54,6 +73,26 @@ final class PlaylistImportService {
   final List<MusicSource> sources;
 
   static final RegExp _schemePattern = RegExp(r'^[a-zA-Z][a-zA-Z0-9+.-]*://');
+
+  static const Map<String, String> _youtubePageHeaders = {
+    'Referer': 'https://music.youtube.com/',
+    'Origin': 'https://music.youtube.com',
+    'Sec-Fetch-Site': 'same-origin',
+    'Sec-Fetch-Mode': 'navigate',
+    'Sec-Fetch-Dest': 'document',
+    'Upgrade-Insecure-Requests': '1',
+    // Skip the consent interstitial that otherwise replaces ytInitialData.
+    'Cookie': 'CONSENT=YES+cb.20210328-17-p0.en+FX+999',
+  };
+
+  static const Map<String, String> _yandexPageHeaders = {
+    'Referer': 'https://music.yandex.ru/',
+    'Origin': 'https://music.yandex.ru',
+    'Sec-Fetch-Site': 'same-origin',
+    'Sec-Fetch-Mode': 'navigate',
+    'Sec-Fetch-Dest': 'document',
+    'Upgrade-Insecure-Requests': '1',
+  };
 
   /// Imports from a URL or a multi-line track list.
   ///
@@ -168,10 +207,22 @@ final class PlaylistImportService {
     if (listId == null || listId.isEmpty) {
       throw const FormatException('YouTube link has no playlist id');
     }
-    final html = await _fetchText(
-      'https://music.youtube.com/playlist?list=${Uri.encodeQueryComponent(listId)}',
-    );
-    final data = await _extractJsonAssignment(html, 'ytInitialData');
+    final encodedList = Uri.encodeQueryComponent(listId);
+    final pageUrls = <String>[
+      'https://www.youtube.com/playlist?list=$encodedList',
+      'https://music.youtube.com/playlist?list=$encodedList',
+    ];
+    var html = '';
+    Object? data;
+    for (final pageUrl in pageUrls) {
+      try {
+        html = await _fetchText(pageUrl, headers: _youtubePageHeaders);
+        data = await _extractJsonAssignment(html, 'ytInitialData');
+        if (data != null) break;
+      } catch (_) {
+        // Try the other YouTube host before giving up on the playlist page.
+      }
+    }
     if (data == null) {
       throw StateError('Could not read the YouTube Music playlist');
     }
@@ -190,20 +241,24 @@ final class PlaylistImportService {
       final header = map['playlistMetadataRenderer'];
       if (title == null && header is Map) {
         final value = header['title'];
-        if (value is String && value.trim().isNotEmpty) title = value.trim();
+        if (value is String && value.trim().isNotEmpty) {
+          title = _cleanPlaylistTitle(value);
+        }
       }
       final video = map['playlistVideoRenderer'];
       if (video is Map) {
         final videoTitle = _runsText(video['title']);
-        final artist =
+        final rawArtist =
             _runsText(video['longBylineText']) ??
             _runsText(video['shortBylineText']) ??
             _runsText(video['ownerText']) ??
             '';
         if (videoTitle != null && videoTitle.isNotEmpty) {
-          final key = '${artist.toLowerCase()}|${videoTitle.toLowerCase()}';
+          final cleanTitle = _cleanYouTubeTitle(videoTitle);
+          final artist = _cleanYouTubeArtist(rawArtist);
+          final key = '${artist.toLowerCase()}|${cleanTitle.toLowerCase()}';
           if (seen.add(key)) {
-            requests.add(_TrackRequest(artist: artist, title: videoTitle));
+            requests.add(_TrackRequest(artist: artist, title: cleanTitle));
           }
         }
       }
@@ -223,7 +278,7 @@ final class PlaylistImportService {
         if (details is Map) {
           final renderer = details['microformatDataRenderer'];
           if (renderer is Map && renderer['title'] is String) {
-            title = (renderer['title'] as String).trim();
+            title = _cleanPlaylistTitle(renderer['title'] as String);
           }
         }
       }
@@ -238,6 +293,71 @@ final class PlaylistImportService {
           'YouTube Music - ${title?.trim().isNotEmpty == true ? title : listId}',
       tracks: tracks,
     );
+  }
+
+  static final RegExp _uuidPattern = RegExp(
+    r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
+  );
+
+  static bool _looksLikeCaptchaPage(String html) {
+    final lower = html.toLowerCase();
+    return lower.contains('showcaptcha') ||
+        lower.contains('smartcaptcha') ||
+        lower.contains('captcha-page') ||
+        lower.contains('checkcaptcha') ||
+        lower.contains('я не робот') ||
+        lower.contains("i'm not a robot");
+  }
+
+  static bool _isCaptchaPayload(Object? data) {
+    if (data is String) {
+      final lower = data.toLowerCase();
+      return lower.contains('captcha') ||
+          lower.contains('я не робот') ||
+          lower.contains("i'm not a robot");
+    }
+    if (data is Map) {
+      final error = '${data['error'] ?? ''} ${data['result'] ?? ''}';
+      if (error.toLowerCase().contains('captcha')) return true;
+      return data.keys.any(
+        (key) => key.toString().toLowerCase().contains('captcha'),
+      );
+    }
+    return false;
+  }
+
+  static String _cleanYouTubeTitle(String value) {
+    final cleaned = value
+        .replaceAll(
+          RegExp(
+            r'\s*[\(\[][^\)\]]*\b(?:official\s+)?(?:music\s+)?'
+            r'(?:video|audio|lyrics?|visualizer|hd|hq)\b[^\)\]]*[\)\]]',
+            caseSensitive: false,
+          ),
+          ' ',
+        )
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    return cleaned.isEmpty ? value.trim() : cleaned;
+  }
+
+  static String _cleanYouTubeArtist(String value) {
+    final cleaned = value
+        .replaceFirst(RegExp(r'\s*[-–—]\s*Topic\s*$', caseSensitive: false), '')
+        .trim();
+    return cleaned.isEmpty ? value.trim() : cleaned;
+  }
+
+  static String _cleanPlaylistTitle(String value) {
+    var title = value.trim();
+    title = title.replaceAll(
+      RegExp(
+        r'\s*[-–—|]\s*(?:YouTube Music|YouTube)\s*$',
+        caseSensitive: false,
+      ),
+      '',
+    );
+    return title.replaceAll(RegExp(r'\s+'), ' ').trim();
   }
 
   Future<ImportedPlaylist> _importYandex(
@@ -261,11 +381,16 @@ final class PlaylistImportService {
         if (raw.startsWith('lk.')) {
           uuid ??= raw.substring(3);
           kind ??= raw;
+        } else if (_uuidPattern.hasMatch(raw)) {
+          // `music.yandex.ru/playlists/<uuid>` has no owner/kind; the public
+          // handler accepts the UUID directly.
+          uuid ??= raw;
         } else {
           kind ??= raw;
         }
       }
     }
+    var captchaSeen = false;
 
     void walk(Object? node) {
       if (node is List) {
@@ -328,12 +453,22 @@ final class PlaylistImportService {
 
     String? html;
     try {
-      html = await _fetchText(uri.toString());
+      html = await _fetchText(uri.toString(), headers: _yandexPageHeaders);
+      if (_looksLikeCaptchaPage(html)) captchaSeen = true;
+    } on DioException catch (error) {
+      final status = error.response?.statusCode;
+      final body = error.response?.data?.toString() ?? '';
+      if (_looksLikeCaptchaPage(body) ||
+          status == 403 ||
+          status == 429 ||
+          status == 451) {
+        captchaSeen = true;
+      }
     } catch (_) {
       // Some short/new links have no server-rendered page; the handler below
       // still resolves them.
     }
-    if (html != null) {
+    if (html != null && !_looksLikeCaptchaPage(html)) {
       Object? state = await _extractJsonAssignment(html, '__INITIAL_STATE__');
       if (state == null) {
         final scripts = RegExp(
@@ -392,8 +527,21 @@ final class PlaylistImportService {
       }
       for (final url in attempts) {
         try {
-          final data = await _fetchJson(url);
+          final data = await _fetchJson(url, referer: uri.toString());
+          if (_isCaptchaPayload(data)) {
+            captchaSeen = true;
+            continue;
+          }
           if (data != null) walk(data);
+        } on DioException catch (error) {
+          final status = error.response?.statusCode;
+          final body = error.response?.data;
+          if (status == 403 ||
+              status == 429 ||
+              status == 451 ||
+              _isCaptchaPayload(body)) {
+            captchaSeen = true;
+          }
         } catch (_) {
           // Try the next handler variant.
         }
@@ -402,6 +550,7 @@ final class PlaylistImportService {
     }
 
     if (requests.isEmpty) {
+      if (captchaSeen) throw const YandexCaptchaException();
       throw StateError('Yandex Music returned no playlist tracks');
     }
     onProgress?.call(0, requests.length);
@@ -419,7 +568,7 @@ final class PlaylistImportService {
     return value == null || value.isEmpty ? null : value;
   }
 
-  Future<Object?> _fetchJson(String url) async {
+  Future<Object?> _fetchJson(String url, {String? referer}) async {
     final response = await dio.get<dynamic>(
       url,
       options: Options(
@@ -428,10 +577,13 @@ final class PlaylistImportService {
         maxRedirects: 5,
         connectTimeout: NetworkLimits.soundCloudConnectTimeout,
         receiveTimeout: NetworkLimits.soundCloudReceiveTimeout,
-        headers: const {
+        headers: {
           'User-Agent': NetworkLimits.browserUserAgent,
           'Accept': 'application/json, text/plain, */*',
           'Accept-Language': 'ru,en;q=0.8',
+          'Origin': 'https://music.yandex.ru',
+          'X-Requested-With': 'XMLHttpRequest',
+          'Referer': ?referer,
         },
       ),
     );
@@ -439,6 +591,7 @@ final class PlaylistImportService {
     if (data is String) {
       final trimmed = data.trim();
       if (trimmed.isEmpty) return null;
+      if (trimmed.startsWith('<')) return trimmed;
       try {
         return await decodeJsonInIsolate(trimmed);
       } catch (_) {
@@ -564,33 +717,125 @@ final class PlaylistImportService {
   }
 
   SourceTrack? _pickMatch(List<SourceTrack> hits, _TrackRequest request) {
-    final wantedTitle = normalizeText(request.title);
-    final wantedArtist = normalizeText(request.artist);
+    final rawWantedTitle = request.title.trim();
+    final rawWantedArtist = request.artist.trim();
+    final wantedTitle = normalizeForMatch(rawWantedTitle);
+    final wantedArtist = normalizeForMatch(rawWantedArtist);
+    final wantedIsEdit = hasReuploadMarkers(
+      SourceTrack(
+        source: '',
+        id: '',
+        title: rawWantedTitle,
+        artist: rawWantedArtist,
+      ),
+    );
+
+    SourceTrack? best;
+    var bestScore = double.negativeInfinity;
     for (final hit in hits) {
       if (hit.isPreview) continue;
-      final title = normalizeText(hit.title);
-      final artist = normalizeText(hit.artist);
-      final titleOk =
-          wantedTitle.isEmpty ||
-          title == wantedTitle ||
-          title.contains(wantedTitle) ||
-          wantedTitle.contains(title);
-      final artistOk =
-          wantedArtist.isEmpty ||
-          artist.contains(wantedArtist) ||
-          wantedArtist.contains(artist) ||
-          hit.searchableText.toLowerCase().contains(
-            request.artist.toLowerCase(),
-          );
-      if (titleOk && artistOk) return hit;
+      final score = _scoreTextHit(
+        hit,
+        wantedTitle: wantedTitle,
+        wantedArtist: wantedArtist,
+        rawWantedArtist: rawWantedArtist,
+        wantedIsEdit: wantedIsEdit,
+      );
+      if (score != null && score > bestScore) {
+        bestScore = score;
+        best = hit;
+      }
     }
+    if (best != null) return best;
     for (final hit in hits) {
       if (!hit.isPreview) return hit;
     }
     return hits.isNotEmpty ? hits.first : null;
   }
 
-  Future<String> _fetchText(String url) async {
+  /// Scores one search hit for a pasted `Artist - Title` line.
+  ///
+  /// Returns `null` when the title is not the same song. Exact title and
+  /// exact artist are preferred, a hit with cover art beats one without, and
+  /// reuploads/remixes/fan edits are pushed down unless the request itself
+  /// names such an edit.
+  static double? _scoreTextHit(
+    SourceTrack hit, {
+    required String wantedTitle,
+    required String wantedArtist,
+    required String rawWantedArtist,
+    required bool wantedIsEdit,
+  }) {
+    final derived = splitArtistTitle(hit.artist, hit.title);
+    final uploader = normalizeForMatch(hit.artist);
+    final genericUploader =
+        uploader.isEmpty ||
+        uploader == 'youtube' ||
+        uploader == 'youtube music' ||
+        uploader == 'topic' ||
+        uploader == 'unknown' ||
+        uploader == 'unknown artist' ||
+        uploader == 'auto-generated by youtube';
+    final uploaderMismatch =
+        derived != null &&
+        !genericUploader &&
+        !artistsMatch(hit.artist, derived.artist);
+    final candidateArtist =
+        derived != null && (genericUploader || uploaderMismatch)
+        ? derived.artist
+        : hit.artist;
+    final candidateTitles = <String>{
+      normalizeForMatch(hit.title),
+      if (derived != null) normalizeForMatch(derived.title),
+    }..removeWhere((title) => title.isEmpty);
+    if (candidateTitles.isEmpty) return null;
+
+    var exactTitle = false;
+    var titleMatches = wantedTitle.isEmpty;
+    var titleScore = 0.0;
+    if (wantedTitle.isNotEmpty) {
+      for (final title in candidateTitles) {
+        if (title == wantedTitle) {
+          exactTitle = true;
+          break;
+        }
+      }
+      titleMatches =
+          exactTitle ||
+          candidateTitles.any((title) => titlesSimilar(title, wantedTitle));
+      if (titleMatches) titleScore = exactTitle ? 10.0 : 5.0;
+    }
+    if (!titleMatches) return null;
+
+    var score = titleScore;
+    if (wantedArtist.isNotEmpty) {
+      final candidateArtistKey = normalizeForMatch(candidateArtist);
+      if (candidateArtistKey == wantedArtist) {
+        score += 6.0;
+      } else if (artistsMatch(candidateArtist, rawWantedArtist)) {
+        score += 4.0;
+      } else if (candidateArtistKey.isNotEmpty &&
+          !genericUploader &&
+          !artistsMatch(hit.artist, rawWantedArtist)) {
+        // A different artist with a similar song title is usually a cover or
+        // an unrelated track with the same name.
+        score -= 5.0;
+      }
+    }
+    if (!wantedIsEdit && hasReuploadMarkers(hit)) score -= 6.0;
+    if (!wantedIsEdit && uploaderMismatch) score -= 4.0;
+    if (isOfficialRelease(hit)) score += 2.0;
+    // Prefer hits that already have cover art so the imported playlist tile
+    // does not fall back to a placeholder when a better-covered match exists.
+    if (hit.artworkUrl?.trim().isNotEmpty == true) score += 2.0;
+    score += math.min(2.0, math.log((hit.playCount ?? 0) + 1) / math.ln10);
+    return score;
+  }
+
+  Future<String> _fetchText(
+    String url, {
+    Map<String, String> headers = const {},
+  }) async {
     final response = await dio.get<String>(
       url,
       options: Options(
@@ -599,10 +844,11 @@ final class PlaylistImportService {
         maxRedirects: 5,
         connectTimeout: NetworkLimits.soundCloudConnectTimeout,
         receiveTimeout: NetworkLimits.soundCloudReceiveTimeout,
-        headers: const {
+        headers: {
           'User-Agent': NetworkLimits.browserUserAgent,
           'Accept': 'text/html,application/xhtml+xml,application/json',
           'Accept-Language': 'ru,en;q=0.8',
+          ...headers,
         },
       ),
     );

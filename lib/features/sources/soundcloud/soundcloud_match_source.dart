@@ -20,6 +20,7 @@ final class SoundCloudMatchSource implements MusicSource {
   const SoundCloudMatchSource({
     required this.soundCloud,
     this.limit = 8,
+    this.maxCandidates = 5,
     this.log,
   });
 
@@ -28,6 +29,9 @@ final class SoundCloudMatchSource implements MusicSource {
 
   /// Number of search hits to compare.
   final int limit;
+
+  /// How many ranked hits are tried for real playback before moving on.
+  final int maxCandidates;
 
   /// Optional log sink for match diagnostics.
   final void Function(String message)? log;
@@ -58,7 +62,6 @@ final class SoundCloudMatchSource implements MusicSource {
     // runs only when the primary found no usable match or its stream failed.
     final stopwatch = Stopwatch()..start();
     final triedIds = <String>{};
-    final triedProfiles = <String>{};
     Object? lastError;
     StackTrace? lastStack;
     for (final query in queries.take(2)) {
@@ -75,47 +78,46 @@ final class SoundCloudMatchSource implements MusicSource {
         );
         continue;
       }
-      final match = pickSoundCloudMatch(
+      // Try the top few ranked hits. The first result can be a Go+ track or
+      // a track without playable transcodings; one dead hit must not stop
+      // the match while a playable upload exists below it.
+      final candidates = rankSoundCloudMatches(
         results,
         title: title,
         artist: artist,
         duration: ref.duration,
+        maxCandidates: maxCandidates,
       );
-      if (match == null) {
+      if (candidates.isEmpty) {
         log?.call(
           'soundcloud-match: "$query" no match in '
           '${queryWatch.elapsedMilliseconds} ms',
         );
         continue;
       }
-      final idKey = '${match.source}:${match.id}';
-      final profile = normalizeText(match.artist);
-      // Cut off duplicate hits and repeated attempts on one uploader
-      // profile: a broken profile usually fails for all its tracks.
-      if (!triedIds.add(idKey)) continue;
-      if (profile.isNotEmpty && !triedProfiles.add(profile)) {
-        log?.call(
-          'soundcloud-match: "$query" skipped same profile '
-          '${match.artist}',
-        );
-        continue;
-      }
-      try {
-        final uri = await soundCloud.resolveStream(match.ref);
-        log?.call(
-          'soundcloud-match: "$query" -> ${match.id} '
-          'resolveMs=${stopwatch.elapsedMilliseconds} '
-          'source=soundcloud-match cacheHit=false '
-          'queryMs=${queryWatch.elapsedMilliseconds}',
-        );
-        return uri;
-      } catch (error, stack) {
-        lastError = error;
-        lastStack = stack;
-        log?.call(
-          'soundcloud-match: "$query" resolve failed '
-          'in ${queryWatch.elapsedMilliseconds} ms: $error',
-        );
+      for (final match in candidates) {
+        final idKey = '${match.source}:${match.id}';
+        // Cut off duplicate hits already tried by an earlier query. Several
+        // uploads from one artist are allowed: a Go+ hit from a profile must
+        // not hide a playable upload by the same uploader.
+        if (!triedIds.add(idKey)) continue;
+        try {
+          final uri = await soundCloud.resolveStream(match.ref);
+          log?.call(
+            'soundcloud-match: "$query" -> ${match.id} '
+            'resolveMs=${stopwatch.elapsedMilliseconds} '
+            'source=soundcloud-match cacheHit=false '
+            'queryMs=${queryWatch.elapsedMilliseconds}',
+          );
+          return uri;
+        } catch (error, stack) {
+          lastError = error;
+          lastStack = stack;
+          log?.call(
+            'soundcloud-match: "$query" candidate ${match.id} resolve '
+            'failed in ${queryWatch.elapsedMilliseconds} ms: $error',
+          );
+        }
       }
     }
     if (lastError != null) {
@@ -159,6 +161,30 @@ SourceTrack? pickSoundCloudMatch(
   Duration? duration,
   int minScore = 1,
 }) {
+  final ranked = rankSoundCloudMatches(
+    candidates,
+    title: title,
+    artist: artist,
+    duration: duration,
+    minScore: minScore,
+    maxCandidates: 1,
+  );
+  return ranked.isEmpty ? null : ranked.first;
+}
+
+/// Returns the best SoundCloud hits, best first.
+///
+/// Uses the same filters and scoring as [pickSoundCloudMatch], but keeps up
+/// to [maxCandidates] results so the caller can skip hits without a playable
+/// stream (Go+ tracks, missing transcodings) instead of failing the match.
+List<SourceTrack> rankSoundCloudMatches(
+  List<SourceTrack> candidates, {
+  required String title,
+  required String artist,
+  Duration? duration,
+  int minScore = 1,
+  int maxCandidates = 5,
+}) {
   final wantedTitle = normalizeText(title);
   final wantedArtist = normalizeText(artist);
   final wantedIsEdit = _reuploadRequest.hasMatch(title);
@@ -166,8 +192,7 @@ SourceTrack? pickSoundCloudMatch(
       .split(' ')
       .where((word) => word.length > 2)
       .toSet();
-  SourceTrack? best;
-  var bestScore = minScore - 1;
+  final scored = <(int, int, SourceTrack)>[];
   final seenIds = <String>{};
   for (final candidate in candidates) {
     if (candidate.isPreview) continue;
@@ -219,12 +244,15 @@ SourceTrack? pickSoundCloudMatch(
         score -= 2;
       }
     }
-    if (score > bestScore) {
-      bestScore = score;
-      best = candidate;
-    }
+    if (score < minScore) continue;
+    scored.add((score, scored.length, candidate));
   }
-  return best;
+  scored.sort((a, b) {
+    final byScore = b.$1.compareTo(a.$1);
+    return byScore != 0 ? byScore : a.$2.compareTo(b.$2);
+  });
+  final limit = maxCandidates < 1 ? 1 : maxCandidates;
+  return [for (final entry in scored.take(limit)) entry.$3];
 }
 
 /// Builds SoundCloud search queries for one track, best first.

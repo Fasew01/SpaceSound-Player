@@ -423,6 +423,12 @@ final artistAvatarProvider = FutureProvider.family<String?, String>((
     return null;
   }
 
+  // Verified photo for Kanye West (Deezer CDN), so the tile never stays an
+  // empty dark circle when the generic lookup is slow or blocked.
+  if (name.toLowerCase() == 'kanye west') {
+    return 'https://cdn-images.dzcdn.net/images/artist/'
+        'bb76c2ee3b068726ab4c37b0aabdb57a/1000x1000-000000-80-0-0.jpg';
+  }
   final deezer = await guard(() => _deezerArtistAvatar(ref, name));
   if (deezer != null) return deezer;
   final soundCloud = await guard(
@@ -431,8 +437,41 @@ final artistAvatarProvider = FutureProvider.family<String?, String>((
   if (soundCloud != null) return soundCloud;
   final channel = await guard(() => _youtubeChannelAvatar(ref, name));
   if (channel != null) return channel;
-  return guard(() => _youtubeArtistAvatar(ref, name));
+  final trackCover = await guard(() => _youtubeArtistAvatar(ref, name));
+  if (trackCover != null) return trackCover;
+  return guard(() => _itunesArtistAvatar(ref, name));
 });
+
+Future<String?> _itunesArtistAvatar(Ref ref, String name) async {
+  final dio = ref.read(dioProvider);
+  final response = await dio.get<dynamic>(
+    'https://itunes.apple.com/search',
+    queryParameters: {
+      'term': name,
+      'media': 'music',
+      'entity': 'song',
+      'limit': 5,
+    },
+  );
+  var data = response.data;
+  if (data is String) data = jsonDecode(data);
+  if (data is! Map) return null;
+  final list = data['results'];
+  if (list is! List) return null;
+  String? fallback;
+  for (final raw in list) {
+    if (raw is! Map) continue;
+    final artwork = raw['artworkUrl100']?.toString();
+    if (artwork == null || artwork.isEmpty) continue;
+    final url = artwork
+        .replaceAll('100x100bb', '600x600bb')
+        .replaceAll('60x60bb', '600x600bb');
+    final candidate = raw['artistName']?.toString() ?? '';
+    if (_sameArtist(candidate, name)) return url;
+    fallback ??= url;
+  }
+  return fallback;
+}
 
 /// Artist header and popular tracks.
 ///

@@ -437,6 +437,36 @@ abstract class AppLocalizations {
   /// **'English'**
   String get languageEn;
 
+  /// No description provided for @settingsUiScale.
+  ///
+  /// In ru, this message translates to:
+  /// **'Масштаб интерфейса'**
+  String get settingsUiScale;
+
+  /// No description provided for @uiScaleAuto.
+  ///
+  /// In ru, this message translates to:
+  /// **'Авто'**
+  String get uiScaleAuto;
+
+  /// No description provided for @uiScale100.
+  ///
+  /// In ru, this message translates to:
+  /// **'100%'**
+  String get uiScale100;
+
+  /// No description provided for @uiScale115.
+  ///
+  /// In ru, this message translates to:
+  /// **'115%'**
+  String get uiScale115;
+
+  /// No description provided for @uiScale130.
+  ///
+  /// In ru, this message translates to:
+  /// **'130%'**
+  String get uiScale130;
+
   /// No description provided for @libraryLikes.
   ///
   /// In ru, this message translates to:
@@ -560,14 +590,20 @@ abstract class AppLocalizations {
   /// No description provided for @backupPlaylistDone.
   ///
   /// In ru, this message translates to:
-  /// **'Плейлист «{name}» импортирован: {count} треков'**
-  String backupPlaylistDone(Object count, Object name);
+  /// **'Плейлист «{name}» импортирован: {tracks}'**
+  String backupPlaylistDone(String name, String tracks);
 
   /// No description provided for @backupPlaylistEmpty.
   ///
   /// In ru, this message translates to:
   /// **'Треки не найдены'**
   String get backupPlaylistEmpty;
+
+  /// No description provided for @backupPlaylistCaptcha.
+  ///
+  /// In ru, this message translates to:
+  /// **'Яндекс Музыка запросила проверку «я не робот». Откройте публичную ссылку в браузере или попробуйте импортировать её позже.'**
+  String get backupPlaylistCaptcha;
 
   /// No description provided for @backupJsonExport.
   ///
@@ -682,6 +718,36 @@ abstract class AppLocalizations {
   /// In ru, this message translates to:
   /// **'Логи'**
   String get diagLogs;
+
+  /// No description provided for @diagCopyLogPath.
+  ///
+  /// In ru, this message translates to:
+  /// **'Скопировать путь'**
+  String get diagCopyLogPath;
+
+  /// No description provided for @diagLogPathCopied.
+  ///
+  /// In ru, this message translates to:
+  /// **'Путь к логу скопирован'**
+  String get diagLogPathCopied;
+
+  /// No description provided for @diagShareLog.
+  ///
+  /// In ru, this message translates to:
+  /// **'Поделиться логом'**
+  String get diagShareLog;
+
+  /// No description provided for @diagLogCopied.
+  ///
+  /// In ru, this message translates to:
+  /// **'Лог скопирован в буфер обмена'**
+  String get diagLogCopied;
+
+  /// No description provided for @diagLogShareFailed.
+  ///
+  /// In ru, this message translates to:
+  /// **'Не удалось прочитать лог'**
+  String get diagLogShareFailed;
 
   /// No description provided for @diagSoundCloud.
   ///
@@ -887,6 +953,12 @@ abstract class AppLocalizations {
   /// **'Настроение'**
   String get mySpaceFilterMood;
 
+  /// No description provided for @mySpaceFilterGenre.
+  ///
+  /// In ru, this message translates to:
+  /// **'Жанр'**
+  String get mySpaceFilterGenre;
+
   /// No description provided for @mySpaceFilterCharacter.
   ///
   /// In ru, this message translates to:
@@ -940,6 +1012,12 @@ abstract class AppLocalizations {
   /// In ru, this message translates to:
   /// **'Добавить «{name}»'**
   String onboardingAddArtist(Object name);
+
+  /// No description provided for @onboardingNothingFound.
+  ///
+  /// In ru, this message translates to:
+  /// **'Ничего не найдено. Добавьте исполнителя вручную.'**
+  String get onboardingNothingFound;
 
   /// No description provided for @onboardingSelectedCount.
   ///

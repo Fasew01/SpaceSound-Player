@@ -166,23 +166,18 @@ void main() {
     await Future<void>.delayed(Duration.zero);
   });
 
-  test('prefetches the next two queue tracks in the background', () async {
+  test('prefetches the next five queue tracks in the background', () async {
     final prefetched = <TrackRef>[];
     final gate = Completer<bool>();
     final tracks = [
       ..._tracks,
-      const SourceTrack(
-        source: 'soundcloud',
-        id: '3',
-        title: 'Third',
-        artist: 'C',
-      ),
-      const SourceTrack(
-        source: 'soundcloud',
-        id: '4',
-        title: 'Fourth',
-        artist: 'D',
-      ),
+      for (var i = 3; i <= 7; i++)
+        SourceTrack(
+          source: 'soundcloud',
+          id: '$i',
+          title: 'Track $i',
+          artist: 'C',
+        ),
     ];
     final local = ProviderContainer(
       overrides: [
@@ -201,7 +196,7 @@ void main() {
     final controller = local.read(playbackProvider.notifier);
     await controller.playAll(tracks);
 
-    expect(prefetched.map((ref) => ref.sourceId), ['2', '3']);
+    expect(prefetched.map((ref) => ref.sourceId), ['2', '3', '4', '5', '6']);
     expect(local.read(playbackProvider).current?.id, '1');
     gate.complete(true);
     await Future<void>.delayed(Duration.zero);
@@ -211,6 +206,9 @@ void main() {
       '2',
       '3',
       '4',
+      '5',
+      '6',
+      '7',
     ]);
   });
 
@@ -268,6 +266,48 @@ void main() {
     final saved = await QueueRepository(db).load();
     expect(saved.map((item) => item.sourceId), ['1', '3', '4', '5']);
   });
+
+  test(
+    'validates every future prefetch and removes several broken tracks',
+    () async {
+      final attempts = <String>[];
+      final tracks = [
+        ..._tracks,
+        for (var i = 3; i <= 6; i++)
+          SourceTrack(
+            source: 'soundcloud',
+            id: '$i',
+            title: 'Track $i',
+            artist: 'C',
+          ),
+      ];
+      final local = ProviderContainer(
+        overrides: [
+          audioEngineProvider.overrideWithValue(engine),
+          databaseProvider.overrideWithValue(db),
+          streamPrefetcherProvider.overrideWith(
+            (ref) => (track) async {
+              attempts.add(track.sourceId);
+              return track.sourceId != '3' && track.sourceId != '4';
+            },
+          ),
+        ],
+      );
+      addTearDown(local.dispose);
+
+      await local.read(playbackProvider.notifier).playAll(tracks);
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+
+      final state = local.read(playbackProvider);
+      expect(state.current?.id, '1');
+      // Track 4 shifted to index 2 after track 3 was removed; its stale
+      // prefetch result must still be matched by identity and removed too.
+      expect(state.queue.map((track) => track.id), ['1', '2', '5', '6']);
+      expect(state.index, 0);
+      final saved = await QueueRepository(db).load();
+      expect(saved.map((item) => item.sourceId), ['1', '2', '5', '6']);
+    },
+  );
 
   test('a stale load cannot overwrite a newer skipped track', () async {
     final gate = Completer<void>();

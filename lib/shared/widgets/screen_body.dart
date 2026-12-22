@@ -33,7 +33,7 @@ class ScreenBody extends StatelessWidget {
     return SafeArea(
       child: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 1840),
+          constraints: const BoxConstraints(maxWidth: 1440),
           child: Padding(
             padding: wide
                 ? EdgeInsets.fromLTRB(

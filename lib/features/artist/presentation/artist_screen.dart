@@ -11,6 +11,7 @@ import 'package:spacesound/features/my_space/domain/track_fingerprint.dart';
 import 'package:spacesound/features/my_space/presentation/my_space_controller.dart';
 import 'package:spacesound/features/player/playback_controller.dart';
 import 'package:spacesound/features/sources/models/source_track.dart';
+import 'package:spacesound/shared/utils/track_count_format.dart';
 import 'package:spacesound/shared/widgets/artist_link.dart';
 import 'package:spacesound/shared/widgets/cover_art.dart';
 
@@ -355,7 +356,7 @@ class _ArtistContent extends ConsumerWidget {
           children: [
             Center(
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 1120),
+                constraints: const BoxConstraints(maxWidth: 1440),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -494,7 +495,8 @@ class _ArtistHeader extends StatelessWidget {
     final colors = theme.colorScheme;
     final subtitle = profile.tracks.isEmpty
         ? l10n.artistSubtitle
-        : '${l10n.artistSubtitle} • ${l10n.plTracks(profile.tracks.length)}';
+        : '${l10n.artistSubtitle} • '
+              '${formatTrackCount(profile.tracks.length, languageCode: l10n.localeName)}';
     final actions = Wrap(
       spacing: 10,
       runSpacing: 10,
@@ -780,6 +782,7 @@ class _ReleaseSectionState extends State<_ReleaseSection> {
   Widget build(BuildContext context) {
     final releases = widget.releases;
     final canExpand = releases.length > 4;
+    final showArrows = MediaQuery.sizeOf(context).width >= 768;
     return Column(
       key: ValueKey('artist_${widget.sectionKey}_section'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -787,7 +790,7 @@ class _ReleaseSectionState extends State<_ReleaseSection> {
         Row(
           children: [
             Expanded(child: _SectionTitle(text: widget.title)),
-            if (canExpand && !_expanded) ...[
+            if (canExpand && !_expanded && showArrows) ...[
               IconButton(
                 key: ValueKey('artist_prev_${widget.sectionKey}'),
                 tooltip: MaterialLocalizations.of(context).previousPageTooltip,
@@ -817,18 +820,28 @@ class _ReleaseSectionState extends State<_ReleaseSection> {
         ),
         const SizedBox(height: 10),
         if (_expanded)
-          Wrap(
-            spacing: 16,
-            runSpacing: 16,
-            children: [
-              for (final release in releases)
-                _ReleaseCard(
-                  title: release.title,
-                  artworkUrl: release.artworkUrl,
-                  year: release.releaseDate?.year,
-                  onTap: () => _openRelease(context, release),
-                ),
-            ],
+          GridView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            padding: EdgeInsets.zero,
+            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+              maxCrossAxisExtent: 220,
+              mainAxisSpacing: 16,
+              crossAxisSpacing: 16,
+              childAspectRatio: 0.72,
+            ),
+            itemCount: releases.length,
+            itemBuilder: (context, index) {
+              final release = releases[index];
+              return _ReleaseCard(
+                title: release.title,
+                artist: widget.artistName,
+                artworkUrl: release.artworkUrl,
+                year: release.releaseDate?.year,
+                width: null,
+                onTap: () => _openRelease(context, release),
+              );
+            },
           )
         else
           SizedBox(
@@ -845,6 +858,7 @@ class _ReleaseSectionState extends State<_ReleaseSection> {
                   final release = releases[index];
                   return _ReleaseCard(
                     title: release.title,
+                    artist: widget.artistName,
                     artworkUrl: release.artworkUrl,
                     year: release.releaseDate?.year,
                     onTap: () => _openRelease(context, release),
@@ -1027,7 +1041,13 @@ class _ArtistTrackTile extends StatelessWidget {
               ),
               ClipRRect(
                 borderRadius: BorderRadius.circular(10),
-                child: CoverArt(url: track.artworkUrl, size: 48, radius: 0),
+                child: CoverArt(
+                  url: track.artworkUrl,
+                  artist: track.artist,
+                  title: track.title,
+                  size: 48,
+                  radius: 0,
+                ),
               ),
               const SizedBox(width: 14),
               Expanded(
@@ -1118,21 +1138,41 @@ class _ReleaseCard extends StatelessWidget {
     required this.artworkUrl,
     required this.year,
     required this.onTap,
+    this.artist,
+    this.width = 152,
   });
 
   final String title;
+  final String? artist;
   final String? artworkUrl;
   final int? year;
   final VoidCallback onTap;
+  final double? width;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final cover = artworkUrl;
+    final coverImage = cover != null && cover.isNotEmpty
+        ? CoverArt(
+            url: cover,
+            artist: artist,
+            title: title,
+            radius: 0,
+            memCacheWidth: 300,
+            memCacheHeight: 300,
+          )
+        : ColoredBox(
+            color: colors.surfaceContainerHigh,
+            child: Icon(Icons.album_rounded, size: 46, color: colors.primary),
+          );
+    final squareCover = width == null
+        ? AspectRatio(aspectRatio: 1, child: coverImage)
+        : SizedBox.square(dimension: 144, child: coverImage);
     return SizedBox(
       key: ValueKey('artist_release_$title'),
-      width: 152,
+      width: width,
       child: InkWell(
         borderRadius: BorderRadius.circular(16),
         onTap: onTap,
@@ -1143,24 +1183,7 @@ class _ReleaseCard extends StatelessWidget {
             children: [
               ClipRRect(
                 borderRadius: BorderRadius.circular(16),
-                child: SizedBox.square(
-                  dimension: 144,
-                  child: cover != null && cover.isNotEmpty
-                      ? CoverArt(
-                          url: cover,
-                          radius: 0,
-                          memCacheWidth: 300,
-                          memCacheHeight: 300,
-                        )
-                      : ColoredBox(
-                          color: colors.surfaceContainerHigh,
-                          child: Icon(
-                            Icons.album_rounded,
-                            size: 46,
-                            color: colors.primary,
-                          ),
-                        ),
-                ),
+                child: squareCover,
               ),
               const SizedBox(height: 10),
               Text(
@@ -1251,7 +1274,7 @@ class AlbumTracksScreen extends ConsumerWidget {
             children: [
               Center(
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 980),
+                  constraints: const BoxConstraints(maxWidth: 1440),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -1259,7 +1282,13 @@ class AlbumTracksScreen extends ConsumerWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           if (artworkUrl != null && artworkUrl!.isNotEmpty) ...[
-                            CoverArt(url: artworkUrl, size: 96, radius: 14),
+                            CoverArt(
+                              url: artworkUrl,
+                              artist: artist,
+                              title: album,
+                              size: 96,
+                              radius: 14,
+                            ),
                             const SizedBox(width: 16),
                           ],
                           Expanded(
@@ -1346,7 +1375,13 @@ class _AlbumTrackTile extends StatelessWidget {
                   ),
                 ),
               ),
-              CoverArt(url: track.artworkUrl, size: 48, radius: 10),
+              CoverArt(
+                url: track.artworkUrl,
+                artist: track.artist,
+                title: track.title,
+                size: 48,
+                radius: 10,
+              ),
               const SizedBox(width: 14),
               Expanded(
                 child: Column(

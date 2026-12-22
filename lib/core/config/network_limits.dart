@@ -3,20 +3,26 @@ abstract final class NetworkLimits {
   /// One route attempt, after which the route counts as failed.
   static const Duration routeTimeout = Duration(seconds: 2);
 
+  /// Connect and response timeout for metadata sources (Deezer and others).
+  ///
+  /// On mobile networks and VPN tunnels a TLS handshake can take 2.2-3 s, so
+  /// the 2 s route timeout is too tight for these requests.
+  static const Duration sourceConnectTimeout = Duration(milliseconds: 3500);
+
   /// Worst case from request to sound or error.
   static const Duration totalBudget = Duration(seconds: 8);
 
   /// Timeout for resolving a stream URL from one general source.
-  static const Duration streamResolveTimeout = Duration(seconds: 6);
+  static const Duration streamResolveTimeout = Duration(seconds: 4);
 
   /// Timeout for creating or loading one source provider.
   static const Duration sourceInitTimeout = Duration(seconds: 4);
 
   /// Timeout for one YouTube source attempt (direct, Piped, Invidious).
-  static const Duration youtubeSourceTimeout = Duration(seconds: 3);
+  static const Duration youtubeSourceTimeout = Duration(milliseconds: 2500);
 
   /// Hard timeout for every RusMp3 request and HTML parse step.
-  static const Duration rusMp3Timeout = Duration(milliseconds: 3500);
+  static const Duration rusMp3Timeout = Duration(milliseconds: 3000);
 
   /// How long a chosen stream may stay silent after play is requested before
   /// it is treated as broken and the next source is tried.
@@ -27,7 +33,7 @@ abstract final class NetworkLimits {
 
   /// Timeout for the SoundCloud match fallback. On Windows the HLS bridge
   /// returns a live streaming URI at once, so only API resolution is covered.
-  static const Duration soundCloudResolveTimeout = Duration(seconds: 12);
+  static const Duration soundCloudResolveTimeout = Duration(seconds: 8);
 
   /// Connect timeout for one direct SoundCloud request.
   static const Duration soundCloudConnectTimeout = Duration(seconds: 7);
@@ -44,10 +50,10 @@ abstract final class NetworkLimits {
   /// Timeout for loading a resolved stream in the audio engine.
   ///
   /// Covers the full fallback chain: YouTube, mirrors and SoundCloud match.
-  static const Duration streamLoadTimeout = Duration(seconds: 20);
+  static const Duration streamLoadTimeout = Duration(seconds: 12);
 
   /// Timeout for the immediate retry after a failed engine load.
-  static const Duration streamRetryTimeout = Duration(seconds: 12);
+  static const Duration streamRetryTimeout = Duration(seconds: 7);
 
   /// How long a loaded track may stay silent before the player retries it with
   /// a fresh stream URL, then skips it. A stalled libmpv buffer is caught

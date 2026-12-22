@@ -8,8 +8,10 @@ import 'package:spacesound/features/library/presentation/playlist_cover.dart';
 import 'package:spacesound/features/library/presentation/playlist_dialogs.dart';
 import 'package:spacesound/features/player/playback_controller.dart';
 import 'package:spacesound/features/sources/models/source_track.dart';
+import 'package:spacesound/shared/utils/track_count_format.dart';
 import 'package:spacesound/shared/widgets/artist_link.dart';
 import 'package:spacesound/shared/widgets/cover_art.dart';
+import 'package:spacesound/shared/widgets/dialog_constraints.dart';
 import 'package:spacesound/shared/widgets/marquee_text.dart';
 
 /// Detail screen for a user playlist: cover, tracks in queue format, play
@@ -111,91 +113,111 @@ class PlaylistDetailScreen extends ConsumerWidget {
           ),
         ],
       ),
-      body: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
-            child: Row(
-              children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(16),
-                  child: SizedBox.square(
-                    dimension: 108,
-                    child: CoverArt(
-                      key: const ValueKey('playlist_cover_header'),
-                      url: firstArtwork,
-                      filePath: coverPath,
-                      radius: 0,
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1440),
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
+                child: Row(
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(16),
+                      child: SizedBox.square(
+                        dimension: 108,
+                        child: CoverArt(
+                          key: const ValueKey('playlist_cover_header'),
+                          url: firstArtwork,
+                          filePath: coverPath,
+                          artist: playlist.tracks.isEmpty
+                              ? null
+                              : playlist.tracks.first.artist,
+                          title: playlist.tracks.isEmpty
+                              ? null
+                              : playlist.tracks.first.title,
+                          radius: 0,
+                        ),
+                      ),
                     ),
-                  ),
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            playlist.name,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.titleLarge
+                                ?.copyWith(fontWeight: FontWeight.w800),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            formatTrackCount(
+                              playlist.tracks.length,
+                              languageCode: l10n.localeName,
+                            ),
+                            style: Theme.of(context).textTheme.bodyMedium
+                                ?.copyWith(
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .onSurfaceVariant,
+                                ),
+                          ),
+                          const SizedBox(height: 8),
+                          OutlinedButton.icon(
+                            onPressed: () =>
+                                changePlaylistCover(context, ref, playlist),
+                            icon: const Icon(Icons.image_outlined, size: 16),
+                            label: Text(l10n.plChangeCover),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        playlist.name,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.titleLarge
-                            ?.copyWith(fontWeight: FontWeight.w800),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        l10n.plTracks(playlist.tracks.length),
-                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                          color: Theme.of(context).colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      OutlinedButton.icon(
-                        onPressed: () =>
-                            changePlaylistCover(context, ref, playlist),
-                        icon: const Icon(Icons.image_outlined, size: 16),
-                        label: Text(l10n.plChangeCover),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Expanded(
-            child: playlist.tracks.isEmpty
-                ? Center(child: Text(l10n.plEmpty))
-                : ListView.builder(
-                    itemCount: playlist.tracks.length,
-                    itemBuilder: (context, index) {
-                      final track = playlist.tracks[index];
-                      return ListTile(
-                        leading: CoverArt(
-                          url: track.artworkUrl,
-                          size: 44,
-                          radius: 8,
-                        ),
-                        title: Text(
-                          track.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        subtitle: ArtistLink(artist: track.artist),
-                        trailing: IconButton(
-                          tooltip: l10n.queueRemove,
-                          icon: const Icon(Icons.close),
-                          onPressed: () => _removeTrack(ref, playlist, track),
-                        ),
-                        onTap: () {
-                          ref
-                              .read(playbackProvider.notifier)
-                              .playAll(playlist.tracks, index: index);
-                          context.push('/player');
+              ),
+              Expanded(
+                child: playlist.tracks.isEmpty
+                    ? Center(child: Text(l10n.plEmpty))
+                    : ListView.builder(
+                        itemCount: playlist.tracks.length,
+                        itemBuilder: (context, index) {
+                          final track = playlist.tracks[index];
+                          return ListTile(
+                            leading: CoverArt(
+                              url: track.artworkUrl,
+                              artist: track.artist,
+                              title: track.title,
+                              size: 44,
+                              radius: 8,
+                            ),
+                            title: Text(
+                              track.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            subtitle: ArtistLink(artist: track.artist),
+                            trailing: IconButton(
+                              tooltip: l10n.queueRemove,
+                              icon: const Icon(Icons.close),
+                              onPressed: () =>
+                                  _removeTrack(ref, playlist, track),
+                            ),
+                            onTap: () {
+                              ref
+                                  .read(playbackProvider.notifier)
+                                  .playAll(playlist.tracks, index: index);
+                              context.push('/player');
+                            },
+                          );
                         },
-                      );
-                    },
-                  ),
+                      ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
@@ -225,6 +247,7 @@ class PlaylistDetailScreen extends ConsumerWidget {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
+        constraints: desktopDialogConstraints(dialogContext),
         title: Text(AppLocalizations.of(dialogContext).plDelete),
         content: Text(AppLocalizations.of(dialogContext).plDelete),
         actions: [

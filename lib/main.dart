@@ -244,7 +244,7 @@ Future<void> _warmUp(ProviderContainer container) async {
     // Offline start is fine; the first request retries.
   }
   // Warm the adaptive scorer in the background: it measures availability and
-  // latency of every source, then re-checks every 10 minutes.
+  // latency of every source in parallel, then re-checks every few minutes.
   try {
     unawaited(container.read(adaptiveSourceScorerProvider.notifier).refresh());
   } catch (_) {

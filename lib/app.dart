@@ -49,9 +49,20 @@ class SpaceSoundApp extends ConsumerWidget {
           actions: <Type, Action<Intent>>{_BackIntent: _BackAction()},
         ),
         builder: (context, value, child) {
-          final content = PlaybackShortcutLayer(
+          Widget content = PlaybackShortcutLayer(
             child: Opacity(opacity: value, child: child),
           );
+          final scale = uiScaleMultiplier(
+            settings.uiScale,
+            MediaQuery.sizeOf(context).width,
+          );
+          if (scale != 1.0) {
+            final media = MediaQuery.of(context);
+            content = MediaQuery(
+              data: media.copyWith(textScaler: TextScaler.linear(scale)),
+              child: content,
+            );
+          }
           if (!AppWindowChrome.enabled) return content;
           return Column(
             children: [

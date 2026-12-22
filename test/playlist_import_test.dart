@@ -81,6 +81,24 @@ Future<SoundCloudClient> _apiSoundCloud(Dio dio) async {
   return SoundCloudClient(dio: dio, store: store);
 }
 
+final class _ListSource implements MusicSource {
+  _ListSource(this.hits);
+
+  final List<SourceTrack> hits;
+
+  @override
+  Future<List<SourceTrack>> searchTracks(
+    String query, {
+    int limit = 25,
+    int offset = 0,
+    CancelToken? cancelToken,
+  }) async => hits;
+
+  @override
+  Future<Uri> resolveStream(TrackRef ref) async =>
+      Uri.parse('http://127.0.0.1:1/stream.m3u8');
+}
+
 final class _SearchSource implements MusicSource {
   _SearchSource(this.byQuery);
 
@@ -216,7 +234,7 @@ void main() {
         '<script>var ytInitialData = ${jsonEncode(initialData)};</script>';
     final dio = Dio()
       ..httpClientAdapter = _PageAdapter((options) {
-        expect(options.uri.host, 'music.youtube.com');
+        expect(options.uri.host, 'www.youtube.com');
         expect(options.uri.queryParameters['list'], 'PL123');
         return html;
       });
@@ -502,4 +520,204 @@ void main() {
       '0f4c1a2b-1111-2222-3333-444455556666',
     );
   });
+
+  test('YouTube watch?v&list falls back to Music with consent headers and cleans tags', () async {
+    final seenHosts = <String>[];
+    final seenCookies = <String?>[];
+    final initialData = {
+      'metadata': {
+        'playlistMetadataRenderer': {'title': 'Night Drive - YouTube Music'},
+      },
+      'contents': [
+        {
+          'playlistVideoRenderer': {
+            'title': {
+              'runs': [
+                {'text': 'Song C (Official Video)'},
+              ],
+            },
+            'longBylineText': {
+              'runs': [
+                {'text': 'Artist C - Topic'},
+              ],
+            },
+          },
+        },
+      ],
+    };
+    final html =
+        '<html><script>var ytInitialData = ${jsonEncode(initialData)};'
+        '</script></html>';
+    final dio = Dio()
+      ..httpClientAdapter = _PageAdapter((options) {
+        seenHosts.add(options.uri.host);
+        seenCookies.add(options.headers['Cookie']?.toString());
+        // The primary www host returns a consent interstitial without
+        // playlist data; the importer falls back to music.youtube.com.
+        return options.uri.host == 'www.youtube.com'
+            ? '<html><body>Before you continue</body></html>'
+            : html;
+      });
+    final service = _service(dio, {'Artist C Song C': _trackC});
+    final imported = await service.importUrl(
+      'https://www.youtube.com/watch?v=abc&list=PL123&index=2',
+    );
+
+    expect(seenHosts, ['www.youtube.com', 'music.youtube.com']);
+    expect(
+      seenCookies.every((cookie) => cookie?.contains('CONSENT=') == true),
+      isTrue,
+    );
+    expect(imported.name, 'YouTube Music - Night Drive');
+    expect(imported.tracks.single.id, 'c');
+  });
+
+  test('parses a plain Yandex playlists/<uuid> link via handler', () async {
+    final handlerQueries = <Map<String, String>>[];
+    final dio = Dio()
+      ..httpClientAdapter = _RouteAdapter((options) {
+        final uri = options.uri;
+        if (uri.host == 'music.yandex.ru' &&
+            uri.path == '/handlers/playlist.jsx') {
+          handlerQueries.add(uri.queryParameters);
+          return (
+            status: 200,
+            body: jsonEncode({
+              'playlist': {
+                'title': 'Публичный список',
+                'trackCount': 1,
+                'tracks': [
+                  {
+                    'id': 1,
+                    'title': 'Song C',
+                    'artists': [
+                      {'name': 'Artist C'},
+                    ],
+                  },
+                ],
+              },
+            }),
+          );
+        }
+        if (uri.host == 'music.yandex.ru' &&
+            uri.path.startsWith('/playlists/')) {
+          return (status: 200, body: '<html></html>');
+        }
+        return (status: 404, body: '');
+      });
+    final service = _service(dio, {'Artist C Song C': _trackC});
+    final imported = await service.importUrl(
+      'https://music.yandex.ru/playlists/'
+      '0f4c1a2b-1111-2222-3333-444455556666',
+    );
+
+    expect(imported.name, 'Yandex Music - Публичный список');
+    expect(imported.tracks.single.id, 'c');
+    expect(
+      handlerQueries.first['playlistUuid'],
+      '0f4c1a2b-1111-2222-3333-444455556666',
+    );
+  });
+
+  test('Yandex captcha produces a typed safe error, not a bypass', () async {
+    final dio = Dio()
+      ..httpClientAdapter = _RouteAdapter((options) {
+        final uri = options.uri;
+        if (uri.path == '/handlers/playlist.jsx') {
+          return (status: 403, body: jsonEncode({'error': 'captcha'}));
+        }
+        if (uri.host == 'music.yandex.ru') {
+          return (status: 200, body: '<html>showcaptcha</html>');
+        }
+        return (status: 404, body: '');
+      });
+    final service = _service(dio, const {});
+    await expectLater(
+      service.importUrl(
+        'https://music.yandex.ru/playlists/'
+        '0f4c1a2b-1111-2222-3333-444455556666',
+      ),
+      throwsA(isA<YandexCaptchaException>()),
+    );
+  });
+
+  test('text import ranks exact artist and cover above lookalikes', () async {
+    const hits = [
+      SourceTrack(
+        source: 'youtube',
+        id: 'wrong_artist',
+        title: 'Song A',
+        artist: 'Cover Band',
+        artworkUrl: 'https://img.test/wrong.jpg',
+        playCount: 9000000,
+      ),
+      SourceTrack(
+        source: 'youtube',
+        id: 'no_cover',
+        title: 'Song A',
+        artist: 'Artist A',
+        playCount: 10,
+      ),
+      SourceTrack(
+        source: 'youtube',
+        id: 'with_cover',
+        title: 'Song A',
+        artist: 'Artist A',
+        artworkUrl: 'https://img.test/cover.jpg',
+        playCount: 10,
+      ),
+    ];
+    final dio = Dio()..httpClientAdapter = _PageAdapter((_) => '');
+    final service = PlaylistImportService(
+      dio: dio,
+      soundCloud: SoundCloudClient(dio: dio),
+      sources: [_ListSource(hits)],
+    );
+    final imported = await service.importText(
+      'Artist A - Song A',
+      fallbackName: 'List',
+    );
+    expect(imported.tracks.single.id, 'with_cover');
+  });
+
+  test(
+    'text import pushes reuploads down unless the line asks for an edit',
+    () async {
+      const official = SourceTrack(
+        source: 'youtube',
+        id: 'official',
+        title: 'Song A',
+        artist: 'Artist A',
+        isOfficial: true,
+      );
+      const reupload = SourceTrack(
+        source: 'youtube',
+        id: 'reupload',
+        title: 'Song A (Slowed + Reverb)',
+        artist: 'Artist A',
+        artworkUrl: 'https://img.test/cover.jpg',
+        playCount: 1000000,
+      );
+      final dio = Dio()..httpClientAdapter = _PageAdapter((_) => '');
+      final service = PlaylistImportService(
+        dio: dio,
+        soundCloud: SoundCloudClient(dio: dio),
+        sources: [
+          _ListSource(const [reupload, official]),
+        ],
+      );
+
+      final normal = await service.importText(
+        'Artist A - Song A',
+        fallbackName: 'List',
+      );
+      expect(normal.tracks.single.id, 'official');
+
+      final edited = await service.importText(
+        'Artist A - Song A (Slowed + Reverb)',
+        fallbackName: 'List',
+      );
+      expect(edited.tracks.single.id, 'reupload');
+    },
+  );
 }

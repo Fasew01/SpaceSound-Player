@@ -99,8 +99,10 @@ class _AppShellState extends ConsumerState<AppShell>
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    // `displayTrack` stays non-null while the next track resolves, so the
+    // mini player never collapses and remounts during a track change.
     final hasTrack = ref.watch(
-      playbackProvider.select((state) => state.current != null),
+      playbackProvider.select((state) => state.displayTrack != null),
     );
     final tabs = <_Tab>[
       _Tab(Icons.rocket_launch_outlined, Icons.rocket_launch, l10n.navMySpace),

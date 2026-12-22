@@ -9,6 +9,7 @@ import 'package:spacesound/features/my_space/domain/match_score.dart'
 import 'package:spacesound/features/my_space/domain/release_metadata.dart';
 import 'package:spacesound/features/my_space/domain/track_fingerprint.dart'
     show artistCreditMatches;
+import 'package:spacesound/features/sources/models/artist_hit.dart';
 import 'package:spacesound/features/sources/models/artwork_url.dart';
 import 'package:spacesound/features/sources/models/play_count.dart';
 import 'package:spacesound/features/sources/models/source_track.dart';
@@ -117,6 +118,27 @@ final class YouTubeMusicSource implements MusicSource {
     return tracks.take(limit).toList(growable: false);
   }
 
+  /// Searches artist channels through YouTube Music (InnerTube).
+  ///
+  /// Only channel results are kept: song and album rows are skipped, so the
+  /// picker gets real artist names with channel photos.
+  Future<List<ArtistHit>> searchArtists(
+    String query, {
+    int limit = 24,
+    CancelToken? cancelToken,
+  }) async {
+    final trimmed = query.trim();
+    if (trimmed.isEmpty) return const <ArtistHit>[];
+    final json = await _post(
+      'search',
+      {'query': trimmed},
+      gl: region,
+      cancelToken: cancelToken,
+    );
+    if (json == null) return const <ArtistHit>[];
+    return YtMusicParser.parseArtists(json, limit: limit);
+  }
+
   /// Fetches the YouTube Music charts for [region] (or `ZZ` globally).
   Future<List<SourceTrack>> fetchCharts({String? region}) async {
     final gl = region ?? this.region;
@@ -170,6 +192,74 @@ final class YouTubeMusicSource implements MusicSource {
     }, gl: region);
     if (json == null) return const <SourceTrack>[];
     return parseInIsolate(() => YtMusicParser.parseTracks(json));
+  }
+
+  /// Fetches the Related tab for [videoId].
+  ///
+  /// `next` returns the watch-next/related graph, and its `browseId` targets
+  /// are followed through `browse` so related shelves are not skipped.
+  Future<List<SourceTrack>> fetchRelated(String videoId) async {
+    if (videoId.trim().isEmpty) return const <SourceTrack>[];
+    final json = await _post('next', {
+      'videoId': videoId,
+      'playlistId': 'RDAMVM$videoId',
+    }, gl: region);
+    if (json == null) return const <SourceTrack>[];
+    final out = <SourceTrack>[];
+    final seen = <String>{};
+    void addAll(List<SourceTrack> tracks) {
+      for (final track in tracks) {
+        if (seen.add(track.id)) out.add(track);
+      }
+    }
+
+    addAll(await parseInIsolate(() => YtMusicParser.parseTracks(json)));
+    final browseIds = _relatedBrowseIds(json);
+    for (final browseId in browseIds.take(2)) {
+      try {
+        final relatedJson = await _post('browse', {
+          'browseId': browseId,
+        }, gl: region);
+        if (relatedJson == null) continue;
+        addAll(
+          await parseInIsolate(() => YtMusicParser.parseTracks(relatedJson)),
+        );
+        if (out.length >= 25) break;
+      } catch (error) {
+        log?.call('youtube music related $browseId failed: $error');
+      }
+    }
+    return out.take(30).toList(growable: false);
+  }
+
+  /// Browse targets that carry related tracks in a `next` response.
+  static List<String> _relatedBrowseIds(dynamic json) {
+    final ids = <String>[];
+    final seen = <String>{};
+    void walk(Object? node) {
+      if (node is List) {
+        for (final item in node) {
+          walk(item);
+        }
+        return;
+      }
+      if (node is! Map) return;
+      for (final key in const ['browseId', 'browse_id']) {
+        final value = node[key];
+        if (value is String &&
+            value.isNotEmpty &&
+            (value.startsWith('MPTR') || value.startsWith('FEmusic')) &&
+            seen.add(value)) {
+          ids.add(value);
+        }
+      }
+      for (final value in node.values) {
+        if (value is Map || value is List) walk(value);
+      }
+    }
+
+    walk(json);
+    return ids;
   }
 
   /// Fetches albums and singles from the artist channel card on YouTube Music.
@@ -576,6 +666,94 @@ final class YouTubeMusicSource implements MusicSource {
 
 /// Parses YouTube Music / InnerTube JSON into track models.
 abstract final class YtMusicParser {
+  /// Collects artist channel results from a YouTube Music search response.
+  static List<ArtistHit> parseArtists(dynamic json, {int limit = 24}) {
+    final out = <ArtistHit>[];
+    final seen = <String>{};
+    void collect(dynamic node) {
+      if (out.length >= limit) return;
+      if (node is List) {
+        for (final item in node) {
+          if (out.length >= limit) return;
+          collect(item);
+        }
+        return;
+      }
+      if (node is! Map) return;
+      final raw = node['musicResponsiveListItemRenderer'];
+      if (raw is Map) {
+        final hit = _parseArtistRenderer(raw.cast<String, dynamic>());
+        if (hit != null && seen.add(hit.name.toLowerCase())) out.add(hit);
+      }
+      for (final value in node.values) {
+        if (out.length >= limit) return;
+        collect(value);
+      }
+    }
+
+    collect(json);
+    return out.length > limit ? out.take(limit).toList(growable: false) : out;
+  }
+
+  static ArtistHit? _parseArtistRenderer(Map<String, dynamic> renderer) {
+    final flex = renderer['flexColumns'];
+    if (flex is! List || flex.isEmpty) return null;
+    final first = _columnRuns(flex.first);
+    String? name;
+    for (final run in first) {
+      final endpoint = run['navigationEndpoint'];
+      if (endpoint is! Map) continue;
+      final browse = endpoint['browseEndpoint'];
+      if (browse is! Map) continue;
+      final configs = browse['browseEndpointContextSupportedConfigs'];
+      final musicConfig = configs is Map
+          ? configs['browseEndpointContextMusicConfig']
+          : null;
+      final pageType = musicConfig is Map ? musicConfig['pageType'] : null;
+      if (pageType != 'MUSIC_PAGE_TYPE_ARTIST') continue;
+      final text = run['text'];
+      if (text is String && text.trim().isNotEmpty) {
+        name = text.trim();
+        break;
+      }
+    }
+    if (name == null) return null;
+    final thumbnails = _thumbnailUrls(renderer);
+    final avatar = thumbnails.isEmpty ? null : thumbnails.last;
+    return ArtistHit(name: name, avatarUrl: avatar, source: 'youtube');
+  }
+
+  static List<Map<String, dynamic>> _columnRuns(dynamic column) {
+    if (column is! Map) return const <Map<String, dynamic>>[];
+    final renderer = column['musicResponsiveListItemFlexColumnRenderer'];
+    if (renderer is! Map) return const <Map<String, dynamic>>[];
+    final text = renderer['text'];
+    if (text is! Map) return const <Map<String, dynamic>>[];
+    final runs = text['runs'];
+    if (runs is! List) return const <Map<String, dynamic>>[];
+    return [
+      for (final run in runs)
+        if (run is Map) run.cast<String, dynamic>(),
+    ];
+  }
+
+  static List<String> _thumbnailUrls(Map<String, dynamic> renderer) {
+    final thumbnail = renderer['thumbnail'];
+    if (thumbnail is! Map) return const <String>[];
+    final music = thumbnail['musicThumbnailRenderer'];
+    if (music is! Map) return const <String>[];
+    final inner = music['thumbnail'];
+    if (inner is! Map) return const <String>[];
+    final list = inner['thumbnails'];
+    if (list is! List) return const <String>[];
+    return [
+      for (final item in list)
+        if (item is Map && item['url'] is String && item['url'].isNotEmpty)
+          upgradeYouTubeThumbnail(item['url'] as String) ??
+              item['url'] as String,
+    ];
+  }
+
   /// Collects all tracks from a search, browse or charts response.
   static List<SourceTrack> parseTracks(dynamic json) {
     final out = <SourceTrack>[];

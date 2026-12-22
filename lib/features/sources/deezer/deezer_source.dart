@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 import 'package:spacesound/core/audio/audio_engine.dart';
+import 'package:spacesound/core/config/network_limits.dart';
 import 'package:spacesound/features/my_space/domain/track_fingerprint.dart';
 import 'package:spacesound/features/sources/models/source_track.dart';
 import 'package:spacesound/features/sources/music_source.dart';
@@ -21,6 +22,22 @@ final class DeezerSource implements MusicSource {
 
   /// Optional log sink.
   final void Function(String message)? log;
+
+  final Map<String, int?> _genreIdCache = <String, int?>{};
+
+  /// Ordered Genre keys used by the app mapped to Deezer genre search terms.
+  static const Map<String, List<String>> _genreAliases = <String, List<String>>{
+    'pop': ['pop'],
+    'rock': ['rock'],
+    'rap': ['rap', 'hip hop'],
+    'electronic': ['electro', 'electronic', 'dance'],
+    'phonk': ['rap', 'hip hop', 'electro'],
+    'indie': ['alternative', 'indie'],
+    'metal': ['metal'],
+    'lofi': ['chillout', 'electro'],
+    'classical': ['classical', 'soundtrack'],
+    'rnb': ['rnb', 'soul'],
+  };
 
   @override
   Future<List<SourceTrack>> searchTracks(
@@ -56,8 +73,8 @@ final class DeezerSource implements MusicSource {
     return _parseTracks(list, limit: limit);
   }
 
-  /// Builds recommendations for [artist]: the seed artist's top tracks plus
-  /// tracks from the related artists graph.
+  /// Builds recommendations for [artist]: the seed artist's top tracks,
+  /// related artist graph, artist radio and genre radio.
   Future<List<SourceTrack>> recommendForArtist(
     String artist, {
     int limit = 25,
@@ -75,12 +92,10 @@ final class DeezerSource implements MusicSource {
       }
     }
 
-    final top = await _get(
-      '/artist/$artistId/top',
-      queryParameters: {'limit': 10},
-    );
-    final topList = top?['data'];
-    if (topList is List) addAll(_parseTracks(topList, limit: 10));
+    await _addArtistTop(artistId, addAll, seen, limit: 10);
+    // Native radio endpoints (`/artist/{id}/radio` and `/radio/{id}/tracks`).
+    await _addEndpointTracks('/radio/$artistId/tracks', addAll, limit: 8);
+    await _addEndpointTracks('/artist/$artistId/radio', addAll, limit: 8);
 
     final related = await _get(
       '/artist/$artistId/related',
@@ -94,17 +109,134 @@ final class DeezerSource implements MusicSource {
         final id = raw['id'];
         if (id == null) continue;
         tried++;
-        final artistTop = await _get(
-          '/artist/$id/top',
-          queryParameters: {'limit': 10},
+        await _addArtistTop('$id', addAll, seen, limit: 10);
+      }
+    }
+
+    // Genre artists graph: fetch a radio mix for the seed artist's genre when
+    // one of the onboarding genres matches the artist's top track metadata.
+    if (out.length < limit) {
+      final genre = _genreFromTracks(out);
+      if (genre != null) {
+        final fromGenre = await recommendForGenre(
+          genre,
+          limit: limit - out.length,
+          skipIds: seen,
         );
-        final list = artistTop?['data'];
-        if (list is List) {
-          addAll(_parseTracks(list, limit: 10));
-        }
+        addAll(fromGenre);
       }
     }
     return out.length > limit ? out.sublist(0, limit) : out;
+  }
+
+  /// Builds a genre radio mix from `/genre/{id}/artists`, each artist's top
+  /// tracks and `/radio/{id}/tracks`.
+  Future<List<SourceTrack>> recommendForGenre(
+    String genre, {
+    int limit = 25,
+    Set<String> skipIds = const <String>{},
+  }) async {
+    final genreId = await resolveGenreId(genre);
+    if (genreId == null) return const <SourceTrack>[];
+    final out = <SourceTrack>[];
+    final seen = <String>{...skipIds};
+    void addAll(List<SourceTrack> tracks) {
+      for (final track in tracks) {
+        if (out.length >= limit) return;
+        if (seen.add(track.id)) out.add(track);
+      }
+    }
+
+    await _addEndpointTracks('/radio/$genreId/tracks', addAll, limit: limit);
+
+    final artists = await _get(
+      '/genre/$genreId/artists',
+      queryParameters: {'limit': 5},
+    );
+    final list = artists?['data'];
+    if (list is List) {
+      var tried = 0;
+      for (final raw in list) {
+        if (raw is! Map || out.length >= limit || tried >= 4) break;
+        final id = raw['id'];
+        if (id == null) continue;
+        tried++;
+        await _addArtistTop('$id', addAll, seen, limit: 5);
+      }
+    }
+    return out.length > limit ? out.sublist(0, limit) : out;
+  }
+
+  /// Resolves a Deezer genre id for an app genre key or free-form label.
+  Future<int?> resolveGenreId(String genre) async {
+    final key = genre.trim().toLowerCase();
+    if (key.isEmpty) return null;
+    if (_genreIdCache.containsKey(key)) return _genreIdCache[key];
+    final aliases = _genreAliases[key] ?? <String>[key];
+    final data = await _get('/genre');
+    final list = data?['data'];
+    if (list is! List) {
+      _genreIdCache[key] = null;
+      return null;
+    }
+    int? found;
+    for (final alias in aliases) {
+      for (final raw in list) {
+        if (raw is! Map) continue;
+        final name = (raw['name']?.toString() ?? '').toLowerCase();
+        if (name == alias || name.contains(alias)) {
+          final id = raw['id'];
+          if (id is num) {
+            found = id.toInt();
+            break;
+          }
+        }
+      }
+      if (found != null) break;
+    }
+    _genreIdCache[key] = found;
+    return found;
+  }
+
+  Future<void> _addArtistTop(
+    String artistId,
+    void Function(List<SourceTrack>) addAll,
+    Set<String> seen, {
+    required int limit,
+  }) async {
+    final response = await _get(
+      '/artist/$artistId/top',
+      queryParameters: {'limit': limit},
+    );
+    final list = response?['data'];
+    if (list is! List) return;
+    final tracks = _parseTracks(list, limit: limit);
+    addAll([
+      for (final track in tracks)
+        if (!seen.contains(track.id)) track,
+    ]);
+  }
+
+  Future<void> _addEndpointTracks(
+    String path,
+    void Function(List<SourceTrack>) addAll, {
+    required int limit,
+  }) async {
+    final response = await _get(path, queryParameters: {'limit': limit});
+    final list = response?['data'];
+    if (list is! List) return;
+    addAll(_parseTracks(list, limit: limit));
+  }
+
+  String? _genreFromTracks(List<SourceTrack> tracks) {
+    for (final track in tracks) {
+      final text = track.searchableText;
+      for (final key in _genreAliases.keys) {
+        final aliases = _genreAliases[key]!;
+        if (aliases.any(text.contains)) return key;
+      }
+    }
+    return null;
   }
 
   Future<String?> _resolveArtistId(String name) async {
@@ -185,6 +317,10 @@ final class DeezerSource implements MusicSource {
         '$_base$path',
         queryParameters: queryParameters,
         cancelToken: cancelToken,
+        options: Options(
+          connectTimeout: NetworkLimits.sourceConnectTimeout,
+          receiveTimeout: NetworkLimits.sourceConnectTimeout,
+        ),
       );
       final data = response.data;
       if (data is Map<String, dynamic>) return data;

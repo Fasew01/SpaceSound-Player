@@ -54,6 +54,16 @@ class DiagnosticsScreen extends ConsumerWidget {
                         icon: const Icon(Icons.copy_all_outlined),
                         label: Text(l10n.diagCopyReport),
                       ),
+                      OutlinedButton.icon(
+                        onPressed: () => _copyLogPath(context, ref),
+                        icon: const Icon(Icons.folder_copy_outlined),
+                        label: Text(l10n.diagCopyLogPath),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: () => _shareLog(context, ref),
+                        icon: const Icon(Icons.share_outlined),
+                        label: Text(l10n.diagShareLog),
+                      ),
                     ],
                   ),
                   const SizedBox(height: 16),
@@ -111,8 +121,40 @@ class DiagnosticsScreen extends ConsumerWidget {
     RecommendationSourceKind.youtubeMusic => 'YouTube Music (InnerTube)',
     RecommendationSourceKind.piped => 'Piped (relatedStreams)',
     RecommendationSourceKind.deezer => 'Deezer (artist graph)',
+    RecommendationSourceKind.rusmp3 => 'RusMp3 (open RF catalogue)',
     RecommendationSourceKind.soundcloud => 'SoundCloud',
   };
+
+  Future<void> _copyLogPath(BuildContext context, WidgetRef ref) async {
+    final l10n = AppLocalizations.of(context);
+    final logs = await ref.read(logInfoProvider.future);
+    await Clipboard.setData(ClipboardData(text: logs.path));
+    if (context.mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(l10n.diagLogPathCopied)));
+    }
+  }
+
+  /// Copies the whole current log to the clipboard: one tap on a phone, then
+  /// paste it into any chat or mail to send the log.
+  Future<void> _shareLog(BuildContext context, WidgetRef ref) async {
+    final l10n = AppLocalizations.of(context);
+    try {
+      final logs = await ref.read(logInfoProvider.future);
+      final file = File(logs.path);
+      final text = await file.exists() ? await file.readAsString() : logs.path;
+      await Clipboard.setData(ClipboardData(text: text));
+      if (context.mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(l10n.diagLogCopied)));
+      }
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(l10n.diagLogShareFailed)));
+      }
+    }
+  }
 
   Future<void> _copyReport(BuildContext context, WidgetRef ref) async {
     final l10n = AppLocalizations.of(context);
@@ -270,7 +312,7 @@ class _AdaptiveSourcesCard extends ConsumerWidget {
                 subtitle: Text(switch (scorer.statusOf(kind)) {
                   null => '...',
                   final status when status.available =>
-                    '${status.latencyMs ?? 0} ms',
+                    status.latencyMs == null ? '—' : '${status.latencyMs} ms',
                   final status => status.error ?? 'unavailable',
                 }),
               ),
@@ -283,6 +325,8 @@ class _AdaptiveSourcesCard extends ConsumerWidget {
   static String _label(AdaptiveSourceKind kind) => switch (kind) {
     AdaptiveSourceKind.youtubeMusic => 'YouTube Music (InnerTube)',
     AdaptiveSourceKind.youtube => 'YouTube (audio stream)',
+    AdaptiveSourceKind.piped => 'Piped (recommendations)',
+    AdaptiveSourceKind.deezer => 'Deezer (recommendations)',
     AdaptiveSourceKind.soundcloud => 'SoundCloud',
     AdaptiveSourceKind.rusmp3 => 'RusMp3',
     AdaptiveSourceKind.audius => 'Audius',
@@ -368,15 +412,17 @@ class _ProxyCardState extends ConsumerState<_ProxyCard> {
             Row(
               children: [
                 Expanded(
-                  flex: 2,
+                  flex: 3,
                   child: TextField(
                     controller: _host,
                     decoration: InputDecoration(hintText: l10n.diagProxyHost),
                   ),
                 ),
                 const SizedBox(width: 8),
-                Expanded(
+                SizedBox(
+                  width: 88,
                   child: TextField(
+                    key: const ValueKey('diag_proxy_port'),
                     controller: _port,
                     keyboardType: TextInputType.number,
                     decoration: InputDecoration(hintText: l10n.diagProxyPort),

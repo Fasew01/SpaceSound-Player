@@ -11,6 +11,7 @@ import 'package:spacesound/core/providers/db_providers.dart';
 import 'package:spacesound/core/providers/network_providers.dart';
 import 'package:spacesound/core/providers/settings_providers.dart';
 import 'package:spacesound/features/library/domain/playlist_import.dart';
+import 'package:spacesound/shared/utils/track_count_format.dart';
 import 'package:spacesound/shared/widgets/screen_body.dart';
 
 /// Import, export and sync helpers.
@@ -93,7 +94,17 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
         await repository.addTrack(id, track);
       }
       ref.invalidate(playlistsProvider);
-      _finish(l10n.backupPlaylistDone(imported.name, imported.tracks.length));
+      _finish(
+        l10n.backupPlaylistDone(
+          imported.name,
+          formatTrackCount(
+            imported.tracks.length,
+            languageCode: l10n.localeName,
+          ),
+        ),
+      );
+    } on YandexCaptchaException {
+      _finish(l10n.backupPlaylistCaptcha, error: true);
     } catch (error) {
       _finish('${l10n.backupPlaylistEmpty}: $error', error: true);
     }

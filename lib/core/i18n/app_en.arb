@@ -57,6 +57,11 @@
   "languageSystem": "System",
   "languageRu": "Русский",
   "languageEn": "English",
+  "settingsUiScale": "Interface scale",
+  "uiScaleAuto": "Auto",
+  "uiScale100": "100%",
+  "uiScale115": "115%",
+  "uiScale130": "130%",
   "libraryLikes": "Liked",
   "libraryHistory": "History",
   "settingsSource": "Music source",
@@ -77,8 +82,19 @@
   "backupDownload": "Download",
   "backupImportHint": "Playlist link (SoundCloud, YouTube Music, Yandex Music, Spotify) or a track list, one “Artist - Title” per line",
   "backupPlaylistImporting": "Importing tracks: {done} of {total}…",
-  "backupPlaylistDone": "Playlist “{name}” imported: {count} tracks",
+  "backupPlaylistDone": "Playlist “{name}” imported: {tracks}",
+  "@backupPlaylistDone": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "tracks": {
+        "type": "String"
+      }
+    }
+  },
   "backupPlaylistEmpty": "No tracks found",
+  "backupPlaylistCaptcha": "Yandex Music asked for a captcha check. Open the public link in a browser or try importing it again later.",
   "backupJsonExport": "Export to JSON",
   "backupJsonImport": "Import from JSON",
   "backupWebDavUrl": "WebDAV URL",
@@ -98,6 +114,11 @@
   "diagReportCopied": "Report copied",
   "diagAppInfo": "App",
   "diagLogs": "Logs",
+  "diagCopyLogPath": "Copy path",
+  "diagLogPathCopied": "Log path copied",
+  "diagShareLog": "Share log",
+  "diagLogCopied": "Log copied to clipboard",
+  "diagLogShareFailed": "Could not read the log",
   "diagSoundCloud": "SoundCloud: search",
   "diagSoundCloudAudio": "SoundCloud: stream",
   "diagYoutubeMusic": "YouTube Music (InnerTube)",
@@ -139,6 +160,7 @@
   "mySpaceBalance": "Balance",
   "mySpaceDiscover": "Discover",
   "mySpaceFilterMood": "Mood",
+  "mySpaceFilterGenre": "Genre",
   "mySpaceFilterCharacter": "Character",
   "mySpaceFilterLanguage": "Language",
   "mySpaceFilterFamiliarity": "Familiarity",
@@ -148,6 +170,7 @@
   "onboardingSubtitle": "We will tune the wave to your taste from the first second.",
   "onboardingSearchHint": "Find an artist",
   "onboardingAddArtist": "Add “{name}”",
+  "onboardingNothingFound": "Nothing found. Add the artist manually.",
   "onboardingSelectedCount": "Selected: {count}",
   "onboardingStart": "Start listening",
   "onboardingSkip": "Skip",

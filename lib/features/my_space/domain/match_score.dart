@@ -301,9 +301,11 @@ bool passesWaveFilters(
   required VocalFilter vocal,
   required LanguageFilter language,
   bool russianContext = false,
+  String genre = '',
 }) {
   if (!isRecommendable(track, mood)) return false;
   if (!passesPopularity(track)) return false;
+  if (!genreAllowed(track, genre)) return false;
   if (!languageAllowed(
     track,
     language,
@@ -403,6 +405,26 @@ bool isRussianTrack(SourceTrack track, {bool russianContext = false}) {
   return looksRussianArtist(track.artist);
 }
 
+/// Hard genre gate.
+///
+/// Tracks with explicit conflicting genre metadata are rejected. When the
+/// source returns no genre metadata at all (for example an RF MP3 mirror), the
+/// adapted genre query already drove the selection, so the candidate stays.
+bool genreAllowed(SourceTrack track, String genre) {
+  final selected = genre.trim().toLowerCase();
+  if (selected.isEmpty) return true;
+  final keywords = _keywordsForGenre(selected);
+  if (keywords.isEmpty) {
+    final term = selected;
+    return track.searchableText.contains(term);
+  }
+  final haystack = track.searchableText.toLowerCase();
+  if (keywords.any(haystack.contains)) return true;
+  final hasExplicitGenre =
+      (track.genre?.trim().isNotEmpty ?? false) || track.tags.isNotEmpty;
+  return !hasExplicitGenre;
+}
+
 /// Hard language gate for the My Space wave.
 ///
 /// The filter is not a score hint here: a track that does not fit the chosen
@@ -458,6 +480,7 @@ int matchScore({
   int tagBias = 0,
   bool freshRelease = false,
   bool discoverTasteLinked = false,
+  String genre = '',
 }) {
   var score = 0;
   // Taste profile bias: negative after dislikes and 25% skips, positive after
@@ -663,6 +686,10 @@ int matchScore({
     if (favoriteGenreHits(track, favoriteGenres) > 0) {
       score += (4 * genreWeight).round();
     }
+  }
+  if (genre.trim().isNotEmpty && genreAllowed(track, genre)) {
+    final keywords = _keywordsForGenre(genre.trim().toLowerCase());
+    if (keywords.any(track.searchableText.contains)) score += 4;
   }
 
   return score;

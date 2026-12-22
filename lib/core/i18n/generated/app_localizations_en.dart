@@ -185,6 +185,21 @@ class AppLocalizationsEn extends AppLocalizations {
   String get languageEn => 'English';
 
   @override
+  String get settingsUiScale => 'Interface scale';
+
+  @override
+  String get uiScaleAuto => 'Auto';
+
+  @override
+  String get uiScale100 => '100%';
+
+  @override
+  String get uiScale115 => '115%';
+
+  @override
+  String get uiScale130 => '130%';
+
+  @override
   String get libraryLikes => 'Liked';
 
   @override
@@ -248,12 +263,16 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String backupPlaylistDone(Object count, Object name) {
-    return 'Playlist “$name” imported: $count tracks';
+  String backupPlaylistDone(String name, String tracks) {
+    return 'Playlist “$name” imported: $tracks';
   }
 
   @override
   String get backupPlaylistEmpty => 'No tracks found';
+
+  @override
+  String get backupPlaylistCaptcha =>
+      'Yandex Music asked for a captcha check. Open the public link in a browser or try importing it again later.';
 
   @override
   String get backupJsonExport => 'Export to JSON';
@@ -313,6 +332,21 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get diagLogs => 'Logs';
+
+  @override
+  String get diagCopyLogPath => 'Copy path';
+
+  @override
+  String get diagLogPathCopied => 'Log path copied';
+
+  @override
+  String get diagShareLog => 'Share log';
+
+  @override
+  String get diagLogCopied => 'Log copied to clipboard';
+
+  @override
+  String get diagLogShareFailed => 'Could not read the log';
 
   @override
   String get diagSoundCloud => 'SoundCloud: search';
@@ -419,6 +453,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get mySpaceFilterMood => 'Mood';
 
   @override
+  String get mySpaceFilterGenre => 'Genre';
+
+  @override
   String get mySpaceFilterCharacter => 'Character';
 
   @override
@@ -447,6 +484,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String onboardingAddArtist(Object name) {
     return 'Add “$name”';
   }
+
+  @override
+  String get onboardingNothingFound =>
+      'Nothing found. Add the artist manually.';
 
   @override
   String onboardingSelectedCount(Object count) {

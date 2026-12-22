@@ -34,6 +34,14 @@ final class SoundCloudSource implements MusicSource {
     cancelToken: cancelToken,
   );
 
+  /// Loads SoundCloud `/tracks/{id}/related` filtered for real music.
+  Future<List<SourceTrack>> fetchRelated(String trackId, {int limit = 25}) =>
+      client.fetchRelated(trackId, limit: limit);
+
+  /// Loads a SoundCloud genre chart for the selected genre.
+  Future<List<SourceTrack>> fetchGenreChart(String genre, {int limit = 25}) =>
+      client.fetchGenreChart(genre, limit: limit);
+
   /// Resolves a playable address.
   ///
   /// Windows (libmpv) cannot open SoundCloud HLS playlists directly, so the
@@ -52,7 +60,7 @@ final class SoundCloudSource implements MusicSource {
     try {
       final playable = await client.resolvePlayable(
         ref,
-        preferProgressive: Platform.isWindows,
+        preferProgressive: true,
       );
       final value = playable.toString();
       if (value.isEmpty) {

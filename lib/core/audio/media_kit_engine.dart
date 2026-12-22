@@ -4,6 +4,7 @@ import 'package:media_kit/media_kit.dart';
 import 'package:spacesound/core/audio/audio_engine.dart';
 import 'package:spacesound/core/audio/just_audio_engine.dart'
     show StreamUriResolver;
+import 'package:spacesound/core/audio/stream_request_headers.dart';
 import 'package:spacesound/core/config/network_limits.dart';
 import 'package:spacesound/core/network/proxy_config.dart';
 
@@ -40,19 +41,17 @@ final class MediaKitAudioEngine implements AudioEngine {
 
   static const Duration _timeout = NetworkLimits.streamLoadTimeout;
 
-  /// Browser headers. The SoundCloud referer is sent only to SoundCloud
-  /// hosts, never to googlevideo.com or mirror domains.
+  /// Browser headers with the Referer expected by SoundCloud and RusMp3.
+  /// Local file URLs never send a network Referer.
   static Map<String, String> _httpHeadersFor(Uri uri) {
-    final host = uri.host.toLowerCase();
-    final soundCloud =
-        host.contains('soundcloud') ||
-        host.contains('sndcdn') ||
-        uri.scheme == 'file';
-    return {
-      'User-Agent': NetworkLimits.browserUserAgent,
-      'Accept': '*/*',
-      if (soundCloud) 'Referer': 'https://soundcloud.com/',
-    };
+    if (uri.scheme == 'file') {
+      return {
+        'User-Agent': NetworkLimits.browserUserAgent,
+        'Accept': '*/*',
+        'Referer': 'https://soundcloud.com/',
+      };
+    }
+    return StreamRequestHeaders.forUri(uri);
   }
 
   final StreamController<ProcessingState> _stateController =
@@ -108,9 +107,12 @@ final class MediaKitAudioEngine implements AudioEngine {
       }),
       player.stream.playing.listen((_) => _emitState()),
       player.stream.completed.listen((completed) {
+        final wasCompleted = _completed;
         _completed = completed;
         _emitState();
-        if (completed) _completedController.add(null);
+        // Emit one completion per track: repeated completed=true events must
+        // not reload or restart the next track.
+        if (completed && !wasCompleted) _completedController.add(null);
       }),
       player.stream.error.listen(_errorController.add),
     ]);
@@ -180,7 +182,17 @@ final class MediaKitAudioEngine implements AudioEngine {
       if (_queuedNextUri == uri && startAt == null && _hasMedia) {
         _queuedNextUri = null;
         _currentUri = uri;
-        await player.next().timeout(_timeout);
+        // The native playlist may already have advanced to this entry when
+        // the previous track ended: do not call next() again, which would
+        // skip the track and restart playback from zero.
+        final playlist = player.state.playlist;
+        final nativeUri =
+            playlist.index >= 0 && playlist.index < playlist.medias.length
+            ? playlist.medias[playlist.index].uri
+            : null;
+        if (nativeUri != uri.toString()) {
+          await player.next().timeout(_timeout);
+        }
         if (op != _operationId) throw const LoadCancelledException();
         _loading = false;
         _hasMedia = true;

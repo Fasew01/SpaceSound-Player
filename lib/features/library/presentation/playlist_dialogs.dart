@@ -4,6 +4,8 @@ import 'package:spacesound/core/db/library_repository.dart';
 import 'package:spacesound/core/i18n/generated/app_localizations.dart';
 import 'package:spacesound/core/providers/db_providers.dart';
 import 'package:spacesound/features/sources/models/source_track.dart';
+import 'package:spacesound/shared/utils/track_count_format.dart';
+import 'package:spacesound/shared/widgets/dialog_constraints.dart';
 
 /// `true` when [track] is already present in at least one user playlist.
 bool isTrackInAnyPlaylist(Iterable<Playlist> playlists, SourceTrack track) {
@@ -59,6 +61,7 @@ class _PlaylistNameDialogState extends State<PlaylistNameDialog> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     return AlertDialog(
+      constraints: desktopDialogConstraints(context),
       title: Text(widget.rename ? l10n.plRename : l10n.plNewTitle),
       content: TextField(
         controller: _controller,
@@ -198,10 +201,12 @@ class _PlaylistPickerDialogState extends ConsumerState<PlaylistPickerDialog> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final playlists = _playlists;
+    final width = MediaQuery.sizeOf(context).width;
     return AlertDialog(
+      constraints: desktopDialogConstraints(context),
       title: Text(l10n.plAddTo),
       content: SizedBox(
-        width: 340,
+        width: width >= 768 ? 480 : 340,
         child: playlists == null
             ? const Padding(
                 padding: EdgeInsets.symmetric(vertical: 20),
@@ -224,7 +229,12 @@ class _PlaylistPickerDialogState extends ConsumerState<PlaylistPickerDialog> {
                         controlAffinity: ListTileControlAffinity.leading,
                         contentPadding: EdgeInsets.zero,
                         title: Text(playlist.name),
-                        subtitle: Text(l10n.plTracks(playlist.tracks.length)),
+                        subtitle: Text(
+                          formatTrackCount(
+                            playlist.tracks.length,
+                            languageCode: l10n.localeName,
+                          ),
+                        ),
                         onChanged: _busy
                             ? null
                             : (value) => _toggle(playlist, value ?? false),

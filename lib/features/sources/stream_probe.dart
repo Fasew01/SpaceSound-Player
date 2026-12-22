@@ -1,5 +1,5 @@
 import 'package:dio/dio.dart';
-import 'package:spacesound/core/config/network_limits.dart';
+import 'package:spacesound/core/audio/stream_request_headers.dart';
 
 /// Checks that an audio stream URL is usable before it goes to the player.
 abstract final class StreamProbe {
@@ -23,25 +23,16 @@ abstract final class StreamProbe {
   }
 
   /// `true` for an HLS playlist URL (`.m3u8` in path or query).
-  static bool isHls(Uri uri) =>
-      uri.path.toLowerCase().endsWith('.m3u8') ||
-      uri.toString().toLowerCase().contains('.m3u8');
+  static bool isHls(Uri uri) => StreamRequestHeaders.isHls(uri);
 
   /// Headers for probing one stream host.
   ///
-  /// SoundCloud CDNs expect the browser User-Agent and the SoundCloud
-  /// Referer. HLS playlists are plain text: a `Range` header can make some
-  /// CDNs reject them, so it is sent only to progressive media URLs.
-  static Map<String, String> headersFor(Uri uri) {
-    final host = uri.host.toLowerCase();
-    final soundCloud = host.contains('soundcloud') || host.contains('sndcdn');
-    return <String, String>{
-      'User-Agent': NetworkLimits.browserUserAgent,
-      'Accept': '*/*',
-      if (soundCloud) 'Referer': 'https://soundcloud.com/',
-      if (!isHls(uri)) 'Range': 'bytes=0-0',
-    };
-  }
+  /// SoundCloud and Russian MP3 CDNs expect the browser User-Agent and a
+  /// Referer from their own site. HLS playlists are plain text: a `Range`
+  /// header can make some CDNs reject them, so it is sent only to
+  /// progressive media URLs.
+  static Map<String, String> headersFor(Uri uri) =>
+      StreamRequestHeaders.forUri(uri, rangeProbe: true);
 
   /// `true` when [contentType] is playable audio media (or an HLS playlist).
   ///

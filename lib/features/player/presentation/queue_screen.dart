@@ -56,6 +56,8 @@ class QueueScreen extends ConsumerWidget {
                     ),
                     leading: CoverArt(
                       url: track.artworkUrl,
+                      artist: track.artist,
+                      title: track.title,
                       size: wide ? 56 : 44,
                       radius: 8,
                     ),

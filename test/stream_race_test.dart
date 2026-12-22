@@ -85,6 +85,19 @@ final class _OkPlayerAdapter implements HttpClientAdapter {
   void close({bool force = false}) {}
 }
 
+/// Fake InnerTube/network that never answers (simulates DPI tarpits).
+final class _HangingAdapter implements HttpClientAdapter {
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<List<int>>? requestStream,
+    Future<void>? cancelFuture,
+  ) => Completer<ResponseBody>().future;
+
+  @override
+  void close({bool force = false}) {}
+}
+
 /// Fake InnerTube that always reports a blocked video.
 final class _BlockedPlayerAdapter implements HttpClientAdapter {
   int calls = 0;
@@ -215,6 +228,49 @@ void main() {
         expect(soundCloud.queries, isNotEmpty);
         expect(rusMp3.calls, 1);
         expect(audius.queries, isNotEmpty);
+      },
+    );
+
+    test(
+      'hanging YouTube mirrors give way to fast RusMp3 within 3 seconds',
+      () async {
+        final settings = await _settings();
+        final hanging = _ScriptedSource((ref) => Completer<Uri>().future);
+        final slowYt = YouTubeMusicSource(
+          dio: Dio()..httpClientAdapter = _HangingAdapter(),
+        );
+        final rusMp3 = _ScriptedSource((ref) async {
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+          return Uri.parse('https://rus.example/live.mp3');
+        });
+        final container = ProviderContainer(
+          overrides: [
+            settingsRepositoryProvider.overrideWithValue(settings),
+            youtubeMusicSourceProvider.overrideWithValue(slowYt),
+            pipedSourceProvider.overrideWith((ref) async => hanging),
+            invidiousSourceProvider.overrideWith((ref) async => hanging),
+            soundCloudSourceProvider.overrideWith((ref) async => hanging),
+            rusMp3SourceProvider.overrideWith((ref) async => rusMp3),
+            audiusSourceProvider.overrideWith((ref) async => hanging),
+          ],
+        );
+        addTearDown(container.dispose);
+        final stopwatch = Stopwatch()..start();
+        final resolved = await container
+            .read(sourcedPlaybackResolverProvider)(
+              const TrackRef(
+                source: 'youtube',
+                sourceId: 'slow',
+                title: 'Get Lucky',
+                artist: 'Daft Punk',
+                duration: Duration(seconds: 248),
+              ),
+            )
+            .timeout(const Duration(seconds: 3));
+        stopwatch.stop();
+        expect(resolved.source, 'rusmp3');
+        expect(resolved.uri.host, 'rus.example');
+        expect(stopwatch.elapsedMilliseconds, lessThan(1500));
       },
     );
 

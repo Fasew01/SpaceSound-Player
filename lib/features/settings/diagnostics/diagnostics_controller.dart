@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:spacesound/core/audio/stream_request_headers.dart';
 import 'package:spacesound/core/network/network_client.dart';
 import 'package:spacesound/core/network/route_racer.dart';
 import 'package:spacesound/core/providers/app_providers.dart';
@@ -102,20 +103,47 @@ final class DiagnosticsController
           );
         }
         final dio = ref.read(dioProvider);
-        final response = await dio.get<ResponseBody>(
-          uri.toString(),
-          options: Options(
-            responseType: ResponseType.stream,
-            validateStatus: (status) => status != null,
-            headers: {'Range': 'bytes=0-1023'},
-          ),
-        );
-        final kind = uri.path.contains('master.m3u8') ? 'HLS bridge' : 'direct';
+        // A bridge playlist answering HTTP 200 proves only that the local
+        // server is alive. Follow the playlist to the first real media
+        // segment and download 16-32 KB of audio through it.
+        final audioUri = uri.path.toLowerCase().endsWith('.m3u8')
+            ? await _resolveFirstSegment(dio, uri)
+            : uri;
+        final kind = uri.path.contains('master.m3u8')
+            ? 'HLS bridge'
+            : (audioUri != uri ? 'HLS' : 'direct');
+        final response = await dio
+            .get<ResponseBody>(
+              audioUri.toString(),
+              options: Options(
+                responseType: ResponseType.stream,
+                validateStatus: (status) => status != null,
+                receiveTimeout: const Duration(seconds: 8),
+                connectTimeout: const Duration(seconds: 8),
+                headers: const {'Range': 'bytes=0-32767'},
+              ),
+            )
+            .timeout(const Duration(seconds: 10));
+        final body = response.data;
+        var received = 0;
+        if (body != null) {
+          try {
+            await for (final chunk in body.stream.timeout(
+              const Duration(seconds: 8),
+            )) {
+              received += chunk.length;
+              if (received >= _minProbeAudioBytes) break;
+            }
+          } catch (_) {
+            // Report the bytes received before the stream failed.
+          }
+        }
+        final statusOk =
+            response.statusCode == 200 || response.statusCode == 206;
+        final ok = statusOk && received >= _minProbeAudioBytes;
         return _Probe(
-          response.statusCode == 200 || response.statusCode == 206
-              ? CheckStatus.ok
-              : CheckStatus.fail,
-          '$kind, HTTP ${response.statusCode}',
+          ok ? CheckStatus.ok : CheckStatus.fail,
+          '$kind, HTTP ${response.statusCode}, $received B audio',
         );
       case DiagCheck.audius:
         final client = await ref.read(audiusClientProvider.future);
@@ -143,7 +171,51 @@ final class DiagnosticsController
         final source = await ref.read(rusMp3SourceProvider.future);
         final tracks = await source.searchTracks('Daft Punk', limit: 5);
         if (tracks.isEmpty) return const _Probe(CheckStatus.warn, '0 tracks');
-        return _Probe(CheckStatus.ok, '${tracks.length} tracks');
+        // Search hits are not enough: resolve the real MP3 URL and read the
+        // first bytes through the same headers the native player sends.
+        final uri = await source.resolveStream(tracks.first.ref);
+        final dio = ref.read(dioProvider);
+        final response = await dio
+            .get<ResponseBody>(
+              uri.toString(),
+              options: Options(
+                responseType: ResponseType.stream,
+                validateStatus: (status) => status != null,
+                receiveTimeout: const Duration(seconds: 8),
+                connectTimeout: const Duration(seconds: 8),
+                headers: <String, String>{
+                  ...StreamRequestHeaders.forUri(uri),
+                  'Range': 'bytes=0-32767',
+                },
+              ),
+            )
+            .timeout(const Duration(seconds: 10));
+        final body = response.data;
+        var received = 0;
+        if (body != null) {
+          try {
+            await for (final chunk in body.stream.timeout(
+              const Duration(seconds: 8),
+            )) {
+              received += chunk.length;
+              if (received >= _minProbeAudioBytes) break;
+            }
+          } catch (_) {
+            // Report the bytes received before the stream failed.
+          }
+        }
+        final statusOk =
+            response.statusCode == 200 || response.statusCode == 206;
+        final ok = statusOk && received >= _minProbeAudioBytes;
+        final kind = (response.headers.value('content-type') ?? '?')
+            .split(';')
+            .first
+            .trim();
+        return _Probe(
+          ok ? CheckStatus.ok : CheckStatus.fail,
+          '${tracks.length} tracks, HTTP ${response.statusCode}, '
+          '$kind, $received B audio',
+        );
       case DiagCheck.youtubeMusic:
         final source = ref.read(youtubeMusicSourceProvider);
         final tracks = await source.searchTracks('Daft Punk', limit: 5);
@@ -223,6 +295,43 @@ final class DiagnosticsController
           client.close(force: true);
         }
     }
+  }
+
+  /// A real audio segment is tens of kilobytes; less than this means the
+  /// bridge or CDN returned an error page/empty body rather than media.
+  static const int _minProbeAudioBytes = 16 * 1024;
+
+  Future<Uri> _resolveFirstSegment(Dio dio, Uri playlist) async {
+    var current = playlist;
+    for (var depth = 0; depth < 3; depth++) {
+      final response = await dio
+          .get<String>(
+            current.toString(),
+            options: Options(
+              responseType: ResponseType.plain,
+              validateStatus: (status) => status != null,
+              receiveTimeout: const Duration(seconds: 8),
+              connectTimeout: const Duration(seconds: 8),
+            ),
+          )
+          .timeout(const Duration(seconds: 10));
+      if (response.statusCode != 200) {
+        throw StateError('playlist HTTP ${response.statusCode}');
+      }
+      final text = response.data ?? '';
+      String? first;
+      for (final raw in text.split('\n')) {
+        final line = raw.trim();
+        if (line.isEmpty || line.startsWith('#')) continue;
+        first = line;
+        break;
+      }
+      if (first == null) throw StateError('playlist has no segments');
+      final resolved = current.resolve(first);
+      if (!resolved.path.toLowerCase().endsWith('.m3u8')) return resolved;
+      current = resolved;
+    }
+    throw StateError('playlist nesting is too deep');
   }
 
   void _set(DiagCheck check, CheckSnapshot snapshot) {

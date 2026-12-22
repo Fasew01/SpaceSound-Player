@@ -63,6 +63,11 @@
   "languageSystem": "Система",
   "languageRu": "Русский",
   "languageEn": "English",
+  "settingsUiScale": "Масштаб интерфейса",
+  "uiScaleAuto": "Авто",
+  "uiScale100": "100%",
+  "uiScale115": "115%",
+  "uiScale130": "130%",
   "libraryLikes": "Мне нравится",
   "libraryHistory": "История",
   "settingsSource": "Источник музыки",
@@ -83,8 +88,19 @@
   "backupDownload": "Загрузить",
   "backupImportHint": "Ссылка на плейлист (SoundCloud, YouTube Music, Яндекс Музыка, Spotify) или список треков «Исполнитель - Название» построчно",
   "backupPlaylistImporting": "Импорт треков: {done} из {total}…",
-  "backupPlaylistDone": "Плейлист «{name}» импортирован: {count} треков",
+  "backupPlaylistDone": "Плейлист «{name}» импортирован: {tracks}",
+  "@backupPlaylistDone": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "tracks": {
+        "type": "String"
+      }
+    }
+  },
   "backupPlaylistEmpty": "Треки не найдены",
+  "backupPlaylistCaptcha": "Яндекс Музыка запросила проверку «я не робот». Откройте публичную ссылку в браузере или попробуйте импортировать её позже.",
   "backupJsonExport": "Экспорт в JSON",
   "backupJsonImport": "Импорт из JSON",
   "backupWebDavUrl": "WebDAV URL",
@@ -104,6 +120,11 @@
   "diagReportCopied": "Отчёт скопирован",
   "diagAppInfo": "Приложение",
   "diagLogs": "Логи",
+  "diagCopyLogPath": "Скопировать путь",
+  "diagLogPathCopied": "Путь к логу скопирован",
+  "diagShareLog": "Поделиться логом",
+  "diagLogCopied": "Лог скопирован в буфер обмена",
+  "diagLogShareFailed": "Не удалось прочитать лог",
   "diagSoundCloud": "SoundCloud: поиск",
   "diagSoundCloudAudio": "SoundCloud: поток",
   "diagYoutubeMusic": "YouTube Music (InnerTube)",
@@ -145,6 +166,7 @@
   "mySpaceBalance": "Баланс",
   "mySpaceDiscover": "Новое",
   "mySpaceFilterMood": "Настроение",
+  "mySpaceFilterGenre": "Жанр",
   "mySpaceFilterCharacter": "Характер",
   "mySpaceFilterLanguage": "Язык",
   "mySpaceFilterFamiliarity": "Открытия",
@@ -154,6 +176,7 @@
   "onboardingSubtitle": "Мы настроим поток под ваш вкус с первой секунды.",
   "onboardingSearchHint": "Найти исполнителя",
   "onboardingAddArtist": "Добавить «{name}»",
+  "onboardingNothingFound": "Ничего не найдено. Добавьте исполнителя вручную.",
   "onboardingSelectedCount": "Выбрано: {count}",
   "onboardingStart": "Начать слушать",
   "onboardingSkip": "Пропустить",

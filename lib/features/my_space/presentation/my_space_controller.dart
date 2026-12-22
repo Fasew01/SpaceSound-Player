@@ -10,6 +10,7 @@ import 'package:spacesound/core/providers/network_providers.dart';
 import 'package:spacesound/core/providers/settings_providers.dart';
 import 'package:spacesound/core/storage/settings_repository.dart';
 import 'package:spacesound/features/my_space/domain/cold_start.dart';
+import 'package:spacesound/features/my_space/domain/filter_adaptation.dart';
 import 'package:spacesound/features/my_space/domain/match_score.dart';
 import 'package:spacesound/features/my_space/domain/release_metadata.dart';
 import 'package:spacesound/features/my_space/domain/taste_profile.dart';
@@ -18,12 +19,14 @@ import 'package:spacesound/features/my_space/presentation/recommendation_sources
 import 'package:spacesound/features/player/listen_tracker.dart';
 import 'package:spacesound/features/player/playback_controller.dart';
 import 'package:spacesound/features/sources/models/source_track.dart';
+import 'package:spacesound/features/sources/adaptive_source_scorer.dart';
 
 /// State of the My Space tab.
 final class MySpaceState {
   /// Creates a state.
   const MySpaceState({
     this.mood = Mood.any,
+    this.genre = '',
     this.vocal = VocalFilter.any,
     this.language = LanguageFilter.any,
     this.familiarity = Familiarity.balance,
@@ -36,6 +39,9 @@ final class MySpaceState {
 
   /// Selected mood.
   final Mood mood;
+
+  /// Selected genre key (`''` means any genre).
+  final String genre;
 
   /// Selected vocal character.
   final VocalFilter vocal;
@@ -64,6 +70,7 @@ final class MySpaceState {
   /// `true` when at least one filter differs from its default value.
   bool get hasActiveFilters =>
       mood != Mood.any ||
+      genre.isNotEmpty ||
       vocal != VocalFilter.any ||
       language != LanguageFilter.any ||
       familiarity != Familiarity.balance;
@@ -71,6 +78,7 @@ final class MySpaceState {
   /// Copy with changed fields.
   MySpaceState copyWith({
     Mood? mood,
+    String? genre,
     VocalFilter? vocal,
     LanguageFilter? language,
     Familiarity? familiarity,
@@ -82,6 +90,7 @@ final class MySpaceState {
     bool clearError = false,
   }) => MySpaceState(
     mood: mood ?? this.mood,
+    genre: genre ?? this.genre,
     vocal: vocal ?? this.vocal,
     language: language ?? this.language,
     familiarity: familiarity ?? this.familiarity,
@@ -101,6 +110,10 @@ final class MySpaceController extends Notifier<MySpaceState> {
   static const int _ruStartupTracks = 13;
   static const double _ruStartupShare = 0.66;
 
+  /// How long YouTube Music and Piped may hold the first wave. After this
+  /// deadline the wave uses a fast open source (Deezer or RusMp3) at once.
+  static const Duration _fastSourceDeadline = Duration(milliseconds: 1300);
+
   /// Tracks kept ready ahead of the current one. The same number the player
   /// uses for the sliding window.
   static const int _queueAhead = 5;
@@ -109,6 +122,8 @@ final class MySpaceController extends Notifier<MySpaceState> {
   final Set<String> _seen = <String>{};
   final Set<String> _sessionPlayed = <String>{};
   List<RecommendationSourceEntry> _sources = const [];
+  String _sourceSignature = '';
+  RecommendationSourceEntry? _activeSource;
   final List<SourceTrack> _seedTracks = <SourceTrack>[];
   bool _likedHasInstrumental = false;
 
@@ -140,7 +155,19 @@ final class MySpaceController extends Notifier<MySpaceState> {
 
   /// Current search queries (for tests and debugging).
   List<String> get currentQueries => List<String>.unmodifiable(_queries);
+
+  /// Filter-adapted queries actually sent to the active source.
+  List<String> get executedQueries =>
+      List<String>.unmodifiable(_executedQueries);
+
+  /// Recommendation source currently feeding the wave, when selected.
+  ///
+  /// A wave never mixes sources: once a service responds it stays the only
+  /// source for that wave until it actually fails or the filters reset it.
+  RecommendationSourceKind? get activeRecommendationSource =>
+      _activeSource?.kind;
   List<String> _queries = const <String>[];
+  final List<String> _executedQueries = <String>[];
   int _cursor = 0;
   Set<String> _likedArtists = <String>{};
   Set<String> _historyArtists = <String>{};
@@ -168,6 +195,25 @@ final class MySpaceController extends Notifier<MySpaceState> {
   Completer<void>? _restartDone;
   int _generation = 0;
   bool _pageInFlight = false;
+
+  /// The single page request currently in flight. Repeating [loadMore] while
+  /// it runs returns the same future instead of dropping the caller.
+  Future<void>? _inFlightLoadMore;
+
+  /// Deadline for slow recommendation sources during the first page load.
+  DateTime? _slowSourceDeadline;
+
+  bool _isSlowSource(RecommendationSourceKind kind) =>
+      kind == RecommendationSourceKind.youtubeMusic ||
+      kind == RecommendationSourceKind.piped;
+
+  /// Time left for YouTube Music / Piped before the fast fallback takes over.
+  Duration? _remainingSlowBudget() {
+    final deadline = _slowSourceDeadline;
+    if (deadline == null) return _fastSourceDeadline;
+    final left = deadline.difference(DateTime.now());
+    return left > Duration.zero ? left : null;
+  }
 
   @override
   MySpaceState build() {
@@ -216,12 +262,14 @@ final class MySpaceController extends Notifier<MySpaceState> {
   /// so a burst of taps sends only one search.
   Future<void> setFilters({
     Mood? mood,
+    String? genre,
     VocalFilter? vocal,
     LanguageFilter? language,
     Familiarity? familiarity,
   }) {
     state = MySpaceState(
       mood: mood ?? state.mood,
+      genre: genre ?? state.genre,
       vocal: vocal ?? state.vocal,
       language: language ?? state.language,
       familiarity: familiarity ?? state.familiarity,
@@ -243,10 +291,44 @@ final class MySpaceController extends Notifier<MySpaceState> {
   }
 
   /// Loads the recommendation sources for the current settings.
+  ///
+  /// Source availability is cached by the adaptive scorer. Re-reading the
+  /// provider only when the availability mask changes keeps a cached
+  /// "YouTube Music is down" state instant: My Space never waits for a fresh
+  /// YouTube timeout before selecting the best live fallback.
   Future<List<RecommendationSourceEntry>> _ensureSources() async {
-    if (_sources.isEmpty) {
+    AdaptiveScorerState scorer;
+    try {
+      scorer = ref.read(adaptiveSourceScorerProvider);
+    } catch (_) {
+      // Isolated controller tests may not override the settings/scorer stack.
+      scorer = const AdaptiveScorerState();
+    }
+    SourcePriority priority;
+    try {
+      priority = ref.read(settingsProvider).sourcePriority;
+    } catch (_) {
+      priority = SourcePriority.auto;
+    }
+    final signature = <String>[
+      priority.name,
+      '${scorer.lastChecked?.millisecondsSinceEpoch ?? 0}',
+      for (final kind in RecommendationSourceKind.values)
+        scorer.isAvailable(adaptiveKindForRecommendationSource(kind))
+            ? '1'
+            : '0',
+    ].join('|');
+    if (_sources.isEmpty || signature != _sourceSignature) {
       final loaded = await ref.read(recommendationSourcesProvider.future);
       _sources = loaded.entries;
+      _sourceSignature = signature;
+      // A pinned source that just went down (or was filtered out by the
+      // cache) must not block the cascade.
+      final active = _activeSource;
+      if (active != null &&
+          !_sources.any((entry) => entry.kind == active.kind)) {
+        _activeSource = null;
+      }
     }
     return _sources;
   }
@@ -295,11 +377,29 @@ final class MySpaceController extends Notifier<MySpaceState> {
     }
   }
 
-  /// Loads the next page. Does nothing while a page is in flight.
-  Future<void> loadMore() async {
-    if (_pageInFlight || state.exhausted) return;
+  /// Loads the next page.
+  ///
+  /// A call while a page is already loading returns the same future, so a
+  /// planet tap during the background first load waits for it and starts
+  /// playback instead of dropping the request.
+  Future<void> loadMore() {
+    final running = _inFlightLoadMore;
+    if (running != null) return running;
+    if (state.exhausted) return Future<void>.value();
+    late Future<void> tracked;
+    tracked = _loadMorePage().whenComplete(() {
+      if (identical(_inFlightLoadMore, tracked)) _inFlightLoadMore = null;
+    });
+    _inFlightLoadMore = tracked;
+    return tracked;
+  }
+
+  Future<void> _loadMorePage() async {
     _pageInFlight = true;
-    final firstPage = state.loading;
+    final firstPage = state.tracks.isEmpty || state.loading;
+    if (firstPage) {
+      _slowSourceDeadline = DateTime.now().add(_fastSourceDeadline);
+    }
     state = firstPage
         ? state.copyWith(loading: true, clearError: true)
         : state.copyWith(loadingMore: true, clearError: true);
@@ -354,6 +454,7 @@ final class MySpaceController extends Notifier<MySpaceState> {
       );
     } finally {
       _pageInFlight = false;
+      if (firstPage) _slowSourceDeadline = null;
     }
   }
 
@@ -785,6 +886,10 @@ final class MySpaceController extends Notifier<MySpaceState> {
     bool russianContext = false,
     bool fromRadio = false,
   }) async {
+    final activeGenres = <String>{
+      ..._favoriteGenres,
+      if (state.genre.isNotEmpty) state.genre,
+    };
     final eligible = <SourceTrack>[];
     for (final track in found) {
       if (!passesWaveFilters(
@@ -793,11 +898,12 @@ final class MySpaceController extends Notifier<MySpaceState> {
         vocal: state.vocal,
         language: state.language,
         russianContext: russianContext,
+        genre: state.genre,
       )) {
         _logDebug(
           'reject filter: "${track.title}" — ${track.artist} '
-          '(mood=${state.mood.name}, vocal=${state.vocal.name}, '
-          'language=${state.language.name})',
+          '(mood=${state.mood.name}, genre=${state.genre}, '
+          'vocal=${state.vocal.name}, language=${state.language.name})',
         );
         continue;
       }
@@ -871,7 +977,7 @@ final class MySpaceController extends Notifier<MySpaceState> {
     final hasTasteSeed =
         _likedArtists.isNotEmpty ||
         _historyArtists.isNotEmpty ||
-        _favoriteGenres.isNotEmpty ||
+        activeGenres.isNotEmpty ||
         _likesCount > 0 ||
         _taste.artistWeights.isNotEmpty ||
         _taste.tagWeights.isNotEmpty;
@@ -955,7 +1061,7 @@ final class MySpaceController extends Notifier<MySpaceState> {
         vocal: state.vocal,
         language: state.language,
         familiarity: state.familiarity,
-        favoriteGenres: _favoriteGenres,
+        favoriteGenres: activeGenres,
         likesCount: _likesCount,
         likedDates: _likedDates,
         duplicateCount: duplicateCount,
@@ -967,6 +1073,7 @@ final class MySpaceController extends Notifier<MySpaceState> {
         tagBias: tagBias,
         freshRelease: match?.isFreshRelease() ?? false,
         discoverTasteLinked: tasteLinked,
+        genre: state.genre,
       );
       if (startupRu && russianCandidate) score += 3;
       _seen.add(trackKey(displayTrack));
@@ -999,7 +1106,11 @@ final class MySpaceController extends Notifier<MySpaceState> {
   }
 
   bool _discoverTasteLinked(SourceTrack track) {
-    if (favoriteGenreHits(track, _favoriteGenres) > 0) return true;
+    final activeGenres = <String>{
+      ..._favoriteGenres,
+      if (state.genre.isNotEmpty) state.genre,
+    };
+    if (favoriteGenreHits(track, activeGenres) > 0) return true;
     if (state.mood != Mood.any) {
       final haystack = track.searchableText;
       if (state.mood.boost.any(haystack.contains)) return true;
@@ -1220,36 +1331,94 @@ final class MySpaceController extends Notifier<MySpaceState> {
     if (isRussian) _emittedRussianCount++;
   }
 
+  String _queryForSource(RecommendationSourceKind kind, String baseQuery) =>
+      adaptRecommendationQuery(
+        baseQuery,
+        sourceKind: kind.name,
+        mood: state.mood,
+        vocal: state.vocal,
+        language: state.language,
+        familiarity: state.familiarity,
+        genre: state.genre,
+      );
+
   Future<int> _fetchPage(List<RecommendationSourceEntry> sources) async {
     // A filter tap may reset the plan while a page is still loading.
     if (_queries.isEmpty || sources.isEmpty) return 0;
     final query = _queries[_cursor % _queries.length];
     final offset = (_cursor ~/ _queries.length) * _pageSize;
-    // Smart fallback: every query starts with the primary source (YouTube
-    // Music InnerTube). If it returns too few relevant tracks, the next source
-    // in priority order is tried for the same query only.
-    // Russian context is NOT taken from the query text alone: a Russian query
-    // can return foreign tracks, and the hard language gate must drop them.
-    var total = 0;
-    for (var step = 0; step < sources.length; step++) {
-      final source = sources[step];
+    // Strict cascade: one wave is fed by exactly one service. The first
+    // service that answers is pinned; other services are never mixed into My
+    // Space. Only a real failure moves the wave to the next service in
+    // priority order. Empty answers keep the pinned service for later queries.
+    Future<List<SourceTrack>> search(
+      RecommendationSourceEntry source,
+      String q,
+    ) async {
+      if (_isSlowSource(source.kind)) {
+        final budget = _remainingSlowBudget();
+        if (budget == null) {
+          throw TimeoutException(
+            '${source.kind.name} skipped after the startup deadline',
+          );
+        }
+        return source.source
+            .searchTracks(q, limit: _pageSize, offset: offset)
+            .timeout(budget);
+      }
+      return source.source.searchTracks(q, limit: _pageSize, offset: offset);
+    }
+
+    final active = _activeSource;
+    RecommendationSourceKind? failedKind;
+    if (active != null) {
+      final effectiveQuery = _queryForSource(active.kind, query);
       try {
-        final found = await source.source.searchTracks(
-          query,
-          limit: _pageSize,
-          offset: offset,
+        final found = await search(active, effectiveQuery);
+        if (found.isEmpty) return 0;
+        _executedQueries.add('${active.kind.name}:$effectiveQuery');
+        final added = await _addScored(
+          found,
+          russianContext: state.language == LanguageFilter.ru,
         );
-        total += await _addScored(found, russianContext: false);
-        if (total >= 5) return total;
+        return added;
+      } catch (error) {
+        failedKind = active.kind;
+        _logWarning(
+          'recommendation source ${active.kind.name} failed for query '
+          '"$effectiveQuery" offset=$offset: $error',
+        );
+        _activeSource = null;
+      }
+    }
+
+    for (final source in sources) {
+      // Do not retry the pinned source that just failed in this same call.
+      if (source.kind == failedKind) continue;
+      final effectiveQuery = _queryForSource(source.kind, query);
+      try {
+        final found = await search(source, effectiveQuery);
+        if (found.isEmpty) continue;
+        _executedQueries.add('${source.kind.name}:$effectiveQuery');
+        // Pin the first service that actually answered with tracks. Even when
+        // the current hard filters reject every track, the wave stays on this
+        // service and the next query gets a chance instead of silently mixing.
+        _activeSource = source;
+        _logDebug('recommendation source selected: ${source.kind.name}');
+        final added = await _addScored(
+          found,
+          russianContext: state.language == LanguageFilter.ru,
+        );
+        return added;
       } catch (error) {
         // The source is down: try the next one.
         _logWarning(
-          'source ${source.kind.name} failed for query "$query" '
+          'source ${source.kind.name} failed for query "$effectiveQuery" '
           'offset=$offset: $error',
         );
       }
     }
-    return total;
+    return 0;
   }
 
   Future<void> _buildPlan() async {
@@ -1374,7 +1543,13 @@ final class MySpaceController extends Notifier<MySpaceState> {
     }
     // Radio mixes (RDAMVM...) around liked tracks and chart seeds give
     // similar artists and songs, not a flood of one liked artist.
-    await _preloadRadio(likes, history);
+    // When a fast open source already gave cold-start seeds, start the first
+    // track immediately instead of waiting for radio graphs.
+    final fastColdStart =
+        _seedTracks.isNotEmpty &&
+        (_activeSource?.kind == RecommendationSourceKind.deezer ||
+            _activeSource?.kind == RecommendationSourceKind.rusmp3);
+    if (!fastColdStart) await _preloadRadio(likes, history);
 
     // Taste queries come directly from liked tracks and favorite artists.
     final tasteQueries = <String>[];
@@ -1388,6 +1563,11 @@ final class MySpaceController extends Notifier<MySpaceState> {
     for (final like in likes.take(10)) {
       addQuery('${like.artist} ${like.title}');
       addQuery(like.artist);
+    }
+    if (state.genre.isNotEmpty) {
+      final term = genreQueryTerm(state.genre);
+      addQuery('$term hits');
+      addQuery(term);
     }
     for (final artist in artists) {
       addQuery(artist);
@@ -1488,6 +1668,28 @@ final class MySpaceController extends Notifier<MySpaceState> {
         if (fi < foreign.length) mixed.add(foreign[fi++]);
       }
       _queries = mixed;
+    } else if (state.language == LanguageFilter.foreign) {
+      // A foreign wave must not be driven by Cyrillic queries: the hard
+      // language gate would reject every result. Keep only non-Cyrillic
+      // queries and add a foreign fallback when the taste is fully Russian.
+      final foreign = <String>[...queries, ...skewQueries];
+      if (state.genre.isNotEmpty) {
+        foreign.insert(0, '${genreQueryTerm(state.genre)} hits');
+      }
+      final nonCyrillic = foreign
+          .where((query) => !containsCyrillic(query))
+          .toList();
+      _queries =
+          (nonCyrillic.isEmpty
+                  ? const [
+                      'english music',
+                      'pop hits',
+                      'rock hits',
+                      'electronic hits',
+                    ]
+                  : nonCyrillic)
+              .toList()
+            ..shuffle(math.Random());
     } else {
       _queries = [...queries, ...skewQueries]..shuffle(math.Random());
     }
@@ -1496,8 +1698,9 @@ final class MySpaceController extends Notifier<MySpaceState> {
     _logDebug(
       'plan built: queries=${_queries.length} likes=${likes.length} '
       'history=${history.length} artists=${artists.length} '
-      'mood=${state.mood.name} vocal=${state.vocal.name} '
-      'language=${state.language.name} familiarity=${state.familiarity.name}',
+      'mood=${state.mood.name} genre=${state.genre} '
+      'vocal=${state.vocal.name} language=${state.language.name} '
+      'familiarity=${state.familiarity.name}',
     );
   }
 
@@ -1614,10 +1817,15 @@ final class MySpaceController extends Notifier<MySpaceState> {
       _logWarning('radio sources unavailable: $error');
       return;
     }
-    final seedIds = <String>[];
+    final ytSeedIds = <String>[];
+    final scSeedIds = <String>[];
     void addSeed(String source, String id) {
-      if (source != 'youtube' || id.isEmpty) return;
-      if (!seedIds.contains(id)) seedIds.add(id);
+      if (id.isEmpty) return;
+      if (source == 'youtube') {
+        if (!ytSeedIds.contains(id)) ytSeedIds.add(id);
+      } else if (source == 'soundcloud') {
+        if (!scSeedIds.contains(id)) scSeedIds.add(id);
+      }
     }
 
     for (final like in likes.take(3)) {
@@ -1650,14 +1858,22 @@ final class MySpaceController extends Notifier<MySpaceState> {
     const maxPerSource = 20;
     final russianContext = state.language == LanguageFilter.ru;
 
+    final radioWatch = Stopwatch()..start();
+    Duration radioBudget() {
+      final left = _fastSourceDeadline - radioWatch.elapsed;
+      return left > Duration.zero ? left : Duration.zero;
+    }
+
     Future<int> runSeeds(
       Future<List<SourceTrack>> Function(String seed) loader,
       List<String> seeds,
     ) async {
       var loaded = 0;
       for (final seed in seeds.take(2)) {
+        final budget = radioBudget();
+        if (budget <= Duration.zero) return loaded;
         try {
-          final tracks = await loader(seed).timeout(const Duration(seconds: 4));
+          final tracks = await loader(seed).timeout(budget);
           if (tracks.isEmpty) continue;
           loaded += await _addScored(
             tracks,
@@ -1673,23 +1889,83 @@ final class MySpaceController extends Notifier<MySpaceState> {
       return loaded;
     }
 
-    // Cascade: InnerTube radio -> Piped relatedStreams -> Deezer artist graph.
-    // SoundCloud stays last in the regular search flow.
-    for (final entry in sources) {
+    // Once a source feeds this wave it stays pinned: a fallback graph must
+    // never inject its tracks into a wave recommended by another service.
+    // While YouTube Music/InnerTube is available, only its graph is allowed:
+    // a failed YouTube Music radio must not let Deezer or SoundCloud pre-pin
+    // the wave before search has decided which service works.
+    // Once a source feeds this wave it stays pinned: a fallback graph must
+    // never inject its tracks into a wave recommended by another service.
+    final pinned = _activeSource;
+    final candidates = pinned != null
+        ? sources.where((entry) => entry.kind == pinned.kind).toList()
+        : sources;
+    for (final entry in candidates) {
+      if (radioBudget() <= Duration.zero) return;
+      final seeds = entry.kind == RecommendationSourceKind.soundcloud
+          ? scSeedIds
+          : ytSeedIds;
       var loaded = 0;
-      if (entry.radioLoader != null && seedIds.isNotEmpty) {
-        loaded += await runSeeds(entry.radioLoader!, seedIds);
+      if (entry.radioLoader != null && seeds.isNotEmpty) {
+        loaded += await runSeeds(entry.radioLoader!, seeds);
       }
-      if (loaded == 0 && entry.relatedLoader != null && seedIds.isNotEmpty) {
-        loaded += await runSeeds(entry.relatedLoader!, seedIds);
+      if (loaded == 0 && entry.relatedChainLoader != null && seeds.isNotEmpty) {
+        final budget = radioBudget();
+        if (budget <= Duration.zero) return;
+        try {
+          final tracks = await entry.relatedChainLoader!(seeds.take(5).toList())
+              .timeout(budget);
+          if (tracks.isNotEmpty) {
+            loaded += await _addScored(
+              tracks,
+              russianContext: russianContext,
+              fromRadio: true,
+            );
+          }
+        } catch (error) {
+          _logWarning('related chain failed: $error');
+        }
+      }
+      if (loaded == 0 && entry.relatedLoader != null && seeds.isNotEmpty) {
+        loaded += await runSeeds(entry.relatedLoader!, seeds);
       }
       if (loaded == 0 &&
           entry.artistRadioLoader != null &&
           seedArtists.isNotEmpty) {
         loaded += await runSeeds(entry.artistRadioLoader!, seedArtists);
       }
-      if (loaded > 0) return;
-      if (entry.kind == RecommendationSourceKind.soundcloud) return;
+      // Genre/new/similar sections and radio endpoints. The selected genre
+      // comes first so switching it visibly changes the wave; onboarding
+      // favorite genres only act as a fallback when the user picked no genre.
+      if (entry.genreRadioLoader != null) {
+        final genres = <String>[
+          if (state.genre.isNotEmpty) state.genre,
+          for (final genre in _favoriteGenres)
+            if (genre != state.genre) genre,
+        ];
+        for (final genre in genres.take(2)) {
+          final budget = radioBudget();
+          if (budget <= Duration.zero) return;
+          try {
+            final tracks = await entry.genreRadioLoader!(genre).timeout(budget);
+            if (tracks.isEmpty) continue;
+            loaded += await _addScored(
+              tracks,
+              russianContext: russianContext,
+              fromRadio: true,
+            );
+            if (loaded >= maxPerSource) break;
+          } catch (error) {
+            _logWarning('genre radio failed for $genre: $error');
+          }
+        }
+      }
+      if (loaded > 0) {
+        // A fast source may already be pinned while this graph was loading.
+        _activeSource ??= entry;
+        _logDebug('recommendation graph source: ${entry.kind.name}');
+        return;
+      }
     }
   }
 
@@ -1697,16 +1973,34 @@ final class MySpaceController extends Notifier<MySpaceState> {
     List<SourceTrack> chartTracks = const <SourceTrack>[];
     try {
       final sources = await _ensureSources();
-      for (final entry in sources) {
+      final pinned = _activeSource;
+      final candidates = pinned != null
+          ? sources.where((entry) => entry.kind == pinned.kind).toList()
+          : sources;
+      for (final entry in candidates) {
         final loader = entry.chartLoader;
         if (loader == null) continue;
+        Duration budget;
+        if (_isSlowSource(entry.kind)) {
+          final left = _remainingSlowBudget();
+          if (left == null) continue;
+          budget = left;
+        } else {
+          budget = _fastSourceDeadline;
+        }
         try {
-          chartTracks = await loader();
+          chartTracks = await loader().timeout(budget);
+        } on TimeoutException {
+          _logWarning('chart loader ${entry.kind.name} timed out');
+          chartTracks = const <SourceTrack>[];
         } catch (error) {
           _logWarning('chart loader failed: $error');
           chartTracks = const <SourceTrack>[];
         }
-        if (chartTracks.isNotEmpty) break;
+        if (chartTracks.isNotEmpty) {
+          _activeSource = entry;
+          break;
+        }
       }
     } catch (error) {
       _logWarning('cold start sources unavailable: $error');
@@ -1761,6 +2055,11 @@ final class MySpaceController extends Notifier<MySpaceState> {
       add('$query new releases');
       add('$query official audio');
     }
+    if (state.genre.isNotEmpty) {
+      final term = genreQueryTerm(state.genre);
+      add('$term new 2026');
+      add('$term official audio');
+    }
     for (final genre in _favoriteGenres) {
       add('$genre new 2026');
       add('$genre official audio');
@@ -1813,6 +2112,13 @@ final class MySpaceController extends Notifier<MySpaceState> {
   /// electronic/rock when no genre is chosen): never calm/ambient/piano.
   List<String> _moodQueries() {
     final mood = state.mood;
+    if (state.genre.isNotEmpty) {
+      final term = genreQueryTerm(state.genre);
+      if (mood != Mood.any) {
+        return ['$term ${mood.genre}', '$term hits', '$term mix'];
+      }
+      return ['$term hits', '$term mix', '$term popular'];
+    }
     if (mood != Mood.any) {
       return [mood.genre, '${mood.genre} mix', '${mood.genre} hits'];
     }
@@ -1841,6 +2147,7 @@ final class MySpaceController extends Notifier<MySpaceState> {
 
   void _reset() {
     _tailToken++;
+    _activeSource = null;
     _seen.clear();
     _buffer.clear();
     _accepted.clear();
@@ -1849,6 +2156,7 @@ final class MySpaceController extends Notifier<MySpaceState> {
     _titleCounts.clear();
     _seedTracks.clear();
     _queries = const <String>[];
+    _executedQueries.clear();
     _cursor = 0;
     _expansions = 0;
     _recentArtists.clear();

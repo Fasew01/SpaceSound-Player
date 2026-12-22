@@ -162,7 +162,13 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer> {
                 GestureDetector(
                   behavior: HitTestBehavior.opaque,
                   onTap: () => context.push('/player'),
-                  child: CoverArt(url: track.artworkUrl, size: 64, radius: 14),
+                  child: CoverArt(
+                    url: track.artworkUrl,
+                    artist: track.artist,
+                    title: track.title,
+                    size: 64,
+                    radius: 14,
+                  ),
                 ),
                 const SizedBox(width: 14),
                 Expanded(
@@ -376,6 +382,8 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer> {
             onTap: () => context.push('/player'),
             child: CoverArt(
               url: track.artworkUrl,
+              artist: track.artist,
+              title: track.title,
               size: roomy ? 52 : (narrow ? 36 : 44),
               radius: 10,
             ),
@@ -627,7 +635,7 @@ class _MiniProgressSlot extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final data = ref.watch(
       playbackProvider.select(
-        (s) => (s.position, s.duration, s.processing, s.current != null),
+        (s) => (s.position, s.duration, s.processing, s.displayTrack != null),
       ),
     );
     final duration = data.$2 ?? trackDuration;

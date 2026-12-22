@@ -308,6 +308,10 @@ final class HlsProxy {
     return _ByteRange(start, end);
   }
 
+  /// SoundCloud segment requests are bounded so a stuck CDN connection falls
+  /// over to the next source instead of freezing playback.
+  static const Duration _segmentTimeout = Duration(seconds: 4);
+
   /// Headers that SoundCloud expects on playlist and segment requests.
   static const Map<String, String> _upstreamHeaders = {
     'User-Agent': NetworkLimits.browserUserAgent,
@@ -340,15 +344,31 @@ final class HlsProxy {
 
   Future<void> _serveSegment(HttpRequest request, Uri remote) async {
     final range = request.headers.value(HttpHeaders.rangeHeader);
-    final response = await _dio.get<ResponseBody>(
-      remote.toString(),
-      options: Options(
-        responseType: ResponseType.stream,
-        validateStatus: (status) => status != null,
-        headers: {..._upstreamHeaders, HttpHeaders.rangeHeader: ?range},
-      ),
-    );
-    request.response.statusCode = response.statusCode ?? 200;
+    final response = await _dio
+        .get<ResponseBody>(
+          remote.toString(),
+          options: Options(
+            responseType: ResponseType.stream,
+            validateStatus: (status) => status != null,
+            connectTimeout: _segmentTimeout,
+            receiveTimeout: _segmentTimeout,
+            sendTimeout: _segmentTimeout,
+            headers: {..._upstreamHeaders, HttpHeaders.rangeHeader: ?range},
+          ),
+        )
+        .timeout(_segmentTimeout);
+    final status = response.statusCode ?? 200;
+    if (status >= 400) {
+      try {
+        await response.data?.stream.drain<void>();
+      } catch (_) {
+        // Closing the failed upstream body is best effort.
+      }
+      request.response.statusCode = HttpStatus.badGateway;
+      await request.response.close();
+      return;
+    }
+    request.response.statusCode = status;
     for (final header in const [
       HttpHeaders.contentTypeHeader,
       HttpHeaders.contentLengthHeader,
@@ -358,7 +378,18 @@ final class HlsProxy {
       final value = response.headers.value(header);
       if (value != null) request.response.headers.set(header, value);
     }
-    await request.response.addStream(response.data!.stream);
+    // Forward every chunk as soon as it arrives: waiting for the whole segment
+    // (or for the upstream stream to close) makes the player stall until its
+    // own timeout. `bufferOutput = false` flushes each chunk immediately.
+    request.response.bufferOutput = false;
+    await request.response.flush();
+    final upstream = response.data?.stream;
+    if (upstream != null) {
+      await for (final chunk in upstream) {
+        request.response.add(chunk);
+        await request.response.flush();
+      }
+    }
     await request.response.close();
   }
 

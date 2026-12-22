@@ -71,6 +71,25 @@ void main() {
     expect(headers['Range'], 'bytes=0-0');
   });
 
+  test('RusMp3 streams send browser User-Agent and mirror Referer', () async {
+    final muzofond = StreamProbe.headersFor(
+      Uri.parse('https://dl3s5.muzofond.fm/abc'),
+    );
+    expect(muzofond['User-Agent'], NetworkLimits.browserUserAgent);
+    expect(muzofond['Referer'], 'https://muzofond.fm/');
+    expect(muzofond['Range'], 'bytes=0-0');
+
+    final hitmotop = StreamProbe.headersFor(
+      Uri.parse('https://hitmotop.com/get/123.mp3'),
+    );
+    expect(hitmotop['Referer'], 'https://hitmotop.com/');
+
+    final other = StreamProbe.headersFor(
+      Uri.parse('https://cdn.example/track.mp3'),
+    );
+    expect(other.containsKey('Referer'), isFalse);
+  });
+
   test('rejects a 403 answer and an expired URL', () async {
     final dio = Dio()
       ..httpClientAdapter = _FakeAdapter((options) async {

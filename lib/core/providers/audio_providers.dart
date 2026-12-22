@@ -6,6 +6,7 @@ import 'package:spacesound/core/audio/just_audio_engine.dart';
 import 'package:spacesound/core/audio/media_handler.dart';
 import 'package:spacesound/core/audio/media_kit_engine.dart';
 import 'package:spacesound/core/audio/stream_resolution.dart';
+import 'package:spacesound/core/audio/transition_wake_lock.dart';
 import 'package:spacesound/core/providers/app_providers.dart';
 import 'package:spacesound/core/providers/settings_providers.dart';
 
@@ -86,3 +87,8 @@ void setMediaHandler(MediaHandler? handler) => _mediaHandler = handler;
 
 /// System media handler. `null` until background init completes.
 final mediaHandlerProvider = Provider<MediaHandler?>((ref) => _mediaHandler);
+
+/// Partial wake lock for the short Android track-transition window.
+final transitionWakeLockProvider = Provider<TransitionWakeLock>(
+  (ref) => PlatformTransitionWakeLock(),
+);

@@ -181,4 +181,57 @@ void main() {
     // m4a preferred over webm even at lower bitrate.
     expect(uri.toString(), 'https://cdn/audio.m4a');
   });
+
+  test(
+    'PipedSource chains relatedStreams across seeds with dedupe and filters',
+    () async {
+      final paths = <String>[];
+      Map<String, Object?> item(
+        String id,
+        String title, {
+        int duration = 200,
+      }) => {
+        'type': 'stream',
+        'title': title,
+        'url': 'https://www.youtube.com/watch?v=$id',
+        'uploaderName': 'Artist $id',
+        'duration': duration,
+        'thumbnail': 'https://img/$id.jpg',
+      };
+      final dio = _dioWith(
+        _FakeAdapter((options) async {
+          paths.add(options.uri.path);
+          if (options.uri.path.endsWith('/streams/seed1')) {
+            return _json({
+              'relatedStreams': [
+                item('aaa', 'Normal One'),
+                item('pod', 'Podcast Episode'),
+                item('long', 'Long Mix', duration: 800),
+                item('album', 'Full Album'),
+              ],
+            });
+          }
+          return _json({
+            'relatedStreams': [
+              item('aaa', 'Normal One'),
+              item('bbb', 'Normal Two'),
+            ],
+          });
+        }),
+      );
+      final source = PipedSource(
+        dio: dio,
+        baseUri: Uri.parse('https://piped.example'),
+      );
+
+      final tracks = await source.fetchRelatedChain([
+        'seed1',
+        'seed2',
+      ], limit: 10);
+
+      expect(paths, containsAll(['/streams/seed1', '/streams/seed2']));
+      expect(tracks.map((track) => track.id), ['aaa', 'bbb']);
+      expect(tracks.every((track) => track.source == 'youtube'), isTrue);
+    },
+  );
 }

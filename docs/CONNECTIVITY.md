@@ -88,13 +88,24 @@ Deezer или SoundCloud не ломает отображение профиля
 
 ## RusMp3 и адаптивный выбор источников (v1.6.7)
 
-Резервный источник без VPN — `RusMp3Source`: открытые страницы RusMp3-серверов
-`https://hitmotop.com` (поиск `search?q=...`) и зеркало `https://muzofond.fm`
-(поиск `/search/<query>`). Список зеркал хранится в секции `ru_mp3_mirrors` файла
-`assets/mirrors.json` и сохраняется скриптом `scripts/update_mirrors.py`. Запросы
-идут через общий `Dio` с `NetworkLimits.browserUserAgent`; таймаут на запрос и
-парсинг — 3.5 с, `Content-Type` проверяется на аудио, HTML разбирается в
-`Isolate.run`; любая ошибка или смена вёрстки даёт пустой список.
+Резервный источник без VPN — `RusMp3Source`: зеркало `https://muzofond.fm`
+(поиск `/search/<query>`) и открытые страницы `https://hitmotop.com` (поиск
+`search?q=...`). Список зеркал хранится в секции `ru_mp3_mirrors` файла
+`assets/mirrors.json` и сохраняется скриптом `scripts/update_mirrors.py`.
+Запросы идут через общий `Dio` с `NetworkLimits.browserUserAgent`; общий бюджет
+на все зеркала и парсинг — 3 с, делимый между зеркалами, `Content-Type`
+проверяется на аудио, HTML разбирается в `Isolate.run`; любая ошибка или смена
+вёрстки даёт пустой список.
+
+MP3-потоки `muzofond`/`hitmotop` требуют браузерный `User-Agent` и `Referer`
+(`https://muzofond.fm/` или `https://hitmotop.com/`); `StreamRequestHeaders`
+передаёт их в пробах, в `just_audio` (`AudioSource.uri(headers: ...)`) и в
+`media_kit` (`Media(httpHeaders: ...)`). На Android манифест разрешает cleartext и
+редиректы `https -> http` через `res/xml/network_security_config.xml`. Замер
+22.12.2026 с ПК без VPN: `muzofond.fm/search/Кино Группа крови` — 5 треков,
+`dl3s5.muzofond.fm/...` — HTTP 206, `audio/mpeg`, 32 КБ, сигнатура `ID3`;
+`hitmotop.com` с этого адреса — HTTP 403 и пропускается без ошибки. Повторить
+проверку: `dart tools/probe_rus_mp3.dart`.
 
 Порядок и гонка источников управляются `AdaptiveSourceScorer`: при запуске
 параллельно проверяются YouTube Music (InnerTube), SoundCloud, RusMp3 и Audius
@@ -105,7 +116,7 @@ Deezer или SoundCloud не ломает отображение профиля
 
 | Источник | URL / запрос | Статус замера |
 |---|---|---|
-| RusMp3 | `hitmotop.com/search?q=...`, `muzofond.fm/search/...` | проверяется на живом запросе; замер с устройства без VPN не фиксировался |
+| RusMp3 | `muzofond.fm/search/...`, `hitmotop.com/search?q=...` | 22.12.2026 ПК без VPN: `muzofond` отдал MP3 206 `audio/mpeg`; `hitmotop` — 403, пропущен |
 | YouTube Music | InnerTube `youtubei/v1/player` | прогревается скорером; при `LOGIN_REQUIRED` источник помечается недоступным |
 | SoundCloud | `api-v2.soundcloud.com` + `client_id` | прогревается скорером |
 | Audius | публичные узлы Audius API | прогревается скорером; матчинг по метаданным |
@@ -113,3 +124,20 @@ Deezer или SoundCloud не ломает отображение профиля
 При обрыве потока плеер сохраняет позицию и делает до 2 попыток с нового
 источника; обрыв в первые 3 с после старта или восстановления сразу переводит
 трек в недоступные и включает следующий.
+
+## Живой поиск артистов (v1.7.0)
+
+Экран «Выберите любимых исполнителей» ищет артистов каскадом: YouTube Music
+(InnerTube `search`) → Deezer `https://api.deezer.com/search/artist` → iTunes
+`https://itunes.apple.com/search?entity=musicArtist`. Замер 22.12.2026 с ПК
+владельца (домашняя сеть):
+
+| Дата | Сеть | Источник | Итог | Комментарий |
+|---|---|---|---|---|
+| 2026-12-22 | дом, ПК | `api.deezer.com/search/artist?q=Kanye%20West` | HTTP 200, JSON | возвращает `picture_xl`/`picture_big` |
+| 2026-12-22 | дом, ПК | `itunes.apple.com/search?entity=musicArtist` | HTTP 200, JSON | имена артистов без обложки; фото берётся из `entity=song` |
+| 2026-12-22 | дом, ПК | `music.youtube.com/youtubei/v1/search` | HTTP 200, JSON | channel-элементы `MUSIC_PAGE_TYPE_ARTIST` с фото канала |
+| 2026-12-22 | дом, ПК | `cdn-images.dzcdn.net/.../bb76c2ee.../1000x1000-000000-80-0-0.jpg` (Kanye West) | HTTP 200, image/jpeg | URL закреплён как проверенный для Kanye West |
+
+Deezer и iTunes не требуют VPN и служат резервом, если YouTube Music
+недоступен. Мобильная сеть для этих запросов не проверялась.

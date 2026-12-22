@@ -8,6 +8,34 @@ enum AppLanguage { system, ru, en }
 /// Preferred audio source order.
 enum SourcePriority { auto, youtubeFirst, audiusFirst, soundcloudOnly }
 
+/// Desktop UI scale choice: automatic for 2K/4K widths or a fixed multiplier.
+enum AppUiScale {
+  /// 1.0 below 1600 px, 1.12 at 1600-2199 px, 1.20 at 2200 px and wider.
+  auto,
+
+  /// Fixed 100%.
+  percent100,
+
+  /// Fixed 115%.
+  percent115,
+
+  /// Fixed 130%.
+  percent130,
+}
+
+/// Resolves the effective UI scale multiplier for [scale] at window [width].
+double uiScaleMultiplier(AppUiScale scale, double width) => switch (scale) {
+  AppUiScale.auto =>
+    width >= 2200
+        ? 1.20
+        : width >= 1600
+        ? 1.12
+        : 1.0,
+  AppUiScale.percent100 => 1.0,
+  AppUiScale.percent115 => 1.15,
+  AppUiScale.percent130 => 1.30,
+};
+
 /// Settings that survive a restart (spec 8.7).
 final class AppSettings {
   /// Creates settings with defaults: dark theme, system language, no proxy.
@@ -24,6 +52,7 @@ final class AppSettings {
     this.muted = false,
     this.mobileDataSaver = false,
     this.minimizeToTrayOnClose = true,
+    this.uiScale = AppUiScale.auto,
   });
 
   /// OLED black background.
@@ -63,6 +92,9 @@ final class AppSettings {
   /// quitting. On by default on PC.
   final bool minimizeToTrayOnClose;
 
+  /// Desktop UI scale choice (auto for 2K/4K or a fixed multiplier).
+  final AppUiScale uiScale;
+
   /// Copy with changed fields.
   AppSettings copyWith({
     bool? oled,
@@ -77,6 +109,7 @@ final class AppSettings {
     bool? muted,
     bool? mobileDataSaver,
     bool? minimizeToTrayOnClose,
+    AppUiScale? uiScale,
   }) => AppSettings(
     oled: oled ?? this.oled,
     language: language ?? this.language,
@@ -90,6 +123,7 @@ final class AppSettings {
     muted: muted ?? this.muted,
     mobileDataSaver: mobileDataSaver ?? this.mobileDataSaver,
     minimizeToTrayOnClose: minimizeToTrayOnClose ?? this.minimizeToTrayOnClose,
+    uiScale: uiScale ?? this.uiScale,
   );
 }
 
@@ -119,6 +153,7 @@ final class SettingsRepository {
   static const String _mutedKey = 'player.muted';
   static const String _mobileDataSaverKey = 'settings.mobileDataSaver';
   static const String _minimizeToTrayKey = 'settings.minimizeToTrayOnClose';
+  static const String _uiScaleKey = 'settings.uiScale';
   static const String _adaptiveScorerKey = 'sources.adaptiveScorer';
 
   /// Default volume when nothing is stored yet.
@@ -177,6 +212,10 @@ final class SettingsRepository {
       muted: prefs.getBool(_mutedKey) ?? false,
       mobileDataSaver: prefs.getBool(_mobileDataSaverKey) ?? false,
       minimizeToTrayOnClose: prefs.getBool(_minimizeToTrayKey) ?? true,
+      uiScale: AppUiScale.values.firstWhere(
+        (value) => value.name == prefs.getString(_uiScaleKey),
+        orElse: () => AppUiScale.auto,
+      ),
       language: AppLanguage.values.firstWhere(
         (value) => value.name == prefs.getString(_languageKey),
         orElse: () => AppLanguage.system,
@@ -202,6 +241,7 @@ final class SettingsRepository {
     await prefs.setBool(_mutedKey, settings.muted);
     await prefs.setBool(_mobileDataSaverKey, settings.mobileDataSaver);
     await prefs.setBool(_minimizeToTrayKey, settings.minimizeToTrayOnClose);
+    await prefs.setString(_uiScaleKey, settings.uiScale.name);
     await prefs.setString(_languageKey, settings.language.name);
     await prefs.setString(_proxyKindKey, settings.proxy.kind.name);
     await prefs.setString(_proxyHostKey, settings.proxy.host);

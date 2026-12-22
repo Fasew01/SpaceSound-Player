@@ -98,6 +98,84 @@ final class SoundCloudClient {
     return tracks;
   }
 
+  /// Loads `/tracks/{trackId}/related`, filtering reposts, podcasts and long
+  /// DJ sets.
+  Future<List<SourceTrack>> fetchRelated(
+    String trackId, {
+    int limit = 25,
+  }) async {
+    final id = trackId.trim();
+    if (id.isEmpty) return const <SourceTrack>[];
+    try {
+      final json = await _apiGetAny(
+        '/tracks/$id/related',
+        query: {'limit': '$limit'},
+      );
+      final collection = json is Map
+          ? (json['collection'] ?? json['tracks'])
+          : json;
+      if (collection is! List) return const <SourceTrack>[];
+      return await parseInIsolate(
+        () => parseSoundCloudGraphInIsolate(collection, limit: limit),
+      );
+    } catch (error) {
+      log?.call('soundcloud: related for $trackId failed: $error');
+      return const <SourceTrack>[];
+    }
+  }
+
+  /// Loads a trending genre chart (`/charts?kind=trending&genre=...`).
+  Future<List<SourceTrack>> fetchGenreChart(
+    String genre, {
+    int limit = 25,
+  }) async {
+    final mapped = _mapGenreToSoundCloud(genre);
+    if (mapped == null) return const <SourceTrack>[];
+    try {
+      final json = await _apiGetAny(
+        '/charts',
+        query: {
+          'kind': 'trending',
+          'genre': 'soundcloud:genres:$mapped',
+          'limit': '$limit',
+        },
+      );
+      final collection = json is Map
+          ? (json['collection'] ?? json['tracks'])
+          : json;
+      if (collection is! List) return const <SourceTrack>[];
+      return await parseInIsolate(
+        () => parseSoundCloudGraphInIsolate(
+          collection,
+          limit: limit,
+          chart: true,
+        ),
+      );
+    } catch (error) {
+      log?.call('soundcloud: genre chart $genre failed: $error');
+      return const <SourceTrack>[];
+    }
+  }
+
+  /// Maps an app genre key to a SoundCloud genre slug.
+  static String? _mapGenreToSoundCloud(String genre) {
+    const map = <String, String>{
+      'pop': 'pop',
+      'rock': 'rock',
+      'rap': 'hiphoprap',
+      'electronic': 'electronic',
+      'phonk': 'electronic',
+      'indie': 'indie',
+      'metal': 'metal',
+      'lofi': 'chillout',
+      'classical': 'classical',
+      'rnb': 'r&b',
+    };
+    final key = genre.trim().toLowerCase();
+    if (key.isEmpty) return null;
+    return map[key] ?? key;
+  }
+
   /// Searches public SoundCloud user profiles and returns the first real
   /// avatar URL (placeholders are ignored), used as an artist photo fallback.
   Future<String?> searchUserAvatar(String query) async {
@@ -410,16 +488,18 @@ final class SoundCloudClient {
   /// track.
   Future<Uri> resolvePlayable(
     TrackRef ref, {
-    bool preferProgressive = false,
+    bool preferProgressive = true,
   }) async {
     final stopwatch = Stopwatch()..start();
     final track = await fetchTrack(ref.sourceId);
     var candidates = track.streams();
     if (preferProgressive) {
-      // Windows: plain MP3 first, HLS only as the fallback.
+      // Plain MP3 first on every platform: ExoPlayer plays it directly
+      // without the local HLS bridge; HLS is only the fallback.
       candidates = [
         ...candidates.where((t) => t.isProgressive),
         ...candidates.where((t) => t.isHls),
+        ...candidates.where((t) => !t.isProgressive && !t.isHls),
       ];
     }
     if (candidates.isEmpty) {
@@ -442,6 +522,10 @@ final class SoundCloudClient {
         return uri;
       } catch (error) {
         lastError = error;
+        log?.call(
+          'soundcloud: playable ${ref.sourceId} '
+          '${transcoding.protocol}/${transcoding.preset} failed: $error',
+        );
       }
     }
     throw lastError ?? StateError('SoundCloud stream unavailable');
@@ -638,6 +722,51 @@ final class SoundCloudClient {
     }
     return data;
   }
+}
+
+/// Top-level isolate parser for a related-tracks or genre-chart collection.
+///
+/// Drops podcasts, reposts, previews and long DJ sets/mixes. Deduplicates ids
+/// and caps one uploader to four tracks per page.
+List<SourceTrack> parseSoundCloudGraphInIsolate(
+  List collection, {
+  int limit = 25,
+  bool chart = false,
+}) {
+  final seenIds = <String>{};
+  final profileCounts = <String, int>{};
+  final tracks = <SourceTrack>[];
+  final longMix = RegExp(
+    r'\b(dj\s*set|live\s*set|podcast|mixtape|full\s*album|megamix)\b',
+  );
+  for (final raw in collection) {
+    if (tracks.length >= limit) break;
+    var map = raw;
+    if (chart && raw is Map && raw['track'] is Map) {
+      map = raw['track'];
+    }
+    if (map is! Map) continue;
+    final track = SoundCloudTrack.tryParse(map.cast<String, dynamic>());
+    if (track == null) continue;
+    final parsed = track.toSourceTrack();
+    if (parsed.isPreview || isNonMusicTrack(parsed)) continue;
+    if (parsed.isCompilation) continue;
+    if (parsed.duration != null &&
+        parsed.duration! > const Duration(minutes: 12)) {
+      continue;
+    }
+    final text = '${parsed.title} ${parsed.artist} ${parsed.description ?? ''}'
+        .toLowerCase();
+    if (longMix.hasMatch(text)) continue;
+    if (RegExp(r'\brepost\b').hasMatch(text)) continue;
+    if (!seenIds.add(parsed.id)) continue;
+    final profile = parsed.artist.trim().toLowerCase();
+    final count = profileCounts[profile] ?? 0;
+    if (profile.isNotEmpty && count >= 4) continue;
+    profileCounts[profile] = count + 1;
+    tracks.add(parsed);
+  }
+  return tracks;
 }
 
 /// Top-level isolate parser for a `collection` array of SoundCloud tracks.

@@ -30,7 +30,7 @@ class SettingsScreen extends ConsumerWidget {
         children: [
           Center(
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 980),
+              constraints: const BoxConstraints(maxWidth: 1440),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -92,6 +92,42 @@ class SettingsScreen extends ConsumerWidget {
                           selected: {settings.language},
                           onSelectionChanged: (value) =>
                               notifier.setLanguage(value.first),
+                        ),
+                      ),
+                    ),
+                  ),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.zoom_in_rounded),
+                    title: Text(l10n.settingsUiScale),
+                    subtitle: Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: _SettingsSegments(
+                        child: SegmentedButton<AppUiScale>(
+                          key: const ValueKey('settings_ui_scale'),
+                          showSelectedIcon: false,
+                          style: _segmentStyle,
+                          segments: [
+                            ButtonSegment(
+                              value: AppUiScale.auto,
+                              label: _SegmentLabel(l10n.uiScaleAuto),
+                            ),
+                            ButtonSegment(
+                              value: AppUiScale.percent100,
+                              label: _SegmentLabel(l10n.uiScale100),
+                            ),
+                            ButtonSegment(
+                              value: AppUiScale.percent115,
+                              label: _SegmentLabel(l10n.uiScale115),
+                            ),
+                            ButtonSegment(
+                              value: AppUiScale.percent130,
+                              label: _SegmentLabel(l10n.uiScale130),
+                            ),
+                          ],
+                          selected: {settings.uiScale},
+                          onSelectionChanged: (value) =>
+                              notifier.setUiScale(value.first),
                         ),
                       ),
                     ),
@@ -318,40 +354,43 @@ class _PreferencesSectionState extends ConsumerState<_PreferencesSection> {
     final dislikedArtists =
         ref.watch(dislikedArtistsProvider).value ?? const <DislikedArtist>[];
     final dislikeCount = dislikes.length + dislikedArtists.length;
-    return Container(
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
+    return Material(
+      color: colors.surfaceContainerLow,
+      shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: colors.outlineVariant.withValues(alpha: 0.4)),
+        side: BorderSide(color: colors.outlineVariant.withValues(alpha: 0.4)),
       ),
-      padding: const EdgeInsets.fromLTRB(10, 10, 10, 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          SegmentedButton<bool>(
-            showSelectedIcon: false,
-            segments: [
-              ButtonSegment(
-                value: true,
-                label: Text('${l10n.settingsLikedArtists} (${liked.length})'),
-              ),
-              ButtonSegment(
-                value: false,
-                label: Text('${l10n.settingsDislikes} ($dislikeCount)'),
-              ),
-            ],
-            selected: {_showLikes},
-            onSelectionChanged: (value) =>
-                setState(() => _showLikes = value.first),
-          ),
-          const SizedBox(height: 8),
-          SizedBox(
-            height: 230,
-            child: _showLikes
-                ? _buildLiked(liked, l10n, colors)
-                : _buildDisliked(dislikes, dislikedArtists, l10n, colors),
-          ),
-        ],
+      clipBehavior: Clip.antiAlias,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(10, 10, 10, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SegmentedButton<bool>(
+              showSelectedIcon: false,
+              segments: [
+                ButtonSegment(
+                  value: true,
+                  label: Text('${l10n.settingsLikedArtists} (${liked.length})'),
+                ),
+                ButtonSegment(
+                  value: false,
+                  label: Text('${l10n.settingsDislikes} ($dislikeCount)'),
+                ),
+              ],
+              selected: {_showLikes},
+              onSelectionChanged: (value) =>
+                  setState(() => _showLikes = value.first),
+            ),
+            const SizedBox(height: 8),
+            SizedBox(
+              height: 230,
+              child: _showLikes
+                  ? _buildLiked(liked, l10n, colors)
+                  : _buildDisliked(dislikes, dislikedArtists, l10n, colors),
+            ),
+          ],
+        ),
       ),
     );
   }

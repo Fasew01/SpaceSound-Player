@@ -22,10 +22,13 @@ class AppLogger {
       '${logDirectory.path}${Platform.pathSeparator}latest.log';
 
   /// Creates the logger and prepares the log folder.
+  ///
+  /// On Android the log lives in the app-specific external folder
+  /// (`Android/data/<package>/files/logs/latest.log`). Any file manager or a
+  /// PC over USB can read it without root. Other platforms keep the logs in
+  /// the private application support folder.
   static Future<AppLogger> create() async {
-    final supportDir = await getApplicationSupportDirectory();
-    final logDir = Directory('${supportDir.path}${Platform.pathSeparator}logs');
-    await logDir.create(recursive: true);
+    final logDir = await _prepareLogDirectory();
 
     final fileOutput = AdvancedFileOutput(
       path: logDir.path,
@@ -50,6 +53,27 @@ class AppLogger {
 
     await logger.init;
     return AppLogger._(logger, logDir);
+  }
+
+  static Future<Directory> _prepareLogDirectory() async {
+    if (Platform.isAndroid) {
+      try {
+        final external = await getExternalStorageDirectory();
+        if (external != null) {
+          final dir = Directory(
+            '${external.path}${Platform.pathSeparator}logs',
+          );
+          await dir.create(recursive: true);
+          return dir;
+        }
+      } catch (_) {
+        // External storage can be unavailable; fall back to private storage.
+      }
+    }
+    final supportDir = await getApplicationSupportDirectory();
+    final dir = Directory('${supportDir.path}${Platform.pathSeparator}logs');
+    await dir.create(recursive: true);
+    return dir;
   }
 
   /// Fine-grained diagnostic message.

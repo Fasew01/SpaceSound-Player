@@ -69,6 +69,8 @@ class QueueBottomSheet extends ConsumerWidget {
                     selected: i == currentIndex,
                     leading: CoverArt(
                       url: tracks[i].artworkUrl,
+                      artist: tracks[i].artist,
+                      title: tracks[i].title,
                       size: 40,
                       radius: 8,
                     ),
@@ -207,25 +209,21 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                   ],
                 ),
               )
-            : AnimatedSwitcher(
-                duration: Motion.slow,
-                switchInCurve: Motion.spring,
-                switchOutCurve: Motion.settle,
-                child: SafeArea(
-                  top: true,
-                  bottom: true,
-                  key: ValueKey(track.id),
-                  child: SizedBox(
-                    width: double.infinity,
-                    height: double.infinity,
-                    child: _narrowLayout(
-                      context,
-                      track,
-                      state,
-                      notifier,
-                      colors,
-                      l10n,
-                    ),
+            : SafeArea(
+                top: true,
+                bottom: true,
+                // No track key and no switcher: a track change must update
+                // the screen in place instead of unmounting and remounting it.
+                child: SizedBox(
+                  width: double.infinity,
+                  height: double.infinity,
+                  child: _narrowLayout(
+                    context,
+                    track,
+                    state,
+                    notifier,
+                    colors,
+                    l10n,
                   ),
                 ),
               ),
@@ -451,6 +449,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                     return Center(
                       child: CoverArt(
                         url: track.artworkUrl,
+                        artist: track.artist,
+                        title: track.title,
                         size: side,
                         radius: 24,
                         memCacheWidth: 512,
@@ -783,6 +783,8 @@ class _HoverCoverState extends State<_HoverCover> {
                 borderRadius: radius,
                 child: CoverArt(
                   url: widget.track.artworkUrl,
+                  artist: widget.track.artist,
+                  title: widget.track.title,
                   size: widget.size,
                   radius: 0,
                   memCacheWidth: 512,

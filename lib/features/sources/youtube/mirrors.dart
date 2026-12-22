@@ -43,8 +43,9 @@ final class MirrorsConfig {
       Uri.parse('https://api.codetabs.com/v1/proxy?quest='),
     ],
     ruMp3Mirrors: [
-      Uri.parse('https://hitmotop.com'),
       Uri.parse('https://muzofond.fm'),
+      Uri.parse('https://hitmotop.com'),
+      Uri.parse('https://muzika.fun'),
     ],
   );
 

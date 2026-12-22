@@ -58,7 +58,152 @@ final class _ScriptedSource implements MusicSource {
       Uri.parse('https://cdn.example/${ref.sourceId}.mp3');
 }
 
+final class _FailFirstSource implements MusicSource {
+  _FailFirstSource(this.failingIds);
+
+  final Set<String> failingIds;
+  final List<String> resolved = <String>[];
+
+  @override
+  Future<List<SourceTrack>> searchTracks(
+    String query, {
+    int limit = 25,
+    int offset = 0,
+    CancelToken? cancelToken,
+  }) async => const [
+    SourceTrack(
+      source: 'soundcloud',
+      id: 'go-plus-top',
+      title: 'One More Time',
+      artist: 'Daft Punk',
+      duration: Duration(seconds: 320),
+    ),
+    SourceTrack(
+      source: 'soundcloud',
+      id: 'go-plus-second',
+      title: 'One More Time',
+      artist: 'Daft Punk',
+      duration: Duration(seconds: 320),
+    ),
+    SourceTrack(
+      source: 'soundcloud',
+      id: 'plain-third',
+      title: 'One More Time',
+      artist: 'Daft Punk',
+      duration: Duration(seconds: 320),
+    ),
+  ];
+
+  @override
+  Future<Uri> resolveStream(TrackRef ref) async {
+    resolved.add(ref.sourceId);
+    if (failingIds.contains(ref.sourceId)) {
+      throw StateError('No playable stream for ${ref.sourceId}');
+    }
+    return Uri.parse('https://cdn.example/${ref.sourceId}.mp3');
+  }
+}
+
 void main() {
+  test(
+    'resolvePlayable prefers progressive over HLS on every platform',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('spacesound_sc_test');
+      addTearDown(() => dir.delete(recursive: true));
+      final store = ClientIdStore(directory: () async => dir);
+      await store.write('d' * 32);
+
+      final requested = <String>[];
+      final dio = Dio()
+        ..httpClientAdapter = _Adapter((options) async {
+          requested.add(options.uri.toString());
+          if (options.uri.path == '/tracks/123') {
+            return ResponseBody.fromString(
+              jsonEncode({
+                'id': 123,
+                'title': 'One More Time',
+                'duration': 320000,
+                'policy': 'ALLOW',
+                'streamable': true,
+                'user': {'username': 'Daft Punk'},
+                'media': {
+                  'transcodings': [
+                    {
+                      'format': {'protocol': 'hls', 'mime_type': 'audio/mpeg'},
+                      'preset': 'aac_160k',
+                      'url': 'https://api-v2.soundcloud.com/media/hls-160k',
+                    },
+                    {
+                      'format': {
+                        'protocol': 'progressive',
+                        'mime_type': 'audio/mpeg',
+                      },
+                      'preset': 'mp3_1_0',
+                      'url': 'https://api-v2.soundcloud.com/media/progressive',
+                    },
+                  ],
+                },
+              }),
+              200,
+              headers: {
+                Headers.contentTypeHeader: ['application/json'],
+              },
+            );
+          }
+          if (options.uri.path == '/media/progressive') {
+            return ResponseBody.fromString(
+              jsonEncode({'url': 'https://cdn.example/progressive.mp3'}),
+              200,
+              headers: {
+                Headers.contentTypeHeader: ['application/json'],
+              },
+            );
+          }
+          if (options.uri.path == '/media/hls-160k') {
+            return ResponseBody.fromString(
+              jsonEncode({'url': 'https://cdn.example/stream.m3u8'}),
+              200,
+              headers: {
+                Headers.contentTypeHeader: ['application/json'],
+              },
+            );
+          }
+          return ResponseBody.fromString('', 404);
+        });
+      final client = SoundCloudClient(dio: dio, store: store);
+
+      final uri = await client.resolvePlayable(
+        const TrackRef(source: 'soundcloud', sourceId: '123'),
+      );
+
+      expect(uri.toString(), 'https://cdn.example/progressive.mp3');
+      final mediaRequests = requested
+          .where((url) => url.contains('/media/'))
+          .toList();
+      expect(mediaRequests, hasLength(1));
+      expect(mediaRequests.single, contains('/media/progressive'));
+    },
+  );
+
+  test(
+    'SoundCloud match tries the next candidates when a stream fails',
+    () async {
+      final source = _FailFirstSource({'go-plus-top', 'go-plus-second'});
+      final matcher = SoundCloudMatchSource(soundCloud: source);
+      final uri = await matcher.resolveStream(
+        const TrackRef(
+          source: 'youtube',
+          sourceId: 'yt-1',
+          title: 'One More Time',
+          artist: 'Daft Punk',
+          duration: Duration(seconds: 320),
+        ),
+      );
+      expect(uri.toString(), 'https://cdn.example/plain-third.mp3');
+      expect(source.resolved, ['go-plus-top', 'go-plus-second', 'plain-third']);
+    },
+  );
+
   test(
     'SoundCloud falls back to a proxy mirror on a connection timeout',
     () async {
@@ -225,5 +370,75 @@ void main() {
       ),
     );
     expect(source.queries, hasLength(1));
+  });
+
+  test('SoundCloud related and genre chart use native endpoints', () async {
+    final dir = await Directory.systemTemp.createTemp('spacesound_sc_graph');
+    addTearDown(() => dir.delete(recursive: true));
+    final store = ClientIdStore(directory: () async => dir);
+    await store.write('c' * 32);
+
+    final requested = <Uri>[];
+    Map<String, Object?> raw(int id, String title, {int duration = 205000}) => {
+      'id': id,
+      'title': title,
+      'duration': duration,
+      'policy': 'ALLOW',
+      'streamable': true,
+      'user': {'username': 'Artist $id'},
+    };
+    final dio = Dio()
+      ..httpClientAdapter = _Adapter((options) async {
+        requested.add(options.uri);
+        if (options.uri.host != 'api-v2.soundcloud.com') {
+          return ResponseBody.fromString('', 404);
+        }
+        if (options.uri.path == '/tracks/99/related') {
+          return ResponseBody.fromString(
+            jsonEncode({
+              'collection': [
+                raw(7, 'Related Track'),
+                raw(8, 'Podcast Episode'),
+                raw(9, 'Long Set', duration: 900000),
+              ],
+            }),
+            200,
+            headers: {
+              Headers.contentTypeHeader: ['application/json'],
+            },
+          );
+        }
+        if (options.uri.path == '/charts') {
+          return ResponseBody.fromString(
+            jsonEncode({
+              'collection': [
+                {'track': raw(10, 'Chart Track')},
+                {'track': raw(11, 'DJ Set', duration: 900000)},
+              ],
+            }),
+            200,
+            headers: {
+              Headers.contentTypeHeader: ['application/json'],
+            },
+          );
+        }
+        return ResponseBody.fromString('', 404);
+      });
+    final client = SoundCloudClient(dio: dio, store: store);
+
+    final related = await client.fetchRelated('99', limit: 5);
+    final chart = await client.fetchGenreChart('electronic', limit: 5);
+
+    expect(related.map((track) => track.id), ['7']);
+    expect(chart.map((track) => track.id), ['10']);
+    final relatedUri = requested.firstWhere(
+      (uri) => uri.path == '/tracks/99/related',
+    );
+    expect(relatedUri.queryParameters['limit'], '5');
+    expect(relatedUri.queryParameters['client_id'], 'c' * 32);
+    final chartUri = requested.firstWhere((uri) => uri.path == '/charts');
+    expect(chartUri.queryParameters['kind'], 'trending');
+    expect(chartUri.queryParameters['genre'], 'soundcloud:genres:electronic');
+    expect(chartUri.queryParameters['limit'], '5');
   });
 }
