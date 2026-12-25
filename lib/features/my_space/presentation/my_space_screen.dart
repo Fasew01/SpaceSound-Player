@@ -516,6 +516,7 @@ class _MySpaceScreenState extends ConsumerState<MySpaceScreen>
                                 Mood.focus => l10n.moodFocus,
                                 Mood.night => l10n.moodNight,
                                 Mood.drive => l10n.mySpaceDrive,
+                                Mood.sleep => l10n.moodSleep,
                               };
                               return _NeonChip(
                                 label: label,
@@ -630,6 +631,8 @@ Color _accentColor(Mood mood) {
     case Mood.sad:
     case Mood.night:
       return const Color(0xFFB388FF);
+    case Mood.sleep:
+      return const Color(0xFF7C9CFF);
   }
 }
 

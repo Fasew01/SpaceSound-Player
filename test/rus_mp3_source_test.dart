@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -87,40 +88,226 @@ void main() {
       );
     });
 
-    test('pickMatch respects ±6 second duration tolerance', () {
+    test(
+      'pickMatch prefers an original within 12 seconds, then a clean original',
+      () {
+        const tracks = [
+          RusMp3Track(
+            title: 'Some Song',
+            artist: 'Some Artist',
+            streamUrl: 'https://cdn.example/wrong.mp3',
+            duration: Duration(minutes: 5, seconds: 30),
+          ),
+          RusMp3Track(
+            title: 'Some Song',
+            artist: 'Some Artist',
+            streamUrl: 'https://cdn.example/right.mp3',
+            duration: Duration(seconds: 283),
+          ),
+        ];
+        final match = RusMp3Parser.pickMatch(
+          tracks,
+          title: 'Some Song',
+          artist: 'Some Artist',
+          duration: const Duration(minutes: 4, seconds: 45),
+        );
+        expect(match?.streamUrl, 'https://cdn.example/right.mp3');
+
+        // No exact-duration original: Level 2 still returns a clean original
+        // instead of failing the search.
+        final fallback = RusMp3Parser.pickMatch(
+          tracks,
+          title: 'Some Song',
+          artist: 'Some Artist',
+          duration: const Duration(minutes: 7),
+        );
+        expect(fallback?.streamUrl, 'https://cdn.example/wrong.mp3');
+      },
+    );
+
+    test('pickMatch accepts exactly 12 seconds and prefers it over 13', () {
       const tracks = [
         RusMp3Track(
-          title: 'Группа крови',
-          artist: 'Кино',
-          streamUrl: 'https://cdn.example/wrong.mp3',
-          duration: Duration(minutes: 5, seconds: 30),
+          title: 'Some Song',
+          artist: 'Some Artist',
+          streamUrl: 'https://cdn.example/delta13.mp3',
+          duration: Duration(seconds: 253),
         ),
         RusMp3Track(
-          title: 'Группа крови',
-          artist: 'Кино',
-          streamUrl: 'https://cdn.example/right.mp3',
-          duration: Duration(seconds: 283),
+          title: 'Some Song',
+          artist: 'Some Artist',
+          streamUrl: 'https://cdn.example/delta12.mp3',
+          duration: Duration(seconds: 252),
         ),
       ];
       final match = RusMp3Parser.pickMatch(
         tracks,
-        title: 'Группа крови',
-        artist: 'Кино',
-        duration: const Duration(minutes: 4, seconds: 45),
+        title: 'Some Song',
+        artist: 'Some Artist',
+        duration: const Duration(minutes: 4),
       );
-      expect(match?.streamUrl, 'https://cdn.example/right.mp3');
+      expect(match?.streamUrl, 'https://cdn.example/delta12.mp3');
+    });
+
+    test('pickMatch uses a remix only when no clean original exists', () {
+      const tracks = [
+        RusMp3Track(
+          title: 'Some Song (Remix)',
+          artist: 'Some Artist',
+          streamUrl: 'https://cdn.example/remix.mp3',
+          duration: Duration(minutes: 4),
+        ),
+        RusMp3Track(
+          title: 'Some Song',
+          artist: 'Some Artist',
+          streamUrl: 'https://cdn.example/original.mp3',
+          duration: Duration(minutes: 6),
+        ),
+      ];
+      final clean = RusMp3Parser.pickMatch(
+        tracks,
+        title: 'Some Song',
+        artist: 'Some Artist',
+        duration: const Duration(minutes: 4),
+      );
+      expect(clean?.streamUrl, 'https://cdn.example/original.mp3');
+
+      // Level 3: variants are allowed when Levels 1 and 2 are empty.
+      const variantsOnly = [
+        RusMp3Track(
+          title: 'Some Song (Remix)',
+          artist: 'Some Artist',
+          streamUrl: 'https://cdn.example/remix.mp3',
+          duration: Duration(minutes: 4),
+        ),
+        RusMp3Track(
+          title: 'Some Song (Live)',
+          artist: 'Some Artist',
+          streamUrl: 'https://cdn.example/live.mp3',
+          duration: Duration(minutes: 4),
+        ),
+      ];
+      final remix = RusMp3Parser.pickMatch(
+        variantsOnly,
+        title: 'Some Song',
+        artist: 'Some Artist',
+        duration: const Duration(minutes: 4),
+      );
+      expect(remix?.streamUrl, 'https://cdn.example/remix.mp3');
+    });
+
+    test('pickMatch treats a searched variant word as allowed', () {
+      const tracks = [
+        RusMp3Track(
+          title: 'Some Song',
+          artist: 'Some Artist',
+          streamUrl: 'https://cdn.example/original.mp3',
+          duration: Duration(minutes: 4),
+        ),
+        RusMp3Track(
+          title: 'Some Song Remix',
+          artist: 'Some Artist',
+          streamUrl: 'https://cdn.example/remix.mp3',
+          duration: Duration(minutes: 4),
+        ),
+      ];
+      final remix = RusMp3Parser.pickMatch(
+        tracks,
+        title: 'Some Song Remix',
+        artist: 'Some Artist',
+        duration: const Duration(minutes: 4),
+      );
+      expect(remix?.streamUrl, 'https://cdn.example/remix.mp3');
+    });
+
+    test('pickMatch rejects another song for a self-titled track', () {
+      const tracks = [
+        RusMp3Track(
+          title: 'Нервы - Батареи',
+          artist: 'Нервы',
+          streamUrl: 'https://cdn.example/batteries.mp3',
+          duration: Duration(seconds: 190),
+        ),
+        RusMp3Track(
+          title: 'Нервы',
+          artist: 'Нервы',
+          streamUrl: 'https://cdn.example/self.mp3',
+          duration: Duration(seconds: 190),
+        ),
+      ];
+      final match = RusMp3Parser.pickMatch(
+        tracks,
+        title: 'Нервы',
+        artist: 'Нервы',
+        duration: const Duration(seconds: 190),
+      );
+      expect(match?.streamUrl, 'https://cdn.example/self.mp3');
       expect(
         RusMp3Parser.pickMatch(
-          tracks,
-          title: 'Группа крови',
-          artist: 'Кино',
-          duration: const Duration(minutes: 7),
+          const [
+            RusMp3Track(
+              title: 'Нервы - Батареи',
+              artist: 'Нервы',
+              streamUrl: 'https://cdn.example/batteries.mp3',
+              duration: Duration(seconds: 190),
+            ),
+          ],
+          title: 'Нервы',
+          artist: 'Нервы',
+          duration: const Duration(seconds: 190),
         ),
         isNull,
       );
     });
-  });
 
+    test('pickMatch drops AI covers and parodies to Level 3', () {
+      const tracks = [
+        RusMp3Track(
+          title: 'Наш город (Нейро-кавер)',
+          artist: 'Some Artist',
+          streamUrl: 'https://cdn.example/neuro.mp3',
+          duration: Duration(minutes: 4),
+        ),
+        RusMp3Track(
+          title: 'Наш город (AI Cover)',
+          artist: 'Some Artist',
+          streamUrl: 'https://cdn.example/ai.mp3',
+          duration: Duration(minutes: 4),
+        ),
+      ];
+      // Both are parodies, so the first one stays as the last resort.
+      final fallback = RusMp3Parser.pickBestMatch(
+        tracks,
+        title: 'Наш город',
+        artist: 'Some Artist',
+        duration: const Duration(minutes: 4),
+      );
+      expect(fallback?.level, 3);
+      expect(fallback?.track.streamUrl, 'https://cdn.example/neuro.mp3');
+
+      // A clean studio original always wins over AI reworks.
+      final clean = RusMp3Parser.pickMatch(
+        const [
+          RusMp3Track(
+            title: 'Наш город (Suno AI)',
+            artist: 'Some Artist',
+            streamUrl: 'https://cdn.example/suno.mp3',
+            duration: Duration(minutes: 4),
+          ),
+          RusMp3Track(
+            title: 'Наш город',
+            artist: 'Some Artist',
+            streamUrl: 'https://cdn.example/original.mp3',
+            duration: Duration(minutes: 4),
+          ),
+        ],
+        title: 'Наш город',
+        artist: 'Some Artist',
+        duration: const Duration(minutes: 4),
+      );
+      expect(clean?.streamUrl, 'https://cdn.example/original.mp3');
+    });
+  });
   group('RusMp3Source isolation', () {
     test('transliterates a Latin Russian title back to Cyrillic', () {
       expect(transliterateLatinToCyrillic("Znaesh' Li Ty"), 'Знаешь ли ты');
@@ -207,9 +394,11 @@ void main() {
       expect(hosts.where((host) => host == 'hitmotop.com').length, 1);
       expect(hosts.where((host) => host == 'muzofond.fm').length, 2);
     });
-    test('muzofond is the first default mirror', () {
-      expect(RusMp3Source.defaultMirrors.first.host, 'muzofond.fm');
-      expect(RusMp3Source(dio: Dio()).mirrors.first.host, 'muzofond.fm');
+    test('stable mirrors go before muzofond', () {
+      expect(RusMp3Source.defaultMirrors.first.host, 'hitmotop.com');
+      expect(RusMp3Source.defaultMirrors[1].host, 'w1.muzika.fun');
+      expect(RusMp3Source.defaultMirrors.last.host, 'muzofond.fm');
+      expect(RusMp3Source(dio: Dio()).mirrors.first.host, 'hitmotop.com');
     });
 
     test('search request sends full browser navigation headers', () async {
@@ -229,14 +418,14 @@ void main() {
       expect(headers['Upgrade-Insecure-Requests'], '1');
       expect(headers['Accept'], contains('text/html'));
       expect(headers['Accept-Language'], contains('ru-RU'));
-      expect(headers['Referer'], 'https://muzofond.fm/');
+      expect(headers['Referer'], 'https://hitmotop.com/');
     });
 
     test('a 403 on the first mirrors falls back to muzika', () async {
       final requestedHosts = <String>[];
       final adapter = _FakeAdapter((options) async {
         requestedHosts.add(options.uri.host);
-        if (options.uri.host == 'muzika.fun') {
+        if (options.uri.host.contains('muzika.fun')) {
           return _html('''
 <li class="item " data-id="1" data-artist="Кино" data-title="Группа крови"
     data-duration="283">
@@ -258,7 +447,7 @@ void main() {
         timeout: const Duration(seconds: 2),
       );
       final tracks = await source.searchTracks('Кино Группа крови');
-      expect(requestedHosts, ['muzofond.fm', 'hitmotop.com', 'muzika.fun']);
+      expect(requestedHosts, ['hitmotop.com', 'w1.muzika.fun']);
       expect(tracks, hasLength(1));
       expect(tracks.single.artist, 'Кино');
       expect(tracks.single.title, 'Группа крови');
@@ -297,6 +486,130 @@ void main() {
       expect(redirected.host, 'muzika.fun');
       expect(redirected.pathSegments.first, 'playlist');
       expect(redirected.pathSegments.last, 'Кино - Группа крови');
+    });
+
+    test('both Russian mirrors encode Cyrillic query exactly once', () async {
+      const query = 'Кристонко Дитинство';
+      final requested = <String>[];
+      final adapter = _FakeAdapter((options) async {
+        requested.add(options.uri.toString());
+        if (options.uri.host == 'muzofond.fm') {
+          return _html('<html></html>');
+        }
+        return _html('''
+<a data-mp3="https://muzofond.fm/a.mp3" data-artist="Кристонко"
+   data-song="Дитинство" data-duration="3:20">Кристонко - Дитинство</a>
+''');
+      });
+      final source = RusMp3Source(
+        dio: Dio()..httpClientAdapter = adapter,
+        mirrors: [
+          Uri.parse('https://muzofond.fm'),
+          Uri.parse('https://w1.muzika.fun'),
+        ],
+      );
+      final tracks = await source.searchTracks(query);
+      expect(tracks, hasLength(1));
+      expect(requested, hasLength(2));
+      final encoded = Uri.encodeComponent(query);
+      expect(requested.first, endsWith('/music/$encoded'));
+      expect(requested.last, endsWith('/poisk/$encoded'));
+      expect(
+        requested.last,
+        contains('%D0%9A%D1%80%D0%B8%D1%81%D1%82%D0%BE%D0%BD%D0%BA%D0%BE'),
+      );
+      expect(requested.every((url) => !url.contains('%25')), isTrue);
+      expect(requested.every((url) => !url.contains('%C3%90')), isTrue);
+    });
+
+    test('muzofond /music path is Cyrillic-encoded exactly once', () async {
+      final requested = <String>[];
+      final adapter = _FakeAdapter((options) async {
+        requested.add(options.uri.toString());
+        return _html('''
+<a data-mp3="https://muzofond.fm/a.mp3" data-artist="Кино"
+   data-song="Группа крови" data-duration="4:45">Кино - Группа крови</a>
+''');
+      });
+      final source = RusMp3Source(
+        dio: Dio()..httpClientAdapter = adapter,
+        mirrors: [Uri.parse('https://muzofond.fm')],
+      );
+      final tracks = await source.searchTracks('Кино - Группа крови');
+      expect(tracks, hasLength(1));
+      final encoded = Uri.encodeComponent('Кино - Группа крови');
+      expect(requested.single, endsWith('/music/$encoded'));
+      expect(requested.single, isNot(contains('%25')));
+    });
+
+    test('raw UTF-8 Location header is repaired and encoded once', () async {
+      const target = '/music/Кристонко Дитинство';
+      // Headers are Latin-1 strings; a server sending UTF-8 bytes arrives as
+      // mojibake. The redirect handler must recover the Cyrillic text and let
+      // Uri encode it once, never `%C3%90...`.
+      final mojibake = latin1.decode(utf8.encode(target));
+      final requested = <String>[];
+      final adapter = _FakeAdapter((options) async {
+        requested.add(options.uri.toString());
+        if (requested.length == 1) {
+          return ResponseBody.fromString(
+            '',
+            301,
+            headers: {
+              'location': [mojibake],
+            },
+          );
+        }
+        return _html('''
+<a data-mp3="https://muzofond.fm/a.mp3" data-artist="Кристонко"
+   data-song="Дитинство" data-duration="3:20">Кристонко - Дитинство</a>
+''');
+      });
+      final source = RusMp3Source(
+        dio: Dio()..httpClientAdapter = adapter,
+        mirrors: [Uri.parse('https://muzofond.fm')],
+      );
+
+      final tracks = await source.searchTracks('Кристонко Дитинство');
+      expect(tracks, hasLength(1));
+      expect(requested, hasLength(2));
+      final followUp = Uri.parse(requested.last);
+      expect(Uri.decodeComponent(followUp.path), target);
+      expect(
+        followUp.toString(),
+        endsWith('/music/${Uri.encodeComponent('Кристонко Дитинство')}'),
+      );
+      expect(requested.last, isNot(contains('%C3%90')));
+      expect(requested.last, isNot(contains('%25')));
+    });
+
+    test('already-encoded redirect Location is not double-encoded', () async {
+      final requested = <String>[];
+      final adapter = _FakeAdapter((options) async {
+        requested.add(options.uri.toString());
+        if (requested.length == 1) {
+          return ResponseBody.fromString(
+            '',
+            301,
+            headers: {
+              'location': ['/music/%D0%9A%D0%B8%D0%BD%D0%BE'],
+            },
+          );
+        }
+        return _html('''
+<a data-mp3="https://muzofond.fm/a.mp3" data-artist="Кино"
+   data-song="Группа крови" data-duration="4:45">Кино - Группа крови</a>
+''');
+      });
+      final source = RusMp3Source(
+        dio: Dio()..httpClientAdapter = adapter,
+        mirrors: [Uri.parse('https://muzofond.fm')],
+      );
+      final tracks = await source.searchTracks('Кино');
+      expect(tracks, hasLength(1));
+      expect(requested, hasLength(2));
+      expect(requested.last, isNot(contains('%25')));
+      expect(requested.last, endsWith('/music/%D0%9A%D0%B8%D0%BD%D0%BE'));
     });
 
     test('a stalled first mirror leaves time for the second mirror', () async {
@@ -364,7 +677,7 @@ void main() {
       expect(tracks, hasLength(1));
       expect(tracks.single.source, RusMp3Source.sourceName);
       expect(tracks.single.id, 'https://hitmotop.com/a.mp3');
-      expect(adapter.requests.first.uri.host, 'muzofond.fm');
+      expect(adapter.requests.first.uri.host, 'hitmotop.com');
     });
 
     test('timeout returns an empty list and leaks no exception', () async {

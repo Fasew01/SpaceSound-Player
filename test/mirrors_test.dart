@@ -76,6 +76,41 @@ void main() {
     expect(MirrorsConfig.tryParse('[]'), isNull);
   });
 
+  test('drops plain http and local or private mirror hosts', () {
+    final config = MirrorsConfig.tryParse('''
+    {
+      "schema_version": 1,
+      "piped": [
+        "https://piped.example",
+        "http://piped.plain.example",
+        "https://localhost",
+        "https://127.0.0.1",
+        "https://0.0.0.0",
+        "https://10.1.2.3",
+        "https://192.168.1.10",
+        "https://172.16.0.5",
+        "https://172.31.9.9",
+        "https://169.254.1.1",
+        "https://[::1]",
+        "file:///etc/passwd",
+        "https://172.32.0.5"
+      ]
+    }
+    ''');
+
+    expect(config, isNotNull);
+    expect(config!.piped.map((uri) => uri.host), [
+      'piped.example',
+      '172.32.0.5',
+    ]);
+    expect(MirrorsConfig.isSafeMirrorHost('piped.example'), isTrue);
+    expect(MirrorsConfig.isSafeMirrorHost('localhost'), isFalse);
+    expect(MirrorsConfig.isSafeMirrorHost('127.0.0.1'), isFalse);
+    expect(MirrorsConfig.isSafeMirrorHost('10.0.0.1'), isFalse);
+    expect(MirrorsConfig.isSafeMirrorHost('172.20.0.1'), isFalse);
+    expect(MirrorsConfig.isSafeMirrorHost('192.168.0.1'), isFalse);
+  });
+
   test('parses SoundCloud proxy prefixes and exposes defaults', () {
     final config = MirrorsConfig.tryParse('''
     {

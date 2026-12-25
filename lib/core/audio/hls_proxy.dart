@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:spacesound/core/audio/hls_playlist.dart';
 import 'package:spacesound/core/config/network_limits.dart';
+import 'package:spacesound/core/network/host_cooldown.dart';
 
 /// Local bridge for HLS streams (spec 4.5).
 ///
@@ -18,12 +19,19 @@ import 'package:spacesound/core/config/network_limits.dart';
 ///   bytes arrive instead of waiting for the whole track. The merged file is
 ///   cached for later plays and served with HTTP Range support.
 final class HlsProxy {
-  HlsProxy._(this._server, this._dio, this._log, this._cacheDirectory);
+  HlsProxy._(
+    this._server,
+    this._dio,
+    this._log,
+    this._cacheDirectory,
+    this._cooldowns,
+  );
 
   final HttpServer _server;
   final Dio _dio;
   final void Function(String message)? _log;
   final Directory _cacheDirectory;
+  final HostCooldownRegistry _cooldowns;
 
   /// Progressive downloads in flight, keyed by stream cache key.
   final Map<String, _ProgressiveStream> _streams =
@@ -34,6 +42,7 @@ final class HlsProxy {
     required Dio dio,
     void Function(String message)? log,
     Directory? cacheDirectory,
+    HostCooldownRegistry? cooldowns,
   }) async {
     final cache =
         cacheDirectory ??
@@ -44,7 +53,13 @@ final class HlsProxy {
       // A missing cache only costs a fresh download.
     }
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-    final proxy = HlsProxy._(server, dio, log, cache);
+    final proxy = HlsProxy._(
+      server,
+      dio,
+      log,
+      cache,
+      cooldowns ?? soundCloudHostCooldown,
+    );
     server.listen(proxy._handle);
     unawaited(proxy._trimCache());
     log?.call('hls bridge on 127.0.0.1:${server.port}');
@@ -133,6 +148,7 @@ final class HlsProxy {
       dio: _dio,
       log: _log,
       trimCache: _trimCache,
+      cooldowns: _cooldowns,
     );
     _streams[key] = stream;
     unawaited(
@@ -320,7 +336,7 @@ final class HlsProxy {
   };
 
   Future<void> _servePlaylist(HttpRequest request, Uri remote) async {
-    final body = await _fetchPlaylist(_dio, remote);
+    final body = await _fetchPlaylist(_dio, remote, cooldowns: _cooldowns);
     final rewritten = rewritePlaylist(
       playlist: body.text,
       base: body.base,
@@ -343,20 +359,29 @@ final class HlsProxy {
   }
 
   Future<void> _serveSegment(HttpRequest request, Uri remote) async {
+    if (_cooldowns.isCoolingUri(remote)) {
+      throw StateError('HLS host ${remote.host} is in cooldown');
+    }
     final range = request.headers.value(HttpHeaders.rangeHeader);
-    final response = await _dio
-        .get<ResponseBody>(
-          remote.toString(),
-          options: Options(
-            responseType: ResponseType.stream,
-            validateStatus: (status) => status != null,
-            connectTimeout: _segmentTimeout,
-            receiveTimeout: _segmentTimeout,
-            sendTimeout: _segmentTimeout,
-            headers: {..._upstreamHeaders, HttpHeaders.rangeHeader: ?range},
-          ),
-        )
-        .timeout(_segmentTimeout);
+    final Response<ResponseBody> response;
+    try {
+      response = await _dio
+          .get<ResponseBody>(
+            remote.toString(),
+            options: Options(
+              responseType: ResponseType.stream,
+              validateStatus: (status) => status != null,
+              connectTimeout: _segmentTimeout,
+              receiveTimeout: _segmentTimeout,
+              sendTimeout: _segmentTimeout,
+              headers: {..._upstreamHeaders, HttpHeaders.rangeHeader: ?range},
+            ),
+          )
+          .timeout(_segmentTimeout);
+    } catch (error) {
+      _markTimeout(error, remote, _cooldowns, _log);
+      rethrow;
+    }
     final status = response.statusCode ?? 200;
     if (status >= 400) {
       try {
@@ -385,9 +410,14 @@ final class HlsProxy {
     await request.response.flush();
     final upstream = response.data?.stream;
     if (upstream != null) {
-      await for (final chunk in upstream) {
-        request.response.add(chunk);
-        await request.response.flush();
+      try {
+        await for (final chunk in upstream) {
+          request.response.add(chunk);
+          await request.response.flush();
+        }
+      } catch (error) {
+        _markTimeout(error, remote, _cooldowns, _log);
+        rethrow;
       }
     }
     await request.response.close();
@@ -397,24 +427,54 @@ final class HlsProxy {
     Dio dio,
     Uri remote, {
     CancelToken? cancelToken,
+    HostCooldownRegistry? cooldowns,
   }) async {
-    final body = await dio
-        .get<String>(
-          remote.toString(),
-          cancelToken: cancelToken,
-          options: Options(
-            responseType: ResponseType.plain,
-            receiveTimeout: const Duration(seconds: 4),
-            sendTimeout: const Duration(seconds: 4),
-            headers: {
-              ..._upstreamHeaders,
-              'Accept':
-                  'application/vnd.apple.mpegurl,application/x-mpegURL,*/*',
-            },
-          ),
-        )
-        .timeout(const Duration(seconds: 4));
-    return (text: body.data ?? '', base: _finalUri(body, remote));
+    if (cooldowns != null && cooldowns.isCoolingUri(remote)) {
+      throw StateError('HLS host ${remote.host} is in cooldown');
+    }
+    try {
+      final body = await dio
+          .get<String>(
+            remote.toString(),
+            cancelToken: cancelToken,
+            options: Options(
+              responseType: ResponseType.plain,
+              receiveTimeout: const Duration(seconds: 4),
+              sendTimeout: const Duration(seconds: 4),
+              headers: {
+                ..._upstreamHeaders,
+                'Accept':
+                    'application/vnd.apple.mpegurl,application/x-mpegURL,*/*',
+              },
+            ),
+          )
+          .timeout(const Duration(seconds: 4));
+      return (text: body.data ?? '', base: _finalUri(body, remote));
+    } catch (error) {
+      _markTimeout(error, remote, cooldowns, null);
+      rethrow;
+    }
+  }
+
+  /// Puts [uri]'s host in cooldown after a receive timeout.
+  static void _markTimeout(
+    Object error,
+    Uri uri,
+    HostCooldownRegistry? cooldowns,
+    void Function(String message)? log,
+  ) {
+    if (cooldowns == null) return;
+    final isTimeout =
+        error is TimeoutException ||
+        (error is DioException &&
+            (error.type == DioExceptionType.receiveTimeout ||
+                error.type == DioExceptionType.transformTimeout));
+    if (!isTimeout) return;
+    cooldowns.markUri(uri);
+    log?.call(
+      'hls bridge: ${uri.host} receiveTimeout, cooling '
+      '${HostCooldownRegistry.defaultCooldown.inMinutes} min',
+    );
   }
 
   /// Fetches one segment, with one retry for a flaky connection.
@@ -422,7 +482,11 @@ final class HlsProxy {
     Dio dio,
     Uri uri, {
     CancelToken? cancelToken,
+    HostCooldownRegistry? cooldowns,
   }) async {
+    if (cooldowns != null && cooldowns.isCoolingUri(uri)) {
+      throw StateError('HLS host ${uri.host} is in cooldown');
+    }
     Object? lastError;
     for (var attempt = 0; attempt < 2; attempt++) {
       if (cancelToken?.isCancelled ?? false) {
@@ -448,6 +512,8 @@ final class HlsProxy {
         lastError = StateError('segment HTTP ${response.statusCode}');
       } catch (error) {
         lastError = error;
+        _markTimeout(error, uri, cooldowns, null);
+        if (cooldowns != null && cooldowns.isCoolingUri(uri)) rethrow;
       }
     }
     throw lastError ?? StateError('segment unavailable');
@@ -519,6 +585,7 @@ final class _ProgressiveStream {
     required this.dio,
     required this.log,
     required this.trimCache,
+    required this.cooldowns,
   }) : part = File('${target.path}.part');
 
   final String key;
@@ -528,6 +595,7 @@ final class _ProgressiveStream {
   final Dio dio;
   final void Function(String message)? log;
   final Future<void> Function({File? keep}) trimCache;
+  final HostCooldownRegistry cooldowns;
 
   final List<int> _data = <int>[];
   final List<Completer<void>> _waiters = <Completer<void>>[];
@@ -596,6 +664,7 @@ final class _ProgressiveStream {
         dio,
         playlist,
         cancelToken: _cancelToken,
+        cooldowns: cooldowns,
       );
       if (_cancelled) throw StateError('HLS stream cancelled');
       if (body.text.trim().isEmpty) {
@@ -622,7 +691,12 @@ final class _ProgressiveStream {
 
       if (init != null) {
         await append(
-          await HlsProxy._fetchBytes(dio, init, cancelToken: _cancelToken),
+          await HlsProxy._fetchBytes(
+            dio,
+            init,
+            cancelToken: _cancelToken,
+            cooldowns: cooldowns,
+          ),
         );
       }
       final pending = <int, Future<List<int>>>{};
@@ -636,6 +710,7 @@ final class _ProgressiveStream {
             dio,
             segments[submitted],
             cancelToken: _cancelToken,
+            cooldowns: cooldowns,
           );
           pending[submitted] = future;
           // Observe errors immediately so a later failed segment is never an

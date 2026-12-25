@@ -237,7 +237,10 @@ final class LikedArtistsRepository {
 
   final AppDatabase _db;
 
-  static String _keyOf(String name) => normalizeForMatch(name);
+  static String _keyOf(String name) => favoriteArtistKey(name);
+
+  static Set<String> _keysOf(String name) =>
+      <String>{favoriteArtistKey(name), normalizeForMatch(name)}..remove('');
 
   /// Adds or removes the artist like and clears a dislike of the same artist.
   /// Returns the new state.
@@ -251,7 +254,10 @@ final class LikedArtistsRepository {
     if (key.isEmpty || display.isEmpty) return false;
     await (_db.delete(
       _db.dislikedArtists,
-    )..where((row) => row.key.equals(key))).go();
+    )..where((row) => row.key.isIn(_keysOf(name)))).go();
+    await (_db.delete(
+      _db.likedArtists,
+    )..where((row) => row.key.isIn(_keysOf(name)))).go();
     await _db
         .into(_db.likedArtists)
         .insertOnConflictUpdate(
@@ -264,22 +270,41 @@ final class LikedArtistsRepository {
     return true;
   }
 
+  /// Adds the artist like without toggling it off when it already exists.
+  Future<void> add(String name) async {
+    final key = _keyOf(name);
+    final display = name.trim();
+    if (key.isEmpty || display.isEmpty || await isLiked(name)) return;
+    await (_db.delete(
+      _db.dislikedArtists,
+    )..where((row) => row.key.isIn(_keysOf(name)))).go();
+    await _db
+        .into(_db.likedArtists)
+        .insertOnConflictUpdate(
+          LikedArtistsCompanion.insert(
+            key: key,
+            name: display,
+            likedAt: DateTime.now(),
+          ),
+        );
+  }
+
   /// Removes the artist like.
   Future<void> remove(String name) async {
-    final key = _keyOf(name);
-    if (key.isEmpty) return;
+    final keys = _keysOf(name);
+    if (keys.isEmpty) return;
     await (_db.delete(
       _db.likedArtists,
-    )..where((row) => row.key.equals(key))).go();
+    )..where((row) => row.key.isIn(keys))).go();
   }
 
   /// `true` when [name] is a liked artist.
   Future<bool> isLiked(String name) async {
-    final key = _keyOf(name);
-    if (key.isEmpty) return false;
+    final keys = _keysOf(name);
+    if (keys.isEmpty) return false;
     final row =
         await (_db.select(_db.likedArtists)
-              ..where((row) => row.key.equals(key))
+              ..where((row) => row.key.isIn(keys))
               ..limit(1))
             .getSingleOrNull();
     return row != null;
@@ -298,7 +323,10 @@ final class DislikedArtistsRepository {
 
   final AppDatabase _db;
 
-  static String _keyOf(String name) => normalizeForMatch(name);
+  static String _keyOf(String name) => favoriteArtistKey(name);
+
+  static Set<String> _keysOf(String name) =>
+      <String>{favoriteArtistKey(name), normalizeForMatch(name)}..remove('');
 
   /// Adds or removes the artist dislike and clears a like of the same artist.
   /// Returns the new state.
@@ -312,7 +340,10 @@ final class DislikedArtistsRepository {
     if (key.isEmpty || display.isEmpty) return false;
     await (_db.delete(
       _db.likedArtists,
-    )..where((row) => row.key.equals(key))).go();
+    )..where((row) => row.key.isIn(_keysOf(name)))).go();
+    await (_db.delete(
+      _db.dislikedArtists,
+    )..where((row) => row.key.isIn(_keysOf(name)))).go();
     await _db
         .into(_db.dislikedArtists)
         .insertOnConflictUpdate(
@@ -327,20 +358,20 @@ final class DislikedArtistsRepository {
 
   /// Removes the artist dislike.
   Future<void> remove(String name) async {
-    final key = _keyOf(name);
-    if (key.isEmpty) return;
+    final keys = _keysOf(name);
+    if (keys.isEmpty) return;
     await (_db.delete(
       _db.dislikedArtists,
-    )..where((row) => row.key.equals(key))).go();
+    )..where((row) => row.key.isIn(keys))).go();
   }
 
   /// `true` when [name] is a disliked artist.
   Future<bool> isDisliked(String name) async {
-    final key = _keyOf(name);
-    if (key.isEmpty) return false;
+    final keys = _keysOf(name);
+    if (keys.isEmpty) return false;
     final row =
         await (_db.select(_db.dislikedArtists)
-              ..where((row) => row.key.equals(key))
+              ..where((row) => row.key.isIn(keys))
               ..limit(1))
             .getSingleOrNull();
     return row != null;

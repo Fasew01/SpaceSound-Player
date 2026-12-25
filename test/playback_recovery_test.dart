@@ -202,6 +202,73 @@ void main() {
     });
   });
 
+  group('Buffering grace', () {
+    test(
+      'a started track gets a quiet seek retry instead of skipping at once',
+      () async {
+        final resolved = <String>[];
+        Future<ResolvedStream> resolver(
+          TrackRef ref, {
+          Set<String> exclude = const <String>{},
+        }) async {
+          final source = exclude.contains('youtube') ? 'rusmp3' : 'youtube';
+          resolved.add(source);
+          return ResolvedStream(
+            uri: Uri.parse('https://$source.example/${ref.sourceId}.mp3'),
+            source: source,
+          );
+        }
+
+        final container = make(resolver: resolver);
+        final controller = container.read(playbackProvider.notifier);
+        await controller.playAll(_queue);
+        await _until(() => container.read(playbackProvider).playing);
+        // The track is already audible; emit a transient buffering error.
+        engine.position.add(const Duration(milliseconds: 1200));
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        engine.errors.add(StateError('buffering stalled'));
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+
+        // No instant skip to the next track.
+        final state = container.read(playbackProvider);
+        expect(state.current?.id, '1');
+        expect(state.playing, isTrue);
+        expect(engine.loaded, hasLength(1));
+        expect(resolved, ['youtube']);
+
+        await _until(() => engine.seeks.isNotEmpty);
+        expect(engine.seeks.last, const Duration(milliseconds: 1200));
+        expect(container.read(playbackProvider).current?.id, '1');
+        await controller.shutdown();
+      },
+    );
+
+    test('a fatal 404 error skips the started track immediately', () async {
+      Future<ResolvedStream> resolver(
+        TrackRef ref, {
+        Set<String> exclude = const <String>{},
+      }) async => ResolvedStream(
+        uri: Uri.parse('https://youtube.example/${ref.sourceId}.mp3'),
+        source: 'youtube',
+      );
+
+      final container = make(resolver: resolver);
+      final controller = container.read(playbackProvider.notifier);
+      await controller.playAll(_queue);
+      await _until(() => container.read(playbackProvider).playing);
+      engine.position.add(const Duration(milliseconds: 1200));
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      engine.errors.add(StateError('HTTP 404 Not Found'));
+      await _until(
+        () =>
+            container.read(playbackProvider).current?.id == '2' &&
+            engine.loaded.length >= 2,
+      );
+      expect(container.read(playbackProvider).current?.id, '2');
+      expect(engine.seeks, isEmpty);
+    });
+  });
+
   group('Start watchdog', () {
     test('a source that does not start in 3 seconds is replaced', () async {
       engine.silentPlay = true;

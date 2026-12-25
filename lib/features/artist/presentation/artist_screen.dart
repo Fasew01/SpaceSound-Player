@@ -6,6 +6,7 @@ import 'package:spacesound/core/db/app_database.dart';
 import 'package:spacesound/core/i18n/generated/app_localizations.dart';
 import 'package:spacesound/core/providers/db_providers.dart';
 import 'package:spacesound/features/artist/presentation/artist_providers.dart';
+import 'package:spacesound/features/artist/presentation/favorite_artists.dart';
 import 'package:spacesound/features/my_space/domain/release_metadata.dart';
 import 'package:spacesound/features/my_space/domain/track_fingerprint.dart';
 import 'package:spacesound/features/my_space/presentation/my_space_controller.dart';
@@ -14,19 +15,6 @@ import 'package:spacesound/features/sources/models/source_track.dart';
 import 'package:spacesound/shared/utils/track_count_format.dart';
 import 'package:spacesound/shared/widgets/artist_link.dart';
 import 'package:spacesound/shared/widgets/cover_art.dart';
-
-/// `true` when a stored artist name and a page name share at least one artist.
-bool _matchesArtistName(String stored, String target) {
-  final left = artistKeysOf(stored);
-  final right = artistKeysOf(target);
-  if (left.isEmpty || right.isEmpty) return false;
-  for (final one in left) {
-    for (final other in right) {
-      if (one == other) return true;
-    }
-  }
-  return false;
-}
 
 /// Artist page: header, actions, popular tracks and releases.
 class ArtistScreen extends ConsumerWidget {
@@ -265,24 +253,8 @@ class _ArtistContent extends ConsumerWidget {
   ) async {
     final name = data.name.trim();
     if (name.isEmpty) return;
-    final repo = ref.read(likedArtistsRepositoryProvider);
-    final bool nextLiked;
-    if (currentlyLiked) {
-      await repo.remove(name);
-      nextLiked = false;
-    } else {
-      nextLiked = await repo.toggle(name);
-    }
+    await toggleFavoriteArtist(ref, name);
     if (!context.mounted) return;
-    ref.invalidate(likedArtistsProvider);
-    ref.invalidate(dislikedArtistsProvider);
-    try {
-      await ref
-          .read(mySpaceProvider.notifier)
-          .handleArtistLike(name, liked: nextLiked);
-    } catch (_) {
-      // Recommendations may be unavailable in isolated widget tests.
-    }
   }
 
   Future<void> _toggleDislike(
@@ -301,6 +273,9 @@ class _ArtistContent extends ConsumerWidget {
       nextDisliked = await repo.toggle(name);
     }
     if (!context.mounted) return;
+    if (nextDisliked) {
+      syncFavoriteArtistSetting(ref, name, liked: false);
+    }
     ref.invalidate(likedArtistsProvider);
     ref.invalidate(dislikedArtistsProvider);
     try {
@@ -320,13 +295,13 @@ class _ArtistContent extends ConsumerWidget {
         ref.watch(dislikedArtistsProvider).value ?? const <DislikedArtist>[];
     final liked = likedRows.any(
       (row) =>
-          _matchesArtistName(row.name, data.name) ||
-          _matchesArtistName(row.key, data.name),
+          favoriteArtistNamesMatch(row.name, data.name) ||
+          favoriteArtistNamesMatch(row.key, data.name),
     );
     final disliked = dislikedRows.any(
       (row) =>
-          _matchesArtistName(row.name, data.name) ||
-          _matchesArtistName(row.key, data.name),
+          favoriteArtistNamesMatch(row.name, data.name) ||
+          favoriteArtistNamesMatch(row.key, data.name),
     );
     return LayoutBuilder(
       builder: (context, constraints) {

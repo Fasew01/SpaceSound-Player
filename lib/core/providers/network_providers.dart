@@ -314,14 +314,50 @@ final sourcedPlaybackResolverProvider = Provider<SourcedStreamResolver>((ref) {
         final source = await attempt.load().timeout(
           NetworkLimits.sourceInitTimeout,
         );
-        final uri = await source.resolveStream(track).timeout(attempt.timeout);
+        Uri uri;
+        var isVariant = false;
+        var isPreview = false;
+        var isHls = false;
+        var isExactMatch = true;
+        if (source is RusMp3Source) {
+          final resolved = await source
+              .resolveStreamInfo(track)
+              .timeout(attempt.timeout);
+          uri = resolved.uri;
+          isVariant = resolved.variant;
+          // Only an exact level 1 hit may beat a SoundCloud HLS bridge.
+          isExactMatch = resolved.level == 1;
+        } else if (source is DetailedStreamSource) {
+          // SoundCloud reports a 30-second Go+ fragment and an HLS bridge here,
+          // so a stable full track can still win the race.
+          final resolved = await (source as DetailedStreamSource)
+              .resolveStreamDetails(track)
+              .timeout(attempt.timeout);
+          uri = resolved.uri;
+          isPreview = resolved.isPreview;
+          isHls = resolved.isHls;
+        } else if (source is PreviewAwareStreamSource) {
+          // SoundCloud reports a 30-second Go+ fragment here, so a full track
+          // from another source can still win the race.
+          final resolved = await (source as PreviewAwareStreamSource)
+              .resolveStreamInfo(track)
+              .timeout(attempt.timeout);
+          uri = resolved.uri;
+          isPreview = resolved.isPreview;
+        } else {
+          uri = await source.resolveStream(track).timeout(attempt.timeout);
+        }
         if (uri.scheme.isEmpty || (uri.host.isEmpty && uri.scheme != 'file')) {
           throw StateError('Empty stream URL from ${attempt.name}');
         }
         _log(
           ref,
           'resolve $label ${attempt.name} OK in '
-          '${stopwatch.elapsedMilliseconds} ms',
+          '${stopwatch.elapsedMilliseconds} ms'
+          '${isVariant ? ' (Level 3 variant)' : ''}'
+          '${isPreview ? ' (30s preview)' : ''}'
+          '${isHls ? ' (HLS bridge, held)' : ''}'
+          '${isExactMatch ? '' : ' (metadata match, not exact)'}',
         );
         if (attempt.name == 'youtube') {
           scorer.reportStreamAvailability(
@@ -330,7 +366,14 @@ final sourcedPlaybackResolverProvider = Provider<SourcedStreamResolver>((ref) {
             latencyMs: stopwatch.elapsedMilliseconds,
           );
         }
-        return ResolvedStream(uri: uri, source: attempt.name);
+        return ResolvedStream(
+          uri: uri,
+          source: attempt.name,
+          isVariant: isVariant,
+          isPreview: isPreview,
+          isHls: isHls,
+          isExactMatch: isExactMatch,
+        );
       } catch (error) {
         _log(
           ref,
@@ -372,18 +415,60 @@ final sourcedPlaybackResolverProvider = Provider<SourcedStreamResolver>((ref) {
       var pending = attempts.length;
       Timer? timer;
       var backupsStarted = false;
+      ResolvedStream? variantFallback;
+      ResolvedStream? previewFallback;
+      // A SoundCloud HLS bridge can stall mid-stream. It never ends the race
+      // while a stable source is still trying, so an exact RusMp3 level 1 hit
+      // or YouTube audio wins over it.
+      ResolvedStream? hlsFallback;
+      // A metadata match that is not exact (RusMp3 level 2). It beats an HLS
+      // bridge, so it is held only while a SoundCloud HLS answer is pending.
+      ResolvedStream? weakFallback;
+      var soundCloudHlsPending = attempts.any(
+        (attempt) => attempt.name == 'soundcloud',
+      );
 
-      void onOk(ResolvedStream stream) {
-        if (completer.isCompleted) return;
+      void win(ResolvedStream stream) {
         timer?.cancel();
+        timer = null;
         completer.complete(stream);
       }
 
-      void onFail(Object error, StackTrace stack) {
-        lastError = error;
-        lastStack = stack;
-        pending--;
-        if (pending == 0 && !completer.isCompleted) {
+      void finish() {
+        if (completer.isCompleted || pending > 0) return;
+        timer?.cancel();
+        timer = null;
+        // A 30-second Go+ preview is the very last option: a full track from
+        // any source, an HLS bridge and even a Level 3 variant win over it.
+        if (hlsFallback != null) {
+          _log(
+            ref,
+            'resolve $label race: no stable source answered, using '
+            'HLS bridge from ${hlsFallback!.source}',
+          );
+          completer.complete(hlsFallback);
+        } else if (weakFallback != null) {
+          _log(
+            ref,
+            'resolve $label race: using metadata match from '
+            '${weakFallback!.source}',
+          );
+          completer.complete(weakFallback);
+        } else if (variantFallback != null) {
+          _log(
+            ref,
+            'resolve $label race: clean sources failed, using '
+            'Level 3 variant from ${variantFallback!.source}',
+          );
+          completer.complete(variantFallback);
+        } else if (previewFallback != null) {
+          _log(
+            ref,
+            'resolve $label race: only a 30s preview was found, using it '
+            'from ${previewFallback!.source}',
+          );
+          completer.complete(previewFallback);
+        } else {
           completer.completeError(lastError!, lastStack);
         }
       }
@@ -392,10 +477,73 @@ final sourcedPlaybackResolverProvider = Provider<SourcedStreamResolver>((ref) {
       void launch(_StreamAttempt attempt, {bool primary = false}) {
         unawaited(
           runAttempt(attempt).then(
-            onOk,
+            (stream) {
+              if (completer.isCompleted) return;
+              pending--;
+              if (attempt.name == 'soundcloud') soundCloudHlsPending = false;
+              if (stream.isVariant) {
+                // A remix/cover (Level 3) must never end the race while a
+                // clean source can still answer. Hold it and wait until every
+                // clean attempt has failed before falling back to it.
+                variantFallback = stream;
+                if (!backupsStarted) startBackups();
+                finish();
+                return;
+              }
+              if (stream.isPreview) {
+                // A 30-second Go+ fragment never ends the race: keep it as
+                // the last fallback and let RusMp3/YouTube answer first.
+                previewFallback ??= stream;
+                if (!backupsStarted) startBackups();
+                finish();
+                return;
+              }
+              if (stream.isHls) {
+                // Hold the unstable SoundCloud HLS bridge: a stable or exact
+                // stream from another source still wins.
+                hlsFallback ??= stream;
+                if (!backupsStarted) startBackups();
+                if (weakFallback != null) {
+                  win(hlsFallback!);
+                  return;
+                }
+                finish();
+                return;
+              }
+              if (!stream.isExactMatch) {
+                // A metadata match with another duration only wins when no HLS
+                // bridge and no stable stream answered.
+                weakFallback ??= stream;
+                final hls = hlsFallback;
+                if (hls != null) {
+                  win(hls);
+                  return;
+                }
+                if (!soundCloudHlsPending) {
+                  win(weakFallback!);
+                  return;
+                }
+                finish();
+                return;
+              }
+              win(stream);
+            },
             onError: (Object error, StackTrace stack) {
-              onFail(error, stack);
+              if (completer.isCompleted) return;
+              pending--;
+              lastError = error;
+              lastStack = stack;
+              if (attempt.name == 'soundcloud') soundCloudHlsPending = false;
+              final weak = weakFallback;
+              if (weak != null &&
+                  hlsFallback == null &&
+                  !soundCloudHlsPending) {
+                // No HLS bridge can answer now: the metadata match wins.
+                win(weak);
+                return;
+              }
               if (primary) startBackups();
+              finish();
             },
           ),
         );
@@ -412,7 +560,15 @@ final sourcedPlaybackResolverProvider = Provider<SourcedStreamResolver>((ref) {
       };
 
       launch(attempts.first, primary: true);
-      timer = Timer(NetworkLimits.priorityHeadStart, startBackups);
+      // The first track after launch has no source statistics yet: a blocked
+      // YouTube would otherwise hold the sound for its full timeout. Start
+      // every attempt together and keep the winner.
+      final coldStart =
+          scorerState.lastChecked == null && scorerState.statuses.isEmpty;
+      final headStart = coldStart
+          ? NetworkLimits.coldStartHeadStart
+          : NetworkLimits.priorityHeadStart;
+      timer = Timer(headStart, startBackups);
       return completer.future;
     }
 
@@ -490,6 +646,8 @@ final sourcedPlaybackResolverProvider = Provider<SourcedStreamResolver>((ref) {
               soundCloud,
               NetworkLimits.soundCloudResolveTimeout,
             );
+            // The match source would resolve the same dead track id again.
+            break;
           }
           add(
             'soundcloud-match',

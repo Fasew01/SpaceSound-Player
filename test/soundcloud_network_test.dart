@@ -58,6 +58,40 @@ final class _ScriptedSource implements MusicSource {
       Uri.parse('https://cdn.example/${ref.sourceId}.mp3');
 }
 
+final class _DelayedSource implements MusicSource {
+  _DelayedSource(this.tracks, {required this.failingIds});
+
+  final List<SourceTrack> tracks;
+  final Set<String> failingIds;
+  final List<String> resolved = <String>[];
+  int active = 0;
+  int maxActive = 0;
+
+  @override
+  Future<List<SourceTrack>> searchTracks(
+    String query, {
+    int limit = 25,
+    int offset = 0,
+    CancelToken? cancelToken,
+  }) async => tracks;
+
+  @override
+  Future<Uri> resolveStream(TrackRef ref) async {
+    resolved.add(ref.sourceId);
+    active++;
+    if (active > maxActive) maxActive = active;
+    try {
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+      if (failingIds.contains(ref.sourceId)) {
+        throw StateError('No playable stream for ${ref.sourceId}');
+      }
+      return Uri.parse('https://cf-media.sndcdn.com/${ref.sourceId}.mp3');
+    } finally {
+      active--;
+    }
+  }
+}
+
 final class _FailFirstSource implements MusicSource {
   _FailFirstSource(this.failingIds);
 
@@ -203,6 +237,51 @@ void main() {
       expect(source.resolved, ['go-plus-top', 'go-plus-second', 'plain-third']);
     },
   );
+
+  test('SoundCloud match resolves top 3 candidates in parallel', () async {
+    final source = _DelayedSource(
+      const [
+        SourceTrack(
+          source: 'soundcloud',
+          id: 'dead-hls-1',
+          title: 'One More Time',
+          artist: 'Daft Punk',
+          duration: Duration(seconds: 320),
+        ),
+        SourceTrack(
+          source: 'soundcloud',
+          id: 'dead-hls-2',
+          title: 'One More Time',
+          artist: 'Daft Punk',
+          duration: Duration(seconds: 320),
+        ),
+        SourceTrack(
+          source: 'soundcloud',
+          id: 'good-progressive',
+          title: 'One More Time',
+          artist: 'Daft Punk',
+          duration: Duration(seconds: 320),
+        ),
+      ],
+      failingIds: {'dead-hls-1', 'dead-hls-2'},
+    );
+    final matcher = SoundCloudMatchSource(soundCloud: source);
+    final stopwatch = Stopwatch()..start();
+    final uri = await matcher.resolveStream(
+      const TrackRef(
+        source: 'youtube',
+        sourceId: 'yt-1',
+        title: 'One More Time',
+        artist: 'Daft Punk',
+        duration: Duration(seconds: 320),
+      ),
+    );
+    stopwatch.stop();
+
+    expect(uri.toString(), 'https://cf-media.sndcdn.com/good-progressive.mp3');
+    expect(source.maxActive, 3);
+    expect(stopwatch.elapsedMilliseconds, lessThan(220));
+  });
 
   test(
     'SoundCloud falls back to a proxy mirror on a connection timeout',

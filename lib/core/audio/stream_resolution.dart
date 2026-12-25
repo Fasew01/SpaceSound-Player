@@ -6,13 +6,39 @@ import 'package:spacesound/core/config/network_limits.dart';
 /// A resolved stream together with the source that produced it.
 final class ResolvedStream {
   /// Creates a resolved stream.
-  const ResolvedStream({required this.uri, required this.source});
+  const ResolvedStream({
+    required this.uri,
+    required this.source,
+    this.isVariant = false,
+    this.isPreview = false,
+    this.isHls = false,
+    this.isExactMatch = true,
+  });
 
   /// Playable URL handed to the audio engine.
   final Uri uri;
 
   /// Name of the source that answered (for example `youtube`, `rusmp3`).
   final String source;
+
+  /// `true` when the URL is a Level 3 variant (remix/cover/live/edit)
+  /// returned only because every clean source failed.
+  final bool isVariant;
+
+  /// `true` when the URL plays a short preview only (a 30-second SoundCloud
+  /// Go+ fragment). Such a stream is the last fallback in the race.
+  final bool isPreview;
+
+  /// `true` when the URL is an HLS bridge, for example
+  /// `playback.media-streaming.soundcloud.cloud` played through the local
+  /// proxy. Such a bridge can stall, so the race holds it until a stable
+  /// source answers and only then falls back to it.
+  final bool isHls;
+
+  /// `false` when the stream is a metadata match that is not exact, for
+  /// example a RusMp3 hit with a different duration (level 2). The race holds
+  /// such a stream only while a SoundCloud HLS attempt is still running.
+  final bool isExactMatch;
 }
 
 /// Resolves a stream URL with an optional set of already failed sources.

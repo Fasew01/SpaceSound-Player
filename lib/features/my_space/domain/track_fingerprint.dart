@@ -54,6 +54,42 @@ String normalizeForMatch(String value) {
   return words.replaceAll(RegExp(r'\s+'), ' ');
 }
 
+/// Canonical key for favorite/liked artists: trimmed lower-case name.
+///
+/// Unlike [normalizeForMatch], punctuation and diacritics stay part of the
+/// name so two different artists are never merged just because their names
+/// share words after cleaning. When a catalogue [id] is known it is appended
+/// to keep source identities distinct.
+String favoriteArtistKey(String name, {String? id}) {
+  final normalizedName = name.trim().toLowerCase();
+  if (normalizedName.isEmpty) return '';
+  final normalizedId = (id ?? '').trim().toLowerCase();
+  return normalizedId.isEmpty
+      ? normalizedName
+      : '$normalizedName|$normalizedId';
+}
+
+/// `true` when two favorite-artist names refer to the same artist.
+///
+/// Uses the canonical trimmed lower-case key first, then falls back to the
+/// legacy `normalizeForMatch` comparison so rows saved by older versions keep
+/// matching punctuation-heavy names such as `Tyler, The Creator`.
+bool favoriteArtistNamesMatch(String left, String right) {
+  final a = favoriteArtistKey(left);
+  final b = favoriteArtistKey(right);
+  if (a.isEmpty || b.isEmpty) return false;
+  if (a == b) return true;
+  final leftBase = normalizeForMatch(left);
+  final rightBase = normalizeForMatch(right);
+  if (leftBase.isNotEmpty && leftBase == rightBase) return true;
+  for (final one in artistKeysOf(left)) {
+    for (final other in artistKeysOf(right)) {
+      if (one == other) return true;
+    }
+  }
+  return false;
+}
+
 /// Separators between co-artists: commas, ampersands, `feat.`/`ft.` and
 /// `Artist x Artist`. A slash splits only when surrounded by spaces, so
 /// names like `AC/DC` stay whole.

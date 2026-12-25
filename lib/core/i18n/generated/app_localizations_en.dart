@@ -56,6 +56,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get moodNight => 'Night';
 
   @override
+  String get moodSleep => 'Sleep';
+
+  @override
   String get playerError => 'This track failed to play';
 
   @override
@@ -67,6 +70,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get lyricsNotFound => 'No lyrics';
+
+  @override
+  String get lyricsVariantNext => 'Another lyrics version';
 
   @override
   String get searchHint => 'Track, artist or album';
@@ -255,7 +261,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get backupImportHint =>
-      'Playlist link (SoundCloud, YouTube Music, Yandex Music, Spotify) or a track list, one “Artist - Title” per line';
+      'Playlist link (SoundCloud, YouTube Music, Yandex Music, Spotify, VK) or a track list, one “Artist - Title” per line';
 
   @override
   String backupPlaylistImporting(Object done, Object total) {
@@ -272,7 +278,15 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get backupPlaylistCaptcha =>
-      'Yandex Music asked for a captcha check. Open the public link in a browser or try importing it again later.';
+      'Yandex Music asked for a captcha check or an account sign-in. Open the public link in a browser, try again later, or paste the track list as text.';
+
+  @override
+  String get backupPlaylistVkPrivate =>
+      'VK did not return the tracks: the playlist is closed or needs a sign-in. Open the link in a browser, or paste the track list as text, one “Artist - Title” line per track.';
+
+  @override
+  String get backupPlaylistProxy =>
+      'Spotify is not reachable from this connection. Turn on the proxy in the settings and import again.';
 
   @override
   String get backupJsonExport => 'Export to JSON';

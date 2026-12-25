@@ -61,6 +61,7 @@ final class SoundCloudTrack {
     required this.policy,
     required this.streamable,
     required this.transcodings,
+    this.snipped = false,
     this.artworkUrl,
     this.genre,
     this.tags = const <String>[],
@@ -86,6 +87,9 @@ final class SoundCloudTrack {
   /// Whether the uploader allowed streaming.
   final bool streamable;
 
+  /// `true` when the API marks the track as a cut Go+ fragment.
+  final bool snipped;
+
   /// Available transcodings, in the order the API returned them.
   final List<SoundCloudTranscoding> transcodings;
 
@@ -106,7 +110,10 @@ final class SoundCloudTrack {
 
   /// `true` for a 30-second preview (spec 4.7: filter them in Auto mode).
   bool get isPreview =>
-      policy == 'SNIP' || duration <= const Duration(seconds: 30);
+      policy == 'SNIP' || snipped || duration <= previewMaxDuration;
+
+  /// Longest length that counts as a Go+ preview, not a real short track.
+  static const Duration previewMaxDuration = Duration(seconds: 35);
 
   /// Best stream for us: progressive first (Range is easier), then HLS.
   SoundCloudTranscoding? get playable {
@@ -155,6 +162,7 @@ final class SoundCloudTrack {
       artworkUrl: rawArtwork is String ? _largeArtwork(rawArtwork) : null,
       policy: '${json['policy'] ?? ''}',
       streamable: json['streamable'] == true,
+      snipped: json['snipped'] == true,
       genre: _text(json['genre']),
       tags: _tags(json['tag_list']),
       description: _text(json['description']),

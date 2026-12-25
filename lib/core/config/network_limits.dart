@@ -31,6 +31,11 @@ abstract final class NetworkLimits {
   /// Head start for the priority source in the source race.
   static const Duration priorityHeadStart = Duration(milliseconds: 350);
 
+  /// Head start for the very first track after launch, before the source
+  /// scorer knows the current network. Zero starts YouTube, SoundCloud and
+  /// RusMp3 together, so a blocked YouTube never delays the first sound.
+  static const Duration coldStartHeadStart = Duration.zero;
+
   /// Timeout for the SoundCloud match fallback. On Windows the HLS bridge
   /// returns a live streaming URI at once, so only API resolution is covered.
   static const Duration soundCloudResolveTimeout = Duration(seconds: 8);
@@ -49,11 +54,13 @@ abstract final class NetworkLimits {
 
   /// Timeout for loading a resolved stream in the audio engine.
   ///
-  /// Covers the full fallback chain: YouTube, mirrors and SoundCloud match.
-  static const Duration streamLoadTimeout = Duration(seconds: 12);
+  /// YouTube, mirrors and SoundCloud match are already raced during URL
+  /// resolution, so a stalled engine load is cut at 4 seconds and the track
+  /// moves on instead of freezing playback for 12 seconds.
+  static const Duration streamLoadTimeout = Duration(seconds: 4);
 
   /// Timeout for the immediate retry after a failed engine load.
-  static const Duration streamRetryTimeout = Duration(seconds: 7);
+  static const Duration streamRetryTimeout = Duration(seconds: 4);
 
   /// How long a loaded track may stay silent before the player retries it with
   /// a fresh stream URL, then skips it. A stalled libmpv buffer is caught

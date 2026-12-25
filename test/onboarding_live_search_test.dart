@@ -1,12 +1,16 @@
 import 'dart:convert';
 
 import 'package:dio/dio.dart';
+import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:spacesound/core/db/app_database.dart';
+import 'package:spacesound/core/db/library_repository.dart';
 import 'package:spacesound/core/i18n/generated/app_localizations.dart';
+import 'package:spacesound/core/providers/db_providers.dart';
 import 'package:spacesound/core/providers/network_providers.dart';
 import 'package:spacesound/core/providers/settings_providers.dart';
 import 'package:spacesound/core/storage/settings_repository.dart';
@@ -277,6 +281,82 @@ void main() {
     expect(find.text('HOME'), findsOneWidget);
     final saved = SettingsRepository(prefs: prefs).load().favoriteArtists;
     expect(saved, containsAll(<String>['Сохранённый', 'Кино']));
+  });
+
+  testWidgets(
+    'onboarding favorite artists are stored in the unified liked-artist table',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+
+      final router = GoRouter(
+        initialLocation: '/onboarding',
+        routes: [
+          GoRoute(
+            path: '/',
+            builder: (context, state) => const Scaffold(body: Text('HOME')),
+          ),
+          GoRoute(
+            path: '/onboarding',
+            builder: (context, state) => const OnboardingScreen(),
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            databaseProvider.overrideWithValue(db),
+            settingsRepositoryProvider.overrideWithValue(
+              SettingsRepository(prefs: prefs),
+            ),
+            artistSearchServiceProvider.overrideWithValue(_FakeSearcher()),
+          ],
+          child: MaterialApp.router(
+            locale: const Locale('ru'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            routerConfig: router,
+          ),
+        ),
+      );
+      await tester.pump();
+
+      await tester.tap(
+        find.byKey(const ValueKey('onboarding_artist_The Weeknd')),
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('onboarding_start')));
+      await tester.pumpAndSettle();
+      expect(find.text('HOME'), findsOneWidget);
+
+      final likes = LikedArtistsRepository(db);
+      // Stored under the normalized lower-case key, so any spelling/case
+      // matches immediately across Search and Artist.
+      expect(await likes.isLiked('  the weeknd  '), isTrue);
+      final rows = await likes.all();
+      expect(rows.single.name, 'The Weeknd');
+      expect(rows.single.key, 'the weeknd');
+      expect(
+        SettingsRepository(prefs: prefs).load().favoriteArtists,
+        contains('The Weeknd'),
+      );
+    },
+  );
+  testWidgets('liked artist repository normalizes case and whitespace', (
+    tester,
+  ) async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final likes = LikedArtistsRepository(db);
+
+    expect(await likes.toggle('  The Weeknd '), isTrue);
+    expect(await likes.isLiked('the weeknd'), isTrue);
+    expect(await likes.toggle('THE WEEKND'), isFalse);
+    expect(await likes.all(), isEmpty);
   });
 }
 

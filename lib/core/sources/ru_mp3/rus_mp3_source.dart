@@ -1,9 +1,12 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:isolate';
 
 import 'package:dio/dio.dart';
 import 'package:spacesound/core/audio/audio_engine.dart';
 import 'package:spacesound/core/config/network_limits.dart';
+import 'package:spacesound/features/my_space/domain/match_score.dart'
+    show selfTitledMatchAllowed;
 import 'package:spacesound/features/sources/models/source_track.dart';
 import 'package:spacesound/features/sources/music_source.dart';
 import 'package:spacesound/features/sources/stream_probe.dart';
@@ -42,6 +45,23 @@ final class RusMp3Track {
     artist: artist,
     duration: duration,
   );
+}
+
+/// A picked search hit with its hierarchy level (1 original exact, 2 original
+/// fallback, 3 variant/remix).
+final class RusMp3Match {
+  /// Creates a match.
+  const RusMp3Match({required this.track, required this.level});
+
+  /// Chosen hit.
+  final RusMp3Track track;
+
+  /// 1 = clean original with duration within tolerance, 2 = clean original
+  /// without exact duration, 3 = remix/live/edit variant.
+  final int level;
+
+  /// `true` when the chosen hit is a variant recording (Level 3).
+  bool get isVariant => level >= 3;
 }
 
 /// Strict HTML parser for Russian MP3 servers.
@@ -252,10 +272,69 @@ abstract final class RusMp3Parser {
     return _parseDuration(trimmed);
   }
 
+  /// Words that mark a variant recording rather than the clean original.
+  static const List<String> _variantMarkers = <String>[
+    'remix',
+    'rmx',
+    'cover',
+    'live',
+    'nightcore',
+    'speed up',
+    'slowed',
+    'reverb',
+    'bass boosted',
+    'bassboost',
+    'mashup',
+    'radio edit',
+    'edit',
+    'mix',
+    'ремикс',
+    'кавер',
+    'лайв',
+    // AI covers, parodies and generator-made reworks must never replace the
+    // studio original when the user did not ask for them.
+    'нейро',
+    'neuro',
+    'ai cover',
+    'ai remix',
+    'ии кавер',
+    'ии ремикс',
+    'parody',
+    'пародия',
+    'suno',
+    'udio',
+    'переделка',
+  ];
+
+  /// Duration tolerance for a Level 1 exact-duration original match.
+  static const int _strictDurationToleranceMs = 12000;
+
   /// Picks the hit that best matches [title], [artist] and [duration].
   ///
-  /// The duration must be within ±6 seconds when both sides know it.
+  /// Strict hierarchy:
+  /// 1. Clean original (no remix/live/edit marker unless the user searched
+  ///    that marker) with duration inside +-12 seconds.
+  /// 2. Clean original without an exact duration match.
+  /// 3. Variant/remix/live/edit recordings only when Levels 1 and 2 are empty.
   static RusMp3Track? pickMatch(
+    List<RusMp3Track> tracks, {
+    required String title,
+    required String artist,
+    Duration? duration,
+  }) => pickBestMatch(
+    tracks,
+    title: title,
+    artist: artist,
+    duration: duration,
+  )?.track;
+
+  /// Same hierarchy as [pickMatch], also returning the chosen level so the
+  /// stream race can hold a Level 3 remix while clean sources are still trying.
+  ///
+  /// All hits of the page are inspected (the parser yields up to 60, far more
+  /// than the first 15 visible rows) so a clean original below several remixes
+  /// still wins.
+  static RusMp3Match? pickBestMatch(
     List<RusMp3Track> tracks, {
     required String title,
     required String artist,
@@ -265,14 +344,30 @@ abstract final class RusMp3Parser {
       final wantedTitle = _norm(title);
       final wantedArtist = _norm(artist);
       if (wantedTitle.isEmpty && wantedArtist.isEmpty) return null;
-      RusMp3Track? best;
-      var bestScore = -1;
+      final allowedMarkers = <String>{
+        ..._markersIn(wantedTitle),
+        ..._markersIn(wantedArtist),
+      };
+      final levels = <List<(RusMp3Track, int)>>[
+        <(RusMp3Track, int)>[],
+        <(RusMp3Track, int)>[],
+        <(RusMp3Track, int)>[],
+      ];
       for (final track in tracks) {
         final candTitle = _norm(track.title);
-        final candArtist = _norm(track.artist);
         if (candTitle.isEmpty) continue;
-        final durationDelta = _durationDelta(track.duration, duration);
-        if (durationDelta != null && durationDelta > 6) continue;
+        final candArtist = _norm(track.artist);
+        // `Нервы — Нервы` must not accept `Нервы - Батареи`: one shared word
+        // would otherwise count as both the artist and the title.
+        if (!selfTitledMatchAllowed(
+          title: title,
+          artist: artist,
+          candidateTitle: track.title,
+          candidateArtist: track.artist,
+        )) {
+          continue;
+        }
+        final durationDeltaMs = _durationDeltaMs(track.duration, duration);
         var score = 0;
         if (wantedTitle.isNotEmpty) {
           if (candTitle == wantedTitle) {
@@ -290,29 +385,70 @@ abstract final class RusMp3Parser {
           } else if (candArtist.contains(wantedArtist) ||
               wantedArtist.contains(candArtist)) {
             score += 18;
-          } else if (wantedArtist.isNotEmpty) {
+          } else {
             score -= 10;
           }
         }
-        if (durationDelta != null) {
-          score += (6 - durationDelta) * 2;
+        final variant = _hasUnallowedMarker(
+          '$candTitle $candArtist',
+          allowedMarkers,
+        );
+        final int level;
+        if (variant) {
+          level = 2;
+        } else if (durationDeltaMs != null &&
+            durationDeltaMs <= _strictDurationToleranceMs) {
+          level = 0;
+        } else {
+          level = 1;
         }
-        if (score > bestScore) {
-          bestScore = score;
-          best = track;
+        if (durationDeltaMs != null) {
+          // Closer duration wins inside the same level.
+          final maxDelta = 10 * 60 * 1000;
+          score +=
+              ((maxDelta - durationDeltaMs.clamp(0, maxDelta)) * 30 / maxDelta)
+                  .round();
         }
+        levels[level].add((track, score));
       }
-      return best;
+      for (var i = 0; i < levels.length; i++) {
+        final candidates = levels[i];
+        if (candidates.isEmpty) continue;
+        candidates.sort((a, b) => b.$2.compareTo(a.$2));
+        return RusMp3Match(track: candidates.first.$1, level: i + 1);
+      }
+      return null;
     } catch (_) {
       return null;
     }
   }
 
-  static int? _durationDelta(Duration? a, Duration? b) {
+  static Set<String> _markersIn(String normalized) => <String>{
+    for (final marker in _variantMarkers)
+      if (_hasMarker(normalized, marker)) marker,
+  };
+
+  static bool _hasUnallowedMarker(
+    String normalized,
+    Set<String> allowedMarkers,
+  ) {
+    for (final marker in _variantMarkers) {
+      if (allowedMarkers.contains(marker)) continue;
+      if (_hasMarker(normalized, marker)) return true;
+    }
+    return false;
+  }
+
+  static bool _hasMarker(String normalized, String marker) {
+    final pattern = RegExp('(?:^| )${RegExp.escape(marker)}(?: |\$)');
+    return pattern.hasMatch(normalized);
+  }
+
+  static int? _durationDeltaMs(Duration? a, Duration? b) {
     if (a == null || b == null || a <= Duration.zero || b <= Duration.zero) {
       return null;
     }
-    return (a.inSeconds - b.inSeconds).abs();
+    return (a.inMilliseconds - b.inMilliseconds).abs();
   }
 
   static Map<String, String> _attributes(String source) {
@@ -481,13 +617,13 @@ final class RusMp3Source implements MusicSource {
 
   /// Default open mirrors. Kept in sync with `assets/mirrors.json`.
   ///
-  /// Muzofond goes first: its search and MP3 CDN answer with HTTP 200/206
-  /// without a VPN. Hitmotop and Muzika are backups: they use independent
-  /// servers and CDNs, so a 403 on one site does not block the search.
+  /// Android logs show `muzofond.fm` answering `403` and timing out, so the
+  /// stable Hitmotop and Muzika mirrors go first. Muzofond stays last as an
+  /// extra option: its CDN still works from desktops.
   static final List<Uri> defaultMirrors = <Uri>[
-    Uri.parse('https://muzofond.fm'),
     Uri.parse('https://hitmotop.com'),
-    Uri.parse('https://muzika.fun'),
+    Uri.parse('https://w1.muzika.fun'),
+    Uri.parse('https://muzofond.fm'),
   ];
 
   /// HTTP client with proxy settings.
@@ -578,10 +714,7 @@ final class RusMp3Source implements MusicSource {
     try {
       final hits = await _loadFromMirrors((mirror) {
         if (_isMuzofond(mirror)) {
-          return _uriFor(
-            mirror,
-            '/collections/artists/${Uri.encodeComponent(name)}',
-          );
+          return _uriFor(mirror, '/collections/artists/$name');
         }
         return _searchUri(mirror, '$name похожие');
       });
@@ -625,7 +758,19 @@ final class RusMp3Source implements MusicSource {
   }
 
   @override
-  Future<Uri> resolveStream(TrackRef ref) async {
+  Future<Uri> resolveStream(TrackRef ref) async =>
+      (await resolveStreamInfo(ref)).uri;
+
+  /// Resolves [ref] and reports the match level and whether the chosen hit is
+  /// a Level 3 variant (remix/cover/live/edit).
+  ///
+  /// Level 1 is an exact title, artist and duration match: such a stream wins
+  /// over an unstable SoundCloud HLS bridge. Level 2 keeps the clean title and
+  /// artist but with another duration, so the race only prefers it when no
+  /// HLS bridge is available.
+  Future<({Uri uri, bool variant, int level})> resolveStreamInfo(
+    TrackRef ref,
+  ) async {
     try {
       final id = ref.sourceId.trim();
       final idUri = Uri.tryParse(id);
@@ -638,7 +783,7 @@ final class RusMp3Source implements MusicSource {
           timeout: timeout,
           requireAudio: true,
         );
-        if (ok) return idUri;
+        if (ok) return (uri: idUri, variant: false, level: 1);
         throw StateError('RusMp3 stream is not playable');
       }
       final title = (ref.title ?? '').trim();
@@ -648,7 +793,7 @@ final class RusMp3Source implements MusicSource {
       }
       final query = _queryFor(title: title, artist: artist);
       final hits = await _search(query);
-      var match = RusMp3Parser.pickMatch(
+      var match = RusMp3Parser.pickBestMatch(
         hits,
         title: title,
         artist: artist,
@@ -656,7 +801,7 @@ final class RusMp3Source implements MusicSource {
       );
       // A Latin transliteration (for example "MakSim - Znaesh' Li Ty")
       // does not match the Cyrillic catalogue. Search again with the
-      // transliterated title and artist ("Максим - Знаешь ли ты").
+      // transliterated title and artist.
       if (match == null) {
         final cyrTitle = transliterateLatinToCyrillic(title) ?? title;
         final cyrArtist = transliterateLatinToCyrillic(artist) ?? artist;
@@ -664,7 +809,7 @@ final class RusMp3Source implements MusicSource {
           final fallbackQuery = _queryFor(title: cyrTitle, artist: cyrArtist);
           log?.call('rusmp3 translit fallback: "$fallbackQuery"');
           final cyrHits = await _search(fallbackQuery);
-          match = RusMp3Parser.pickMatch(
+          match = RusMp3Parser.pickBestMatch(
             cyrHits,
             title: cyrTitle,
             artist: cyrArtist,
@@ -675,7 +820,7 @@ final class RusMp3Source implements MusicSource {
       if (match == null) {
         throw StateError('RusMp3 has no matching track');
       }
-      final uri = Uri.parse(match.streamUrl);
+      final uri = Uri.parse(match.track.streamUrl);
       final ok = await StreamProbe.isPlayable(
         dio,
         uri,
@@ -683,8 +828,11 @@ final class RusMp3Source implements MusicSource {
         requireAudio: true,
       );
       if (!ok) throw StateError('RusMp3 stream is not playable');
-      log?.call('rusmp3 matched "${match.artist} - ${match.title}"');
-      return uri;
+      log?.call(
+        'rusmp3 matched "${match.track.artist} - ${match.track.title}" '
+        'level=${match.level}',
+      );
+      return (uri: uri, variant: match.isVariant, level: match.level);
     } catch (error) {
       log?.call('rusmp3 resolve failed: $error');
       rethrow;
@@ -766,18 +914,19 @@ final class RusMp3Source implements MusicSource {
   }
 
   Uri _searchUri(Uri mirror, String query) {
-    final base = mirror.toString().replaceAll(RegExp(r'/+$'), '');
-    final encoded = Uri.encodeQueryComponent(query);
     final host = mirror.host.toLowerCase();
     if (host.contains('muzofond')) {
-      return Uri.parse('$base/search/${Uri.encodeComponent(query)}');
+      // Pass the raw query: `Uri.https` percent-encodes the path segment
+      // exactly once. Feeding it an already encoded string double-encodes
+      // Cyrillic into `%C3%90...` and the mirror answers with a redirect loop.
+      return Uri.https(mirror.host, '/music/$query');
     }
     if (host.contains('muzika.fun')) {
-      // `/poisk/` avoids the multi-hop `/search?q=` redirect whose raw
-      // Cyrillic `Location` header breaks Dio's redirect loop detector.
-      return Uri.parse('$base/poisk/${Uri.encodeComponent(query)}');
+      // `/poisk/` avoids the multi-hop `/search?q=` redirect. The raw query is
+      // encoded once by `Uri.https`, never manually beforehand.
+      return Uri.https(mirror.host, '/poisk/$query');
     }
-    return Uri.parse('$base/search?q=$encoded');
+    return Uri.https(mirror.host, '/search', {'q': query});
   }
 
   /// Maximum number of redirect hops followed for one HTML request.
@@ -786,17 +935,34 @@ final class RusMp3Source implements MusicSource {
   static bool _isRedirectStatus(int status) =>
       status == 301 || status == 302 || status == 307 || status == 308;
 
-  /// Resolves a `Location` header, encoding raw Cyrillic first.
+  /// Repairs a `Location` header whose UTF-8 bytes were decoded as Latin-1.
+  ///
+  /// HTTP headers are strings; when a mirror sends raw UTF-8 Cyrillic bytes
+  /// they arrive as `Ð...` mojibake. Encoding back to Latin-1 bytes and
+  /// decoding as UTF-8 recovers the original text before `Uri.parse` encodes
+  /// it once. Already decoded Cyrillic and percent-escaped ASCII stay as-is.
+  static String _repairLocationEncoding(String value) {
+    if (!value.codeUnits.any((unit) => unit > 0x7f)) return value;
+    try {
+      final bytes = latin1.encode(value);
+      final decoded = utf8.decode(bytes);
+      if (decoded != value) return decoded;
+    } catch (_) {
+      // Not Latin-1 mojibake: already valid Unicode text.
+    }
+    return value;
+  }
+
+  /// Resolves a `Location` header without re-encoding existing `%HH` escapes.
   ///
   /// `muzika.fun` answers 301 with an unescaped Cyrillic path in `Location`.
-  /// Dart's URI parser and Dio's redirect loop detector reject that header,
-  /// so the value is percent-encoded and resolved by hand.
+  /// Dart's `Uri.parse` accepts raw Unicode and encodes it once, so the header
+  /// only needs its transport decoding repaired before resolution.
   static Uri? _resolveRedirect(Uri base, String location) {
     final trimmed = location.trim();
     if (trimmed.isEmpty) return null;
     try {
-      final encoded = Uri.encodeFull(trimmed);
-      final parsed = Uri.parse(encoded);
+      final parsed = Uri.parse(_repairLocationEncoding(trimmed));
       if (parsed.hasScheme) {
         if (parsed.scheme != 'http' && parsed.scheme != 'https') return null;
         return parsed;

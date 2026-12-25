@@ -131,7 +131,9 @@ void main() {
         'https://rusmp3.example/prev-1.mp3',
       );
 
-      // Let the background prefetch of the next track finish.
+      // Let the background prefetch of the next track finish once the
+      // current track is actually playing.
+      engine.position.add(const Duration(milliseconds: 500));
       await Future<void>.delayed(const Duration(milliseconds: 700));
       await controller.next();
       expect(container.read(playbackProvider).current?.id, 'prev-2');
@@ -141,6 +143,7 @@ void main() {
       );
 
       // Wait for the previous track to be warmed in the resolve cache.
+      engine.position.add(const Duration(milliseconds: 500));
       await Future<void>.delayed(const Duration(milliseconds: 700));
 
       final watch = Stopwatch()..start();

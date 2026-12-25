@@ -149,6 +149,15 @@ jobs:
           mkdir -p release-files
           ls -la release-files
           test -n "$(ls -A release-files)"
+      - name: Generate SHA256SUMS.txt
+        run: |
+          cd release-files
+          rm -f SHA256SUMS.txt
+          for file in *; do
+            [ -f "$file" ] || continue
+            sha256sum "$file" >> SHA256SUMS.txt
+          done
+          cat SHA256SUMS.txt
       - name: Create GitHub Release and attach all artifacts
         uses: softprops/action-gh-release@v2
         with:
@@ -160,3 +169,4 @@ jobs:
             release-files/spacesound-windows.zip
             release-files/SpaceSound-Android.apk
             release-files/spacesound-ios.ipa
+            release-files/SHA256SUMS.txt

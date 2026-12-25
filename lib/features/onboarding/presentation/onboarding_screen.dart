@@ -1,12 +1,18 @@
 import 'dart:async';
+import 'dart:ui' as ui;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:spacesound/core/i18n/generated/app_localizations.dart';
 import 'package:spacesound/core/providers/network_providers.dart';
+import 'package:spacesound/core/providers/db_providers.dart';
 import 'package:spacesound/core/providers/settings_providers.dart';
+import 'package:spacesound/core/storage/settings_repository.dart';
 import 'package:spacesound/features/artist/presentation/artist_providers.dart';
+import 'package:spacesound/features/artist/presentation/favorite_artists.dart';
+import 'package:spacesound/features/my_space/domain/cold_start.dart';
+import 'package:spacesound/features/my_space/domain/track_fingerprint.dart';
 import 'package:spacesound/features/sources/models/artist_hit.dart';
 import 'package:spacesound/shared/widgets/cover_art.dart';
 
@@ -40,27 +46,26 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   /// Minimum query length for a live artist search.
   static const int _minQueryLength = 2;
 
-  /// Curated multi-genre popular artists shown when the field is empty.
-  static const List<String> _artists = <String>[
-    'The Weeknd',
-    'Taylor Swift',
-    'Billie Eilish',
-    'Ed Sheeran',
-    'Drake',
-    'Ariana Grande',
-    'Eminem',
-    'Rihanna',
-    'Coldplay',
-    'Imagine Dragons',
-    'Linkin Park',
-    'Dua Lipa',
-    'Post Malone',
-    'Kanye West',
-    'SZA',
-    'Bad Bunny',
-    'Баста',
-    'Скриптонит',
-  ];
+  /// Curated multi-genre popular artists for the app locale.
+  ///
+  /// Shared with the zero-signal cold start pool so onboarding picks and the
+  /// first wave always come from the same starter artists.
+  List<String> get _artists {
+    var russian = false;
+    try {
+      final language = ref.read(settingsProvider).language;
+      if (language == AppLanguage.ru) {
+        russian = true;
+      } else if (language == AppLanguage.en) {
+        russian = false;
+      } else {
+        russian = ui.PlatformDispatcher.instance.locale.languageCode == 'ru';
+      }
+    } catch (_) {
+      russian = ui.PlatformDispatcher.instance.locale.languageCode == 'ru';
+    }
+    return onboardingArtists(russian: russian);
+  }
 
   @override
   void initState() {
@@ -69,6 +74,28 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       _selected.addAll(ref.read(settingsProvider).favoriteArtists);
     } catch (_) {
       // Isolated tests may not provide settings.
+    }
+    unawaited(_loadLikedArtists());
+  }
+
+  /// The unified liked-artist table is the source of truth; onboarding also
+  /// picks up artists liked later from Search or the Artist page.
+  Future<void> _loadLikedArtists() async {
+    try {
+      final rows = await ref.read(likedArtistsRepositoryProvider).all();
+      if (!mounted || rows.isEmpty) return;
+      setState(() {
+        for (final row in rows) {
+          final name = row.name.trim();
+          if (name.isEmpty) continue;
+          final exists = _selected.any(
+            (artist) => favoriteArtistNamesMatch(artist, name),
+          );
+          if (!exists) _selected.add(name);
+        }
+      });
+    } catch (_) {
+      // The database may be unavailable in isolated widget tests.
     }
   }
 
@@ -135,12 +162,22 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     });
   }
 
+  bool _isSelected(String artist) =>
+      _selected.any((picked) => favoriteArtistNamesMatch(picked, artist));
+
   void _toggle(String artist) {
+    final name = artist.trim();
+    if (name.isEmpty) return;
     setState(() {
-      if (_selected.contains(artist)) {
-        _selected.remove(artist);
+      final existing = _selected
+          .where((picked) => favoriteArtistNamesMatch(picked, name))
+          .toList(growable: false);
+      if (existing.isNotEmpty) {
+        for (final picked in existing) {
+          _selected.remove(picked);
+        }
       } else {
-        _selected.add(artist);
+        _selected.add(name);
       }
     });
   }
@@ -153,8 +190,8 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     final query = _query.trim();
     final canAddQuery =
         query.isNotEmpty &&
-        !visible.any((hit) => hit.name.toLowerCase() == query.toLowerCase()) &&
-        !_selected.any((a) => a.toLowerCase() == query.toLowerCase());
+        !visible.any((hit) => favoriteArtistNamesMatch(hit.name, query)) &&
+        !_isSelected(query);
     final nothingFound =
         query.length >= _minQueryLength &&
         !_searching &&
@@ -276,7 +313,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                                   child: _ArtistPickTile(
                                     artist: hit.name,
                                     avatarUrl: hit.avatarUrl,
-                                    selected: _selected.contains(hit.name),
+                                    selected: _isSelected(hit.name),
                                     onTap: () => _toggle(hit.name),
                                   ),
                                 ),
@@ -337,11 +374,18 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     );
   }
 
-  void _finish() {
+  Future<void> _finish() async {
     final notifier = ref.read(settingsProvider.notifier);
-    notifier.setFavoriteArtists(_selected.toList());
+    final selected = _selected.toList();
+    notifier.setFavoriteArtists(selected);
     notifier.setFavoriteGenres(const <String>[]);
     notifier.setOnboardingDone(true);
+    try {
+      await replaceFavoriteArtists(ref, selected);
+    } catch (_) {
+      // The database may be unavailable in isolated widget tests.
+    }
+    if (!mounted) return;
     context.go('/');
   }
 

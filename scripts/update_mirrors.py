@@ -56,10 +56,13 @@ DEFAULT_SOUNDCLOUD = [
     "https://api.codetabs.com/v1/proxy?quest=",
 ]
 
+# Stable mirrors first (Hitmotop, Muzika); muzofond.fm often answers 403 on
+# Android and stays last. The updater never reorders or rewrites
+# `ru_mp3_mirrors`, so this priority is preserved on every run.
 DEFAULT_RU_MP3_MIRRORS = [
-    "https://muzofond.fm",
     "https://hitmotop.com",
-    "https://muzika.fun",
+    "https://w1.muzika.fun",
+    "https://muzofond.fm",
 ]
 
 
@@ -216,13 +219,18 @@ def health_check(candidates, kind):
 
 
 def dedup(urls):
+    """Normalize, keep only HTTPS mirrors and drop duplicates."""
     seen = set()
     out = []
     for url in urls:
-        key = url.strip().lower()
+        cleaned = normalize(url)
+        if not is_https_url(cleaned):
+            log(f"skip non-HTTPS mirror: {url}")
+            continue
+        key = cleaned.lower()
         if key not in seen:
             seen.add(key)
-            out.append(url.strip())
+            out.append(cleaned)
     return out
 
 

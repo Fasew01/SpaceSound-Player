@@ -8,6 +8,7 @@ import 'package:spacesound/core/providers/db_providers.dart';
 import 'package:spacesound/core/providers/app_providers.dart';
 import 'package:spacesound/core/providers/settings_providers.dart';
 import 'package:spacesound/core/storage/settings_repository.dart';
+import 'package:spacesound/features/artist/presentation/favorite_artists.dart';
 import 'package:spacesound/features/my_space/presentation/my_space_controller.dart';
 import 'package:spacesound/features/sources/models/source_track.dart';
 import 'package:spacesound/shared/widgets/screen_body.dart';
@@ -303,15 +304,7 @@ class _PreferencesSectionState extends ConsumerState<_PreferencesSection> {
   bool _showLikes = true;
 
   Future<void> _removeLikedArtist(LikedArtist row) async {
-    await ref.read(likedArtistsRepositoryProvider).remove(row.name);
-    ref.invalidate(likedArtistsProvider);
-    try {
-      await ref
-          .read(mySpaceProvider.notifier)
-          .handleArtistLike(row.name, liked: false);
-    } catch (_) {
-      // Recommendations may be unavailable in isolated tests.
-    }
+    await removeFavoriteArtist(ref, row.name);
   }
 
   Future<void> _removeDislikedTrack(Dislike row) async {

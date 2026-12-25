@@ -140,6 +140,94 @@ void main() {
       expect(uri.toString(), 'https://sc.example/sc2');
     });
 
+    test(
+      'does not search again for a track that already came from SoundCloud',
+      () async {
+        final soundCloud = _RecordingSource(tracks: const []);
+        final matcher = SoundCloudMatchSource(soundCloud: soundCloud);
+        await expectLater(
+          matcher.resolveStream(
+            const TrackRef(
+              source: 'soundcloud',
+              sourceId: '1648337517',
+              title: 'Song',
+              artist: 'Artist',
+            ),
+          ),
+          throwsA(isA<StateError>()),
+        );
+        expect(soundCloud.queries, isEmpty);
+        expect(soundCloud.resolved, isEmpty);
+      },
+    );
+
+    test('self-titled match rejects another song by the same artist', () {
+      final pick = pickSoundCloudMatch(
+        const [
+          SourceTrack(
+            source: 'soundcloud',
+            id: 'batteries',
+            title: 'Нервы - Батареи',
+            artist: 'Нервы',
+            duration: Duration(seconds: 190),
+          ),
+          SourceTrack(
+            source: 'soundcloud',
+            id: 'self',
+            title: 'Нервы',
+            artist: 'Нервы',
+            duration: Duration(seconds: 190),
+          ),
+        ],
+        title: 'Нервы',
+        artist: 'Нервы',
+        duration: const Duration(seconds: 190),
+      );
+      expect(pick?.id, 'self');
+      expect(
+        pickSoundCloudMatch(
+          const [
+            SourceTrack(
+              source: 'soundcloud',
+              id: 'batteries',
+              title: 'Нервы - Батареи',
+              artist: 'Нервы',
+              duration: Duration(seconds: 190),
+            ),
+          ],
+          title: 'Нервы',
+          artist: 'Нервы',
+          duration: const Duration(seconds: 190),
+        ),
+        isNull,
+      );
+    });
+
+    test('a studio original beats a concert reupload', () {
+      final pick = pickSoundCloudMatch(
+        const [
+          SourceTrack(
+            source: 'soundcloud',
+            id: 'concert',
+            title: 'Батареи (выступление на концерте)',
+            artist: 'Нервы',
+            duration: Duration(seconds: 250),
+          ),
+          SourceTrack(
+            source: 'soundcloud',
+            id: 'studio',
+            title: 'Батареи',
+            artist: 'Нервы',
+            duration: Duration(seconds: 250),
+          ),
+        ],
+        title: 'Батареи',
+        artist: 'Нервы',
+        duration: const Duration(seconds: 250),
+      );
+      expect(pick?.id, 'studio');
+    });
+
     test('throws only when SoundCloud has no matching track', () async {
       final soundCloud = _RecordingSource(tracks: const []);
       final source = SoundCloudMatchSource(soundCloud: soundCloud);

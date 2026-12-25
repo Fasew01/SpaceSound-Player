@@ -63,6 +63,57 @@ enum Mood {
     avoid: ['morning', 'sunny', 'kids'],
   ),
 
+  /// Sleep and relaxation soundscape: noise colours, rain, storm, ocean,
+  /// fireplace and sleepy ambient. Regular vocal/beat songs are excluded.
+  sleep(
+    genre: 'sleep sounds',
+    boost: [
+      'sleep',
+      'white noise',
+      'brown noise',
+      'pink noise',
+      'noise',
+      'rain',
+      'thunder',
+      'storm',
+      'ocean',
+      'wave',
+      'sea',
+      'water',
+      'fireplace',
+      'fire',
+      'crackl',
+      'ambient',
+      'calm',
+      'relax',
+      'meditation',
+      'nature',
+      'binaural',
+      'soundscape',
+      'lullaby',
+      'dream',
+      'soothing',
+      'smooth',
+      'spa',
+      'massage',
+      'night',
+    ],
+    avoid: [
+      'hardcore',
+      'metal',
+      'dubstep',
+      'trap',
+      'party',
+      'dance',
+      'remix',
+      'beat',
+      'vocal',
+      'feat',
+      'rock',
+      'rap',
+    ],
+  ),
+
   /// Sad, melancholic music.
   sad(
     genre: 'sad melancholic slow',
@@ -104,6 +155,30 @@ String normalizeText(String value) {
       .replaceAll(RegExp(r'\b(feat|ft|featuring)\.?\s'), ' ');
   final words = withoutSuffix.replaceAll(RegExp(r'[^a-zа-я0-9]+'), ' ').trim();
   return words.replaceAll(RegExp(r'\s+'), ' ');
+}
+
+/// `true` when a candidate may match a track whose artist name and title are
+/// the same words (`Нервы — Нервы`).
+///
+/// A single shared word used to score as both the title and the artist, so
+/// `Нервы - Батареи (Live)` passed the check and replaced the self-titled song.
+/// For such tracks the candidate title must name only the same words, so a
+/// different song after the artist name is rejected.
+bool selfTitledMatchAllowed({
+  required String title,
+  required String artist,
+  required String candidateTitle,
+  required String candidateArtist,
+}) {
+  final key = normalizeText(title);
+  if (key.isEmpty || key != normalizeText(artist)) return true;
+  final wantedWords = key.split(' ').where((word) => word.isNotEmpty).toSet();
+  final candidateWords = normalizeText(candidateTitle)
+      .split(' ')
+      .where((word) => word.isNotEmpty)
+      .toList(growable: false);
+  if (candidateWords.isEmpty) return false;
+  return candidateWords.every(wantedWords.contains);
 }
 
 /// Key that must be unique in the recommendation queue.
@@ -201,24 +276,7 @@ bool passesPopularity(
   return plays >= minPlays;
 }
 
-/// `true` when a track may enter the recommendation queue (spec 4.7).
-///
-/// Clips under 45 seconds are teasers, not music. Long sets are dropped above
-/// 12 minutes, except in Focus where a long ambient piece is normal. Loops and
-/// full-album reuploads are dropped as junk.
-bool isRecommendable(SourceTrack track, Mood mood) {
-  if (track.isPreview || track.isCompilation) return false;
-  if (isNonMusicTrack(track)) return false;
-  if (_junkTitle.hasMatch(track.title)) return false;
-  final duration = track.duration;
-  if (duration == null) return true;
-  if (duration < const Duration(seconds: 45)) return false;
-  final limit = mood == Mood.focus
-      ? const Duration(minutes: 20)
-      : const Duration(minutes: 12);
-  return duration <= limit;
-}
-
+/// Remix/variant markers used to keep variants out of the cold-start pool.
 const List<String> _remixHints = [
   'remix',
   'rework',
@@ -235,6 +293,55 @@ const List<String> _remixHints = [
   'extended mix',
   'edit',
 ];
+
+/// `true` when the title marks a remix/edit/sped-up variant.
+bool isRemixTrack(SourceTrack track) {
+  final title = track.title.toLowerCase();
+  return _remixHints.any(title.contains);
+}
+
+/// Background/technical filler that must never seed a cold start.
+///
+/// The log showed the cold start pulling Kevin MacLeod and Jason Stephenson
+/// "Deep Sleep Music" stock tracks; those are production-library filler, not
+/// an artist the user asked to hear.
+final RegExp _coldStartFillerArtist = RegExp(
+  r'\b(kevin\s+macleod|jason\s+stephenson|production\s+music|background\s+music)\b',
+  caseSensitive: false,
+);
+final RegExp _coldStartFillerTitle = RegExp(
+  r'\b(background\s+music|royalty[\s-]?free|production\s+music|stock\s+music|'
+  r'no\s+copyright|music\s+for\s+videos|test\s+tone|sine\s+wave(?:s)?|'
+  r'tuning\s+note|calibration|sound\s+effect|sfx|deep\s+sleep\s+music)\b',
+  caseSensitive: false,
+);
+
+/// `true` for stock/background/technical filler tracks.
+bool isColdStartFiller(SourceTrack track) {
+  if (_coldStartFillerArtist.hasMatch(track.artist)) return true;
+  if (_coldStartFillerTitle.hasMatch(track.title)) return true;
+  return false;
+}
+
+/// `true` when a track may enter the recommendation queue (spec 4.7).
+///
+/// Clips under 45 seconds are teasers, not music. In normal modes long
+/// tracks are dropped above 8 minutes; the Sleep preset is exempt because
+/// sleep noise/ambient pieces are routinely 10+ minutes long. Loops and
+/// full-album reuploads are dropped as junk.
+bool isRecommendable(SourceTrack track, Mood mood) {
+  if (track.isPreview || track.isCompilation) return false;
+  if (isNonMusicTrack(track)) return false;
+  if (mood != Mood.sleep && isColdStartFiller(track)) return false;
+  // Long "10 hours" loops are expected in the Sleep soundscape preset; other
+  // moods still reject such uploads as junk.
+  if (mood != Mood.sleep && _junkTitle.hasMatch(track.title)) return false;
+  final duration = track.duration;
+  if (duration == null) return true;
+  if (duration < const Duration(seconds: 45)) return false;
+  if (mood == Mood.sleep) return true;
+  return duration <= const Duration(milliseconds: 480000);
+}
 
 /// Words that mean "no vocals here".
 const List<String> _instrumentalHints = [
@@ -278,10 +385,72 @@ const List<String> _loudGenres = [
   'scream',
 ];
 
+/// Calming sleep-sound markers (noise colours, weather, water, fire, ambient).
+const List<String> _sleepKeywords = [
+  'sleep',
+  'white noise',
+  'brown noise',
+  'pink noise',
+  'noise',
+  'rain',
+  'thunder',
+  'storm',
+  'ocean',
+  'wave',
+  'sea',
+  'water',
+  'fireplace',
+  'fire',
+  'crackl',
+  'ambient',
+  'calm',
+  'relax',
+  'meditation',
+  'nature',
+  'binaural',
+  'soundscape',
+  'lullaby',
+  'dream',
+  'soothing',
+  'smooth',
+  'spa',
+  'massage',
+  'night',
+  'дождь',
+  'гроза',
+  'шум',
+  'океан',
+  'волн',
+  'камин',
+  'природ',
+  'релакс',
+  'медитац',
+  'колыбель',
+  'для сна',
+  'спокой',
+];
+
+/// Regular vocal/song/beat markers that never fit the Sleep preset.
+final RegExp _sleepRegularMarkers = RegExp(
+  r'\b(feat|ft|featuring|vocal|vocals|lyrics|lyric|song|songs|beat|beats|'
+  r'rap|trap|dance|party|club|rock|metal|hardcore|dubstep|remix|drums|bass|'
+  r'concert|live)\b|песн|вокал|слова|бит|рэп|танц|ремикс',
+  caseSensitive: false,
+);
+
+/// `true` when the track is calming sleep audio rather than a regular song.
+bool isSleepTrack(SourceTrack track) {
+  final text = track.searchableText;
+  if (_sleepRegularMarkers.hasMatch(text)) return false;
+  return _sleepKeywords.any(text.contains);
+}
+
 /// Rejects a track whose text names a mood it should avoid, unless it also
 /// names a mood word it should boost. Quiet moods also drop loud genres by
-/// name, so a hardstyle remix cannot land in Calm or Focus.
+/// name, so a hardstyle remix cannot land in Calm or Focus. Sleep takes only
+/// calming soundscapes and drops regular vocal/beat tracks.
 bool moodAllowed(SourceTrack track, Mood mood) {
+  if (mood == Mood.sleep) return isSleepTrack(track);
   final text = track.searchableText;
   if (_softMoods.contains(mood) && _loudGenres.any(text.contains)) {
     return false;
@@ -301,6 +470,7 @@ bool passesWaveFilters(
   required VocalFilter vocal,
   required LanguageFilter language,
   bool russianContext = false,
+  bool localeRussian = false,
   String genre = '',
 }) {
   if (!isRecommendable(track, mood)) return false;
@@ -311,6 +481,7 @@ bool passesWaveFilters(
     language,
     vocal,
     russianContext: russianContext,
+    localeRussian: localeRussian,
   )) {
     return false;
   }
@@ -363,8 +534,95 @@ final RegExp _cjk = RegExp(r'[\u3040-\u30FF\u4E00-\u9FFF\uAC00-\uD7AF]');
 final RegExp _cyrillic = RegExp(r'[а-яёА-ЯЁ]');
 final RegExp _latin = RegExp(r'[a-z]');
 
+/// Arabic, Hebrew, Indic, Thai, Georgian and other non-Latin scripts that
+/// never belong in a Russian profile's related-artist wave.
+final RegExp _unsupportedScripts = RegExp(
+  r'[\u0590-\u05FF\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF'
+  r'\u0900-\u097F\u0980-\u09FF\u0A00-\u0A7F\u0A80-\u0AFF'
+  r'\u0B00-\u0B7F\u0B80-\u0BFF\u0C00-\u0C7F\u0C80-\u0CFF'
+  r'\u0D00-\u0D7F\u0E00-\u0E7F\u0E80-\u0EFF\u0F00-\u0FFF'
+  r'\u1000-\u109F\u10A0-\u10FF\u1200-\u137F\u1780-\u17FF]',
+);
+
 /// `true` when [value] contains at least one Cyrillic letter.
 bool containsCyrillic(String value) => _cyrillic.hasMatch(value);
+
+/// `true` when [value] contains a non-Latin, non-Cyrillic script.
+bool containsUnsupportedScript(String value) =>
+    _unsupportedScripts.hasMatch(value) || _cjk.hasMatch(value);
+
+final RegExp _frenchDiacritics = RegExp(r'[àâäçéèêëîïôöùûüÿœ]');
+const Set<String> _frenchStopWords = {
+  'le',
+  'la',
+  'les',
+  'des',
+  'une',
+  'et',
+  'dans',
+  'pour',
+  'avec',
+  'sur',
+  'mon',
+  'ma',
+  'mes',
+  'je',
+  'tu',
+  'il',
+  'elle',
+  'nous',
+  'vous',
+  'ils',
+  'ce',
+  'cette',
+  'qui',
+  'que',
+  'pas',
+  'plus',
+  'du',
+  'au',
+  'aux',
+  'sans',
+  'sous',
+  'comme',
+  'tout',
+  'tous',
+  'toute',
+  'est',
+  'sont',
+  'chanson',
+  'francaise',
+  'française',
+  'nuit',
+  'amour',
+  'coeur',
+  'cœur',
+  'reve',
+  'rêve',
+  'vie',
+  'monde',
+  'soleil',
+  'lune',
+  'etoile',
+  'étoile',
+  'etoiles',
+  'étoiles',
+};
+
+/// `true` for French-language Latin text, so a Russian profile does not mix
+/// random French underground tracks from a related-artist graph.
+bool looksFrenchText(String value) {
+  if (containsCyrillic(value) || !_latin.hasMatch(value.toLowerCase())) {
+    return false;
+  }
+  if (_frenchDiacritics.hasMatch(value.toLowerCase())) return true;
+  final words = normalizeText(value).split(' ').where((w) => w.isNotEmpty);
+  var hits = 0;
+  for (final word in words) {
+    if (_frenchStopWords.contains(word)) hits++;
+  }
+  return hits >= 2;
+}
 
 /// Russian-speaking artists whose names are usually written in Latin.
 const List<String> _knownRussianLatinArtists = [
@@ -433,22 +691,34 @@ bool genreAllowed(SourceTrack track, String genre) {
 /// from a Russian query or chart, or when the artist is a known Russian act
 /// with a Latin name. Only clearly foreign tracks are dropped. A foreign wave
 /// drops tracks where Cyrillic letters dominate Latin ones.
+///
+/// With [localeRussian] the wave also drops Arabic/Indic/other non-Latin
+/// scripts and French-language Latin tracks, so a Russian profile never mixes
+/// random non-English underground from a related-artist graph.
 bool languageAllowed(
   SourceTrack track,
   LanguageFilter language,
   VocalFilter vocal, {
   bool russianContext = false,
+  bool localeRussian = false,
 }) {
   final haystack = '${track.title} ${track.artist}';
   final hasCjk = _cjk.hasMatch(haystack);
   final cyrillic = _cyrillic.allMatches(haystack).length;
   final latin = _latin.allMatches(haystack.toLowerCase()).length;
+  final russian = isRussianTrack(track, russianContext: russianContext);
+  if ((language == LanguageFilter.ru || localeRussian) &&
+      !russian &&
+      (containsUnsupportedScript(haystack) || looksFrenchText(haystack))) {
+    return false;
+  }
   switch (language) {
     case LanguageFilter.ru:
       if (hasCjk) return false;
       if (cyrillic > 0) return true;
-      return isRussianTrack(track, russianContext: russianContext);
+      return russian;
     case LanguageFilter.foreign:
+      if (localeRussian && containsUnsupportedScript(haystack)) return false;
       return cyrillic <= latin;
     case LanguageFilter.any:
       return true;
@@ -469,6 +739,7 @@ int matchScore({
   Familiarity familiarity = Familiarity.balance,
   Set<String> favoriteGenres = const <String>{},
   int likesCount = 0,
+  double? coldStartWeight,
   Map<String, DateTime>? likedDates,
   DateTime? now,
   int duplicateCount = 0,
@@ -481,6 +752,7 @@ int matchScore({
   bool freshRelease = false,
   bool discoverTasteLinked = false,
   String genre = '',
+  bool localeRussian = false,
 }) {
   var score = 0;
   // Taste profile bias: negative after dislikes and 25% skips, positive after
@@ -608,8 +880,11 @@ int matchScore({
 
   // Anti-instrumental penalty: when the likes have no piano/ambient music,
   // quiet instrumental tracks must not crowd out normal songs. Explicit
-  // Calm and Focus moods still want them, so they are exempt.
-  if (!likedHasInstrumental && mood != Mood.calm && mood != Mood.focus) {
+  // Calm, Focus and Sleep moods still want them, so they are exempt.
+  if (!likedHasInstrumental &&
+      mood != Mood.calm &&
+      mood != Mood.focus &&
+      mood != Mood.sleep) {
     for (final word in _instrumentalPenaltyWords) {
       if (haystack.contains(word)) {
         score -= 4;
@@ -630,6 +905,21 @@ int matchScore({
       score += 1;
     }
   }
+
+  // Sleep prefers long, smooth soundscapes without sharp volume jumps.
+  if (mood == Mood.sleep && duration != null) {
+    if (duration >= const Duration(minutes: 3)) score += 2;
+    if (duration >= const Duration(minutes: 8)) score += 3;
+  }
+  if (mood == Mood.sleep) {
+    if (_sleepSharpWords.any(haystack.contains)) score -= 5;
+    if (_sleepSmoothWords.any(haystack.contains)) score += 2;
+  }
+
+  // Russian profile favours Cyrillic releases from related artists.
+  final cyrillicTrack =
+      containsCyrillic(haystack) || looksRussianArtist(track.artist);
+  if (localeRussian && cyrillicTrack) score += 4;
 
   // Vocal character filter.
   switch (vocal) {
@@ -680,11 +970,13 @@ int matchScore({
       break;
   }
 
-  // Favorite genres from onboarding: strong bonus on start, fading with likes.
-  final genreWeight = math.max(0.0, 1.0 - likesCount / 25.0);
-  if (genreWeight > 0 && favoriteGenres.isNotEmpty) {
+  // Cold-start boost (favorite genres from onboarding): full strength for an
+  // empty profile, zero as soon as the profile has any user signal. With
+  // signals the wave is built purely from the artist graph.
+  final startWeight = coldStartWeight ?? (likesCount <= 0 ? 1.0 : 0.0);
+  if (startWeight > 0 && favoriteGenres.isNotEmpty) {
     if (favoriteGenreHits(track, favoriteGenres) > 0) {
-      score += (4 * genreWeight).round();
+      score += math.max(1, (4 * startWeight).round());
     }
   }
   if (genre.trim().isNotEmpty && genreAllowed(track, genre)) {
@@ -694,6 +986,46 @@ int matchScore({
 
   return score;
 }
+
+const List<String> _sleepSharpWords = [
+  'sudden',
+  'jump scare',
+  'loud',
+  'alarm',
+  'siren',
+  'scream',
+  'bang',
+  'explosion',
+  'honk',
+  'horn',
+  'shout',
+  'yell',
+  'резк',
+  'крик',
+  'сирен',
+  'громк',
+];
+
+const List<String> _sleepSmoothWords = [
+  'smooth',
+  'soft',
+  'gentle',
+  'soothing',
+  'calm',
+  'relax',
+  'slow',
+  'fade',
+  'no talking',
+  'no vocals',
+  'continuous',
+  'loop',
+  '8 hours',
+  '10 hours',
+  'плащ',
+  'плавн',
+  'мягк',
+  'спокой',
+];
 
 /// Number of favorite genres whose keywords appear in [track]'s metadata.
 int favoriteGenreHits(SourceTrack track, Set<String> favoriteGenres) {

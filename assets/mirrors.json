@@ -15,8 +15,8 @@
     "https://api.codetabs.com/v1/proxy?quest="
   ],
   "ru_mp3_mirrors": [
-    "https://muzofond.fm",
     "https://hitmotop.com",
-    "https://muzika.fun"
+    "https://w1.muzika.fun",
+    "https://muzofond.fm"
   ]
 }

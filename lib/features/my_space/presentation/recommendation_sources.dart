@@ -3,13 +3,10 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:spacesound/core/providers/network_providers.dart';
 import 'package:spacesound/core/providers/settings_providers.dart';
-import 'package:spacesound/core/sources/ru_mp3/rus_mp3_source.dart';
 import 'package:spacesound/core/storage/settings_repository.dart';
 import 'package:spacesound/features/sources/adaptive_source_scorer.dart';
 import 'package:spacesound/features/sources/models/source_track.dart';
 import 'package:spacesound/features/sources/music_source.dart';
-import 'package:spacesound/features/sources/soundcloud/soundcloud_source.dart';
-import 'package:spacesound/features/sources/youtube/piped_source.dart';
 
 /// Recommendation source kinds.
 enum RecommendationSourceKind {
@@ -30,8 +27,8 @@ final class RecommendationSourceEntry {
     this.radioLoader,
     this.relatedLoader,
     this.relatedChainLoader,
+    this.artistTopLoader,
     this.artistRadioLoader,
-    this.genreRadioLoader,
   });
 
   /// Source kind.
@@ -53,12 +50,12 @@ final class RecommendationSourceEntry {
   final Future<List<SourceTrack>> Function(List<String> videoIds)?
   relatedChainLoader;
 
-  /// Loads an artist graph (seed top + related artists, Deezer/RusMp3).
-  final Future<List<SourceTrack>> Function(String artist)? artistRadioLoader;
+  /// Loads the top-3 popular tracks of an onboarding artist (zero-signal
+  /// cold start).
+  final Future<List<SourceTrack>> Function(String artist)? artistTopLoader;
 
-  /// Loads a genre graph (Deezer genre radio, SoundCloud charts, RusMp3
-  /// collections).
-  final Future<List<SourceTrack>> Function(String genre)? genreRadioLoader;
+  /// Loads the artist graph (seed top + related artists' top tracks).
+  final Future<List<SourceTrack>> Function(String artist)? artistRadioLoader;
 }
 
 /// Ordered recommendation sources with chart support.
@@ -105,50 +102,25 @@ int recommendationSourceDepth(RecommendationSourceKind kind) => switch (kind) {
   RecommendationSourceKind.soundcloud => 2,
 };
 
-/// Order of sources for recommendation waves.
-///
-/// The original YouTube Music graph (InnerTube JSON) goes first while its
-/// lightweight API is reachable. When InnerTube is unavailable the cascade is
-/// ranked by [recommendationSourceDepth]: Piped `relatedStreams` -> Deezer
-/// artist graph -> RusMp3 -> SoundCloud as the last resort. `soundcloudOnly`
-/// is an explicit user choice and stays fixed; the manual Search screen keeps
-/// SoundCloud in full regardless.
+/// Order of recommendation sources: YouTube Music first while it is reachable,
+/// then the Deezer related/top graph. No open MP3 mirror, RusMp3 or
+/// SoundCloud is ever used to generate recommendation lists, not even as a
+/// fallback.
 List<RecommendationSourceKind> recommendationSourceOrder(
   SourcePriority priority, {
   Set<RecommendationSourceKind> available = const {
     RecommendationSourceKind.youtubeMusic,
-    RecommendationSourceKind.piped,
     RecommendationSourceKind.deezer,
-    RecommendationSourceKind.rusmp3,
-    RecommendationSourceKind.soundcloud,
   },
 }) {
-  final order = switch (priority) {
-    SourcePriority.soundcloudOnly => const [
-      RecommendationSourceKind.soundcloud,
-    ],
-    SourcePriority.auto ||
-    SourcePriority.youtubeFirst ||
-    SourcePriority.audiusFirst => const [
-      RecommendationSourceKind.youtubeMusic,
-      RecommendationSourceKind.piped,
-      RecommendationSourceKind.deezer,
-      RecommendationSourceKind.rusmp3,
-      RecommendationSourceKind.soundcloud,
-    ],
-  };
-  final ranked = <RecommendationSourceKind>[
+  const order = <RecommendationSourceKind>[
+    RecommendationSourceKind.youtubeMusic,
+    RecommendationSourceKind.deezer,
+  ];
+  return <RecommendationSourceKind>[
     for (final kind in order)
       if (available.contains(kind)) kind,
   ];
-  final indexed = ranked.asMap().entries.toList();
-  indexed.sort((a, b) {
-    final byDepth = recommendationSourceDepth(b.value)
-        .compareTo(recommendationSourceDepth(a.value));
-    if (byDepth != 0) return byDepth;
-    return a.key.compareTo(b.key);
-  });
-  return [for (final entry in indexed) entry.value];
 }
 
 /// Recommendation sources for the current settings.
@@ -177,138 +149,35 @@ final recommendationSourcesProvider = FutureProvider<RecommendationSources>((
   bool live(RecommendationSourceKind kind) =>
       mask[RecommendationSourceKind.values.indexOf(kind)] == '1';
 
-  final timeout = ref.read(adaptiveProbeTimeoutProvider);
   final available = <RecommendationSourceKind, RecommendationSourceEntry>{};
-  final pending = <Future<void>>[];
 
-  void addNow(RecommendationSourceKind kind, RecommendationSourceEntry entry) {
-    available[kind] = entry;
-  }
-
-  Future<void> addLater(
-    RecommendationSourceKind kind,
-    Future<RecommendationSourceEntry?> Function() load,
-  ) {
-    final future = load()
-        .then((entry) {
-          if (entry != null) available[kind] = entry;
-        })
-        .catchError((Object _) {
-          // A source initializer may fail or time out; the remaining live
-          // sources still form the cascade.
-        });
-    pending.add(future);
-    return future;
-  }
-
+  // Recommendations come only from YouTube Music (when reachable) and the
+  // Deezer related/top graph. RusMp3, open MP3 mirrors, Piped and SoundCloud
+  // are never used to generate the "My Wave" list.
   if (live(RecommendationSourceKind.youtubeMusic)) {
     final ytMusic = ref.watch(youtubeMusicSourceProvider);
-    addNow(
-      RecommendationSourceKind.youtubeMusic,
-      RecommendationSourceEntry(
-        kind: RecommendationSourceKind.youtubeMusic,
-        source: ytMusic,
-        chartLoader: ytMusic.fetchChartsWithFallback,
-        radioLoader: ytMusic.fetchRadio,
-        relatedLoader: ytMusic.fetchRelated,
-      ),
-    );
-  }
-
-  if (live(RecommendationSourceKind.piped)) {
-    unawaited(
-      addLater(RecommendationSourceKind.piped, () async {
-        final piped = await ref
-            .watch(pipedSourceProvider.future)
-            .timeout(timeout);
-        return RecommendationSourceEntry(
-          kind: RecommendationSourceKind.piped,
-          source: piped,
-          relatedLoader: piped is PipedSource ? piped.fetchRelated : null,
-          relatedChainLoader: piped is PipedSource
-              ? piped.fetchRelatedChain
-              : null,
+    available[RecommendationSourceKind.youtubeMusic] =
+        RecommendationSourceEntry(
+          kind: RecommendationSourceKind.youtubeMusic,
+          source: ytMusic,
+          chartLoader: ytMusic.fetchChartsWithFallback,
+          radioLoader: ytMusic.fetchRadio,
+          relatedLoader: ytMusic.fetchRelated,
         );
-      }),
-    );
   }
 
   if (live(RecommendationSourceKind.deezer)) {
     final deezer = ref.watch(deezerSourceProvider);
-    addNow(
-      RecommendationSourceKind.deezer,
-      RecommendationSourceEntry(
-        kind: RecommendationSourceKind.deezer,
-        source: deezer,
-        chartLoader: deezer.fetchChart,
-        artistRadioLoader: deezer.recommendForArtist,
-        genreRadioLoader: deezer.recommendForGenre,
-      ),
+    available[RecommendationSourceKind.deezer] = RecommendationSourceEntry(
+      kind: RecommendationSourceKind.deezer,
+      source: deezer,
+      // Zero-signal cold start is seeded strictly from onboarding artists'
+      // `/artist/{id}/top?limit=3`; signaled waves use the artist graph.
+      artistTopLoader: deezer.fetchArtistTopTracks,
+      artistRadioLoader: deezer.recommendForArtist,
     );
   }
 
-  // RusMp3 is the guaranteed open RF fallback. Search over hitmotop.com /
-  // muzofond.fm answers genre, mood and artist-history queries even when
-  // YouTube Music, InnerTube and SoundCloud are blocked, so it stays in the
-  // cascade whenever the scorer has not marked it down.
-  if (live(RecommendationSourceKind.rusmp3)) {
-    unawaited(
-      addLater(RecommendationSourceKind.rusmp3, () async {
-        final rusMp3 = await ref
-            .watch(rusMp3SourceProvider.future)
-            .timeout(timeout);
-        return RecommendationSourceEntry(
-          kind: RecommendationSourceKind.rusmp3,
-          source: rusMp3,
-          // New releases collection first, popular-hits search as a backup.
-          chartLoader: () async {
-            if (rusMp3 is RusMp3Source) {
-              final fresh = await rusMp3.fetchNew();
-              if (fresh.isNotEmpty) return fresh;
-            }
-            return rusMp3.searchTracks('популярные хиты', limit: 25);
-          },
-          artistRadioLoader: rusMp3 is RusMp3Source
-              ? rusMp3.fetchSimilar
-              : null,
-          genreRadioLoader: rusMp3 is RusMp3Source ? rusMp3.fetchGenre : null,
-        );
-      }),
-    );
-  }
-
-  if (live(RecommendationSourceKind.soundcloud)) {
-    unawaited(
-      addLater(RecommendationSourceKind.soundcloud, () async {
-        final soundcloud = await ref
-            .watch(soundCloudSourceProvider.future)
-            .timeout(timeout);
-        final favoriteGenre = ref
-            .watch(settingsProvider)
-            .favoriteGenres
-            .firstOrNull;
-        return RecommendationSourceEntry(
-          kind: RecommendationSourceKind.soundcloud,
-          source: soundcloud,
-          chartLoader: soundcloud is SoundCloudSource
-              ? () => soundcloud.fetchGenreChart(favoriteGenre ?? 'pop')
-              : null,
-          relatedLoader: soundcloud is SoundCloudSource
-              ? soundcloud.fetchRelated
-              : null,
-          genreRadioLoader: soundcloud is SoundCloudSource
-              ? soundcloud.fetchGenreChart
-              : null,
-        );
-      }),
-    );
-  }
-
-  // Never hold the first wave on a slow initializer: YouTube Music and
-  // Deezer are ready immediately, RusMp3 is quick, and a blocked Piped or
-  // SoundCloud must not delay the fast fallback past the startup deadline.
-  await Future.wait(pending)
-      .timeout(const Duration(milliseconds: 1300), onTimeout: () => <void>[]);
   final order = recommendationSourceOrder(
     priority,
     available: available.keys.toSet(),

@@ -49,6 +49,25 @@ String adaptRecommendationQuery(
   add(baseQuery);
   var lowered = baseQuery.toLowerCase();
 
+  if (mood == Mood.sleep) {
+    // Sleep is a soundscape preset, not a song mood: steer queries to calming
+    // noise/weather/ambient audio instead of regular vocal or beat music.
+    for (final term in const [
+      'sleep sounds',
+      'white noise',
+      'brown noise',
+      'pink noise',
+      'rain sounds',
+      'thunderstorm sounds',
+      'ocean waves',
+      'fireplace crackling',
+      'sleepy ambient',
+    ]) {
+      add(term);
+    }
+    return parts.join(' ').replaceAll(RegExp(r'\s+'), ' ').trim();
+  }
+
   final genreTerm = genreQueryTerm(genre);
   if (genreTerm.isNotEmpty && !lowered.contains(genreTerm)) {
     add(genreTerm);

@@ -34,6 +34,67 @@ final class PipedSource implements MusicSource {
   /// Optional log sink for mirror failures.
   final void Function(String message)? log;
 
+  /// Instances that answered with a server error (HTTP 5xx) are skipped for
+  /// [NetworkLimits.breakerCooldown] instead of being hit by every request.
+  final Map<String, DateTime> _coolingUntil = <String, DateTime>{};
+
+  static String _hostKey(Uri base) => base.host.toLowerCase();
+
+  bool _isCooling(Uri base) {
+    final key = _hostKey(base);
+    final until = _coolingUntil[key];
+    if (until == null) return false;
+    if (!DateTime.now().isBefore(until)) {
+      _coolingUntil.remove(key);
+      return false;
+    }
+    return true;
+  }
+
+  void _markCooling(Uri base, Object error) {
+    final key = _hostKey(base);
+    if (!_isServerFailure(error)) return;
+    if (_coolingUntil.containsKey(key) && _isCooling(base)) return;
+    _coolingUntil[key] = DateTime.now().add(NetworkLimits.breakerCooldown);
+    log?.call('piped ${base.host} cooling down after server error');
+  }
+
+  static bool _isServerFailure(Object error) {
+    if (error is! DioException) return false;
+    switch (error.type) {
+      case DioExceptionType.badResponse:
+        final status = error.response?.statusCode ?? 0;
+        return status >= 500;
+      case DioExceptionType.connectionTimeout:
+      case DioExceptionType.receiveTimeout:
+      case DioExceptionType.sendTimeout:
+        return true;
+      default:
+        return false;
+    }
+  }
+
+  Future<Response<dynamic>> _get(
+    Uri base,
+    String path, {
+    Map<String, dynamic>? queryParameters,
+    CancelToken? cancelToken,
+  }) async {
+    if (_isCooling(base)) {
+      throw StateError('Piped ${base.host} is cooling down');
+    }
+    try {
+      return await dio.get<dynamic>(
+        '${_base(base)}$path',
+        queryParameters: queryParameters,
+        cancelToken: cancelToken,
+      );
+    } catch (error) {
+      _markCooling(base, error);
+      rethrow;
+    }
+  }
+
   @override
   Future<List<SourceTrack>> searchTracks(
     String query, {
@@ -43,6 +104,7 @@ final class PipedSource implements MusicSource {
   }) async {
     Object? lastError;
     for (final base in instances) {
+      if (_isCooling(base)) continue;
       try {
         final tracks = await _searchOne(base, query, limit, cancelToken);
         if (tracks.isNotEmpty) return tracks;
@@ -61,8 +123,9 @@ final class PipedSource implements MusicSource {
     int limit,
     CancelToken? cancelToken,
   ) async {
-    final response = await dio.get<dynamic>(
-      '${_base(base)}/search',
+    final response = await _get(
+      base,
+      '/search',
       queryParameters: {'q': query, 'filter': 'music_songs'},
       cancelToken: cancelToken,
     );
@@ -90,6 +153,7 @@ final class PipedSource implements MusicSource {
     if (videoId.isEmpty || instances.isEmpty) return const <SourceTrack>[];
     Object? lastError;
     for (final base in instances) {
+      if (_isCooling(base)) continue;
       try {
         final tracks = await _relatedOne(base, videoId, limit);
         if (tracks.isNotEmpty) return tracks;
@@ -109,7 +173,7 @@ final class PipedSource implements MusicSource {
     String videoId,
     int limit,
   ) async {
-    final response = await dio.get<dynamic>('${_base(base)}/streams/$videoId');
+    final response = await _get(base, '/streams/$videoId');
     final data = response.data;
     if (data is! Map) return const <SourceTrack>[];
     final related = data['relatedStreams'];
@@ -203,9 +267,15 @@ final class PipedSource implements MusicSource {
     // Race all mirrors at once; the first valid stream wins. The winner is
     // cached and tried first on the next resolve.
     final ordered = <Uri>[
-      if (_preferred != null && instances.contains(_preferred)) _preferred!,
-      ...instances.where((uri) => uri != _preferred),
+      if (_preferred != null &&
+          instances.contains(_preferred) &&
+          !_isCooling(_preferred!))
+        _preferred!,
+      ...instances.where((uri) => uri != _preferred && !_isCooling(uri)),
     ];
+    if (ordered.isEmpty) {
+      throw StateError('Piped: every instance is cooling down');
+    }
     final completer = Completer<Uri>();
     Object? lastError;
     var pending = ordered.length;
@@ -249,7 +319,7 @@ final class PipedSource implements MusicSource {
   }
 
   Future<Uri?> _resolveOne(Uri base, String videoId) async {
-    final response = await dio.get<dynamic>('${_base(base)}/streams/$videoId');
+    final response = await _get(base, '/streams/$videoId');
     final data = response.data;
     if (data is! Map<String, dynamic>) return null;
     final audioStreams = data['audioStreams'];

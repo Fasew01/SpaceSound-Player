@@ -43,7 +43,148 @@ Map<String, Object?> _track(String id, String title, {String artist = 'A'}) => {
 };
 
 void main() {
-  test('Deezer artist graph uses top, radio and related endpoints', () async {
+  test(
+    'Deezer artist graph walks top and related hops without radio',
+    () async {
+      final adapter = _Adapter((options) {
+        final path = options.uri.path;
+        if (path == '/search/artist') {
+          return _json({
+            'data': [
+              {'id': 27, 'name': 'Daft Punk'},
+            ],
+          });
+        }
+        if (path == '/artist/27/top') {
+          return _json({
+            'data': [_track('1', 'One More Time', artist: 'Daft Punk')],
+          });
+        }
+        if (path == '/artist/27/related') {
+          return _json({
+            'data': [
+              {'id': 55, 'name': 'Related Artist'},
+              {'id': 56, 'name': 'Second Related'},
+            ],
+          });
+        }
+        if (path == '/artist/55/top') {
+          return _json({
+            'data': [_track('4', 'Related Hit', artist: 'Related Artist')],
+          });
+        }
+        if (path == '/artist/56/top') {
+          return _json({
+            'data': [_track('5', 'Second Hit', artist: 'Second Related')],
+          });
+        }
+        if (path == '/artist/55/related') {
+          return _json({
+            'data': [
+              {'id': 77, 'name': 'Further Related'},
+            ],
+          });
+        }
+        if (path == '/artist/56/related') {
+          return _json({
+            'data': [
+              {'id': 78, 'name': 'Another Further'},
+            ],
+          });
+        }
+        if (path == '/artist/77/top') {
+          return _json({
+            'data': [_track('6', 'Third Hop Hit', artist: 'Further Related')],
+          });
+        }
+        if (path == '/artist/78/top') {
+          return _json({
+            'data': [
+              _track('7', 'Another Third Hop', artist: 'Another Further'),
+            ],
+          });
+        }
+        return _json({'data': []});
+      });
+      final source = DeezerSource(dio: Dio()..httpClientAdapter = adapter);
+
+      final tracks = await source.recommendForArtist('Daft Punk');
+
+      final ids = tracks.map((track) => track.id).toList();
+      expect(ids.first, '1');
+      expect(ids, containsAll(['4', '5']));
+      expect(ids, containsAll(['6', '7']));
+      final paths = adapter.requested.map((uri) => uri.path).toList();
+      expect(paths, contains('/artist/27/top'));
+      expect(paths, contains('/artist/27/related'));
+      expect(paths, contains('/artist/55/top'));
+      expect(paths, contains('/artist/55/related'));
+      expect(paths, contains('/artist/77/top'));
+      // Strict graph only: no radio, genre or broad text search endpoints.
+      expect(
+        paths.where(
+          (path) =>
+              path.contains('/radio') ||
+              path.contains('/genre') ||
+              path == '/search',
+        ),
+        isEmpty,
+      );
+    },
+  );
+
+  test('Deezer second hop still works without hardcoded seeds', () async {
+    final adapter = _Adapter((options) {
+      final path = options.uri.path;
+      if (path == '/search/artist') {
+        return _json({
+          'data': [
+            {'id': 900, 'name': 'Some Local Artist'},
+          ],
+        });
+      }
+      if (path == '/artist/900/top') {
+        return _json({
+          'data': [_track('9001', 'Seed Top', artist: 'Some Local Artist')],
+        });
+      }
+      if (path == '/artist/900/related') {
+        return _json({
+          'data': [
+            {'id': 901, 'name': 'Similar One'},
+          ],
+        });
+      }
+      if (path == '/artist/901/top') {
+        return _json({
+          'data': [_track('9011', 'Similar Top', artist: 'Similar One')],
+        });
+      }
+      if (path == '/artist/901/related') {
+        return _json({
+          'data': [
+            {'id': 902, 'name': 'Similar Two'},
+          ],
+        });
+      }
+      if (path == '/artist/902/top') {
+        return _json({
+          'data': [_track('9021', 'Nested Top', artist: 'Similar Two')],
+        });
+      }
+      return _json({'data': []});
+    });
+    final source = DeezerSource(dio: Dio()..httpClientAdapter = adapter);
+
+    final tracks = await source.recommendForArtist('Some Local Artist');
+
+    expect(
+      tracks.map((track) => track.id),
+      containsAll(['9001', '9011', '9021']),
+    );
+  });
+
+  test('fetchArtistTopTracks loads /artist/{id}/top?limit=3', () async {
     final adapter = _Adapter((options) {
       final path = options.uri.path;
       if (path == '/search/artist') {
@@ -55,86 +196,27 @@ void main() {
       }
       if (path == '/artist/27/top') {
         return _json({
-          'data': [_track('1', 'One More Time', artist: 'Daft Punk')],
-        });
-      }
-      if (path == '/radio/27/tracks') {
-        return _json({
-          'data': [_track('2', 'Radio Track', artist: 'Daft Punk')],
-        });
-      }
-      if (path == '/artist/27/radio') {
-        return _json({
-          'data': [_track('3', 'Artist Radio', artist: 'Daft Punk')],
-        });
-      }
-      if (path == '/artist/27/related') {
-        return _json({
           'data': [
-            {'id': 55, 'name': 'Related Artist'},
+            _track('1', 'One More Time', artist: 'Daft Punk'),
+            _track('2', 'Aerodynamic', artist: 'Daft Punk'),
+            _track('3', 'Digital Love', artist: 'Daft Punk'),
           ],
-        });
-      }
-      if (path == '/artist/55/top') {
-        return _json({
-          'data': [_track('4', 'Related Hit', artist: 'Related Artist')],
         });
       }
       return _json({'data': []});
     });
     final source = DeezerSource(dio: Dio()..httpClientAdapter = adapter);
 
-    final tracks = await source.recommendForArtist('Daft Punk');
+    final tracks = await source.fetchArtistTopTracks('Daft Punk', limit: 3);
 
-    expect(tracks.map((track) => track.id), containsAll(['1', '2', '3', '4']));
+    expect(tracks.map((track) => track.id), ['1', '2', '3']);
+    final topRequest = adapter.requests.firstWhere(
+      (request) => request.uri.path == '/artist/27/top',
+    );
+    expect(topRequest.uri.queryParameters['limit'], '3');
     final paths = adapter.requested.map((uri) => uri.path).toList();
-    expect(paths, contains('/artist/27/top'));
-    expect(paths, contains('/radio/27/tracks'));
-    expect(paths, contains('/artist/27/radio'));
-    expect(paths, contains('/artist/27/related'));
-    expect(paths, contains('/artist/55/top'));
-  });
-
-  test('Deezer genre graph uses genre radio and genre artists', () async {
-    final adapter = _Adapter((options) {
-      final path = options.uri.path;
-      if (path == '/genre') {
-        return _json({
-          'data': [
-            {'id': 132, 'name': 'Pop'},
-            {'id': 116, 'name': 'Rap / Hip Hop'},
-          ],
-        });
-      }
-      if (path == '/radio/132/tracks') {
-        return _json({
-          'data': [_track('10', 'Genre Radio Hit', artist: 'Pop Star')],
-        });
-      }
-      if (path == '/genre/132/artists') {
-        return _json({
-          'data': [
-            {'id': 77, 'name': 'Genre Artist'},
-          ],
-        });
-      }
-      if (path == '/artist/77/top') {
-        return _json({
-          'data': [_track('11', 'Artist Hit', artist: 'Genre Artist')],
-        });
-      }
-      return _json({'data': []});
-    });
-    final source = DeezerSource(dio: Dio()..httpClientAdapter = adapter);
-
-    final tracks = await source.recommendForGenre('pop');
-
-    expect(tracks.map((track) => track.id), containsAll(['10', '11']));
-    final paths = adapter.requested.map((uri) => uri.path).toList();
-    expect(paths, contains('/genre'));
-    expect(paths, contains('/radio/132/tracks'));
-    expect(paths, contains('/genre/132/artists'));
-    expect(paths, contains('/artist/77/top'));
+    expect(paths, isNot(contains('/artist/27/related')));
+    expect(paths, isNot(contains('/radio/27/tracks')));
   });
 
   test('Deezer requests allow a 3.5 s TLS handshake on mobile/VPN', () async {

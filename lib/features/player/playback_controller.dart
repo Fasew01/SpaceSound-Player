@@ -190,6 +190,16 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
   /// Number of wave tracks kept ready ahead of the current one.
   static const int _waveAhead = 5;
 
+  /// Upcoming tracks prefetched in the background (next[1] and next[2]).
+  static const int _prefetchAhead = 2;
+
+  /// Background prefetch starts only once the current track has played this
+  /// long, so start-up resolution is never crowded out by future tracks.
+  static const Duration _prefetchMinPosition = Duration(milliseconds: 500);
+
+  /// Time ExoPlayer gets to rebuffer before a quiet retry or source recovery.
+  static const Duration _bufferingGrace = Duration(milliseconds: 300);
+
   AudioEngine? _engine;
   SmtcBridge? _smtc;
   TransitionWakeLock? _wakeLock;
@@ -207,8 +217,21 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
   Timer? _startWatchdog;
   Stopwatch? _trackWatch;
   bool _playingLogged = false;
+  bool _hasStartedAudio = false;
   bool _loadingStream = false;
   bool _playRequested = false;
+
+  /// Buffering grace for an already started track: a brief stall must not
+  /// skip the track; after a short grace one quiet retry seeks back to the
+  /// last audible position before normal mid-stream recovery runs.
+  Timer? _bufferingGraceTimer;
+  bool _bufferingSeekRetried = false;
+  Duration _lastAudiblePosition = Duration.zero;
+  Duration _bufferingAnchorPosition = Duration.zero;
+  String? _bufferingReason;
+
+  /// Track key whose background prefetch was already started at >= 500 ms.
+  String? _prefetchStartedForKey;
 
   /// Sources already tried for the current track (failed load or 3 s start).
   final Set<String> _triedSources = <String>{};
@@ -217,8 +240,23 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
   String? _preloadedKey;
   _PreloadedNext? _preloadedNext;
 
-  /// Tracks whose every source failed in a row. Three in a row stop playback.
+  /// Tracks whose every source failed in a row with a real network error.
+  /// [_connectionLostThreshold] in a row stop playback with the connection
+  /// banner. A host cooldown is not a network error and never counts.
   int _consecutiveFailedTracks = 0;
+
+  /// Failed tracks in a row that mean a real lost connection.
+  static const int _connectionLostThreshold = 6;
+
+  /// A host cooldown or a recent successful request means the network is up.
+  static const Duration _networkSuccessWindow = Duration(seconds: 30);
+
+  /// Last time a stream request or an audible position proved the network up.
+  DateTime? _lastNetworkSuccessAt;
+
+  /// `true` when the current stream broke (engine error, HLS bridge stall).
+  /// Such an end is never a normal track end, even past 75%.
+  bool _streamInterrupted = false;
 
   /// Mid-stream recovery protection: at most 2 attempts per track, and never
   /// a second attempt within 3 seconds after a recovery.
@@ -576,6 +614,8 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
   /// while the new selection loads.
   Future<void> clearWaveQueue() async {
     if (!state.wave) return;
+    _cancelBufferingGrace(resetRetry: true);
+    _prefetchStartedForKey = null;
     _loadToken++;
     _pendingIndex = null;
     _pendingTrack = null;
@@ -605,6 +645,7 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
   /// Stops playback.
   Future<void> pause() async {
     // Flip the flag first: the button and the UI never lag behind the engine.
+    _cancelBufferingGrace(resetRetry: true);
     _playRequested = false;
     state = state.copyWith(playing: false);
     _syncPlaybackState(playing: false);
@@ -905,6 +946,8 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
     _cancelSleepTimer();
     _volumeSaveTimer?.cancel();
     _volumeSaveTimer = null;
+    _cancelBufferingGrace(resetRetry: true);
+    _prefetchStartedForKey = null;
     _loadToken++;
     _pendingIndex = null;
     _pendingTrack = null;
@@ -992,16 +1035,27 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
     }
   }
 
-  /// Resolves the next wave tracks in the background while this one plays.
+  /// Returns whether the current track has played long enough to start
+  /// background prefetching.
+  bool get _canPrefetch =>
+      _playRequested &&
+      !_loadingStream &&
+      !state.pending &&
+      _pendingIndex == null &&
+      state.current != null &&
+      state.position >= _prefetchMinPosition;
+
+  /// Resolves the next two wave tracks in the background while this one plays.
   ///
-  /// The My Space buffer stays five tracks ahead; validating all of them now
-  /// means a dead upcoming track is dropped and replaced long before the
-  /// player reaches it.
+  /// At most two upcoming tracks are prefetched and only after the current
+  /// track is past its first half second, so startup is not starved and the
+  /// queue is not validated five tracks ahead at once.
   void _prefetchNext({bool invalidateInFlight = true}) {
+    if (!_canPrefetch) return;
     if (invalidateInFlight) _prefetchEpoch++;
     final epoch = _prefetchEpoch;
     final queue = state.queue;
-    for (var offset = 1; offset <= _waveAhead; offset++) {
+    for (var offset = 1; offset <= _prefetchAhead; offset++) {
       final index = state.index + offset;
       if (index >= queue.length) break;
       final track = queue[index];
@@ -1011,15 +1065,17 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
       );
       unawaited(_prefetchQueueItem(track, index, epoch));
     }
-    // Keep the previously played track warm too, so Previous resolves through
-    // the same fast cascade (RusMp3 without a VPN) as Next. A failed prefetch
-    // never removes a past track: the removal path only drops future items.
-    final previous = _previousIndex(state.index);
-    if (previous != null) {
-      final track = queue[previous];
-      _log('prefetch previous: ${track.source}:${track.id}');
-      unawaited(_prefetchQueueItem(track, previous, epoch));
-    }
+  }
+
+  void _maybeStartPrefetch(Duration position) {
+    if (!_playRequested || _loadingStream || state.pending) return;
+    if (position < _prefetchMinPosition) return;
+    final track = state.current;
+    if (track == null) return;
+    final key = '${track.source}:${track.id}';
+    if (_prefetchStartedForKey == key) return;
+    _prefetchStartedForKey = key;
+    _prefetchNext();
   }
 
   Future<void> _prefetchQueueItem(
@@ -1041,7 +1097,10 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
   /// Drops an unavailable future queue track without interrupting the
   /// current one. The queue is persisted so it stays gone after a restart.
   void _removeUnavailableUpcoming(SourceTrack track, int originalIndex) {
-    if (state.pending) return;
+    // Never mutate queue indexes while a transition is in flight: the pending
+    // load already holds its target index and must not reload or report a
+    // false track-exhausted error when a prefetch result arrives late.
+    if (state.pending || _loadingStream || _pendingIndex != null) return;
     var index = originalIndex;
     final queue = [...state.queue];
     bool sameAt(int at) =>
@@ -1066,6 +1125,13 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
     _navHistory.removeWhere((entry) => entry == index);
     for (var i = 0; i < _navHistory.length; i++) {
       if (_navHistory[i] > index) _navHistory[i] -= 1;
+    }
+    // Defensive: a pending index can only be ahead when not in a load, but
+    // keep it aligned with the shifted queue instead of corrupting the next
+    // track selection.
+    final pending = _pendingIndex;
+    if (pending != null && pending != index) {
+      _pendingIndex = pending > index ? pending - 1 : pending;
     }
     state = state.copyWith(queue: List<SourceTrack>.unmodifiable(queue));
     _log(
@@ -1126,6 +1192,11 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
     }
     _recoveryAttempts = 0;
     _lastRecoveryAt = null;
+    _streamInterrupted = false;
+    _cancelBufferingGrace(resetRetry: true);
+    _hasStartedAudio = false;
+    _lastAudiblePosition = Duration.zero;
+    _prefetchStartedForKey = null;
     _trackWatch = Stopwatch()..start();
     _playingLogged = false;
     _loadingStream = true;
@@ -1224,9 +1295,14 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
       playing: true,
       processing: ProcessingState.loading,
     );
-    await ref.read(historyRepositoryProvider).record(track);
-    if (!_isCurrentLoad(token, track, queueIndex)) return;
-    ref.invalidate(recentHistoryProvider);
+    // Taste profile isolation: a play from a filtered My Space wave (for
+    // example Sleep) is not written to the recent history, so it never
+    // becomes a seed for the standard wave.
+    if (!_isFilteredWave) {
+      await ref.read(historyRepositoryProvider).record(track);
+      if (!_isCurrentLoad(token, track, queueIndex)) return;
+      ref.invalidate(recentHistoryProvider);
+    }
     await ref.read(queueRepositoryProvider).save(state.queue);
     if (!_isCurrentLoad(token, track, queueIndex)) return;
     var liked = false;
@@ -1292,13 +1368,17 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
         track,
         resolved,
         token,
-        allowSameRetry: true,
+        // Only one fast URL refresh per track: once it is spent, later
+        // sources are tried without another retry so a dead track moves on.
+        allowSameRetry: _retriedSources.isEmpty,
       );
       if (!_isCurrentLoad(token, track, queueIndex)) return false;
       if (ok) return true;
-      // This source is broken: remember it and try every other source.
       _triedSources.add(resolved.source);
       if (_currentSource != null) _triedSources.add(_currentSource!);
+      // The fresh URL retry for this source failed: try the next source once
+      // without another retry, and let the resolver tell us when nothing is
+      // left so the queue moves on instead of stalling on an error banner.
       _log(
         'track retry: ${track.source}:${track.id} source '
         '${resolved.source} failed, trying next source',
@@ -1319,6 +1399,8 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
       await engine
           .loadPrepared(track.ref, resolved.uri)
           .timeout(NetworkLimits.streamLoadTimeout);
+      // A loaded stream proves that the network is up.
+      _lastNetworkSuccessAt = DateTime.now();
       return true;
     } catch (error) {
       if (token != _loadToken || error is LoadCancelledException) return false;
@@ -1338,6 +1420,9 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
       try {
         await engine.stop();
         if (token != _loadToken) return false;
+        // One fast retry: ask the same source for a fresh URL (the cache entry
+        // was evicted above). If that fails too, the caller moves on to the
+        // next source, and then to the next queue track instead of hanging.
         final fresh = await _resolveTrackStream(track, exclude: _triedSources);
         _currentSource = fresh.source;
         await engine
@@ -1530,16 +1615,23 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
     required String reason,
   }) async {
     if (!_isCurrentLoad(token, track, queueIndex)) return;
+    _cancelBufferingGrace(resetRetry: true);
     _loadingStream = false;
     _playRequested = false;
     _cancelStartWatchdog();
-    _consecutiveFailedTracks++;
+    // A host cooldown is a local skip, not a lost connection. The same is
+    // true while a stream request succeeded in the last 30 seconds: the
+    // player must not show the "no connection" screen or pause for it.
+    final cooldownOnly =
+        _isCooldownReason(reason) || _hadRecentNetworkSuccess();
+    if (!cooldownOnly) _consecutiveFailedTracks++;
     _log(
       'track failed: ${track.source}:${track.id} all sources exhausted '
-      '(consecutive=$_consecutiveFailedTracks): $reason',
+      '(consecutive=$_consecutiveFailedTracks, cooldownOnly=$cooldownOnly): '
+      '$reason',
     );
     final unavailableIndex = _removeSkippedTrack(track, queueIndex);
-    if (_consecutiveFailedTracks >= 3) {
+    if (!cooldownOnly && _consecutiveFailedTracks >= _connectionLostThreshold) {
       _consecutiveFailedTracks = 0;
       try {
         await _engine?.stop();
@@ -1559,7 +1651,8 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
       _updateSmtcStatus(playing: false);
       return;
     }
-    _showError(reason);
+    // A cooldown skip stays silent: no banner and no false pause.
+    if (!cooldownOnly) _showError(reason);
     if (unavailableIndex + 1 < state.queue.length) {
       await _loadIndex(unavailableIndex + 1);
     } else {
@@ -1605,6 +1698,7 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
         current.id != track.id) {
       return;
     }
+    _cancelBufferingGrace(resetRetry: true);
     final queueIndex = state.current != null
         ? state.index
         : (_pendingIndex ?? state.index);
@@ -1637,7 +1731,8 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
   ///
   /// Hard loop protection: never retry within 3 seconds after a recovery or
   /// right after a start; at most 2 recovery attempts per track.
-  Future<void> _recoverMidStream(String reason) async {
+  Future<void> _recoverMidStream(String reason, {int maxAttempts = 2}) async {
+    _cancelBufferingGrace(resetRetry: true);
     final track = state.current;
     if (track == null) return;
     final engine = _engine;
@@ -1655,7 +1750,7 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
     final sinceRecovery = lastRecovery == null
         ? null
         : now.difference(lastRecovery);
-    if (_recoveryAttempts >= 2 ||
+    if (_recoveryAttempts >= maxAttempts ||
         (sinceRecovery != null && sinceRecovery < const Duration(seconds: 3))) {
       _log(
         'recovery: giving up on ${track.source}:${track.id} '
@@ -1670,7 +1765,7 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
     final saved = state.position;
     if (_currentSource != null) _triedSources.add(_currentSource!);
     _evictStreamCache(track.ref);
-    while (_recoveryAttempts < 2) {
+    while (_recoveryAttempts < maxAttempts) {
       if (!_isCurrentLoad(token, track, queueIndex)) return;
       _recoveryAttempts++;
       final ResolvedStream resolved;
@@ -1703,6 +1798,8 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
         await engine.play();
         if (!_isCurrentLoad(token, track, queueIndex)) return;
         _lastRecoveryAt = DateTime.now();
+        _streamInterrupted = false;
+        _lastNetworkSuccessAt = _lastRecoveryAt;
         state = state.copyWith(
           playing: true,
           processing: ProcessingState.loading,
@@ -1730,11 +1827,138 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
     await _markUnavailableAndNext(track);
   }
 
+  /// `true` for an error that means the stream itself is permanently gone
+  /// (for example HTTP 404/410). Only these errors may skip a track at once;
+  /// transient buffering errors get a grace period instead.
+  /// `true` when [track] reached its end, so a `completed` event is natural.
+  bool _reachedTrackEnd(SourceTrack track) {
+    final total = state.duration ?? track.duration;
+    if (total == null || total <= Duration.zero) return true;
+    return state.position >= total - const Duration(seconds: 2);
+  }
+
+  /// `true` when [reason] means a host cooldown, not a lost connection.
+  bool _isCooldownReason(String reason) {
+    final text = reason.toLowerCase();
+    return text.contains('cooldown') ||
+        text.contains('cooling down') ||
+        text.contains('is cooling');
+  }
+
+  /// `true` when a stream request succeeded in the last 30 seconds.
+  bool _hadRecentNetworkSuccess() {
+    final at = _lastNetworkSuccessAt;
+    if (at == null) return false;
+    return DateTime.now().difference(at) < _networkSuccessWindow;
+  }
+
+  bool _isFatalStreamError(Object error) {
+    try {
+      final dynamic fatal = (error as dynamic).isFatal;
+      if (fatal == true) return true;
+    } catch (_) {
+      // Most error types do not expose an isFatal flag.
+    }
+    final rawCodes = <Object?>[];
+    try {
+      rawCodes.add((error as dynamic).code);
+    } catch (_) {}
+    try {
+      rawCodes.add((error as dynamic).errorCode);
+    } catch (_) {}
+    try {
+      rawCodes.add((error as dynamic).statusCode);
+    } catch (_) {}
+    try {
+      rawCodes.add((error as dynamic).responseCode);
+    } catch (_) {}
+    for (final raw in rawCodes) {
+      final code = raw is int ? raw : int.tryParse('$raw');
+      if (code == null) continue;
+      if (code == 404 || code == 410) return true;
+      if (code >= 400 && code < 500 && code != 408 && code != 429) {
+        return true;
+      }
+    }
+    final text = error.toString().toLowerCase();
+    if (RegExp(r'\b(?:404|410)\b').hasMatch(text)) return true;
+    return false;
+  }
+
+  void _cancelBufferingGrace({bool resetRetry = false}) {
+    _bufferingGraceTimer?.cancel();
+    _bufferingGraceTimer = null;
+    _bufferingReason = null;
+    if (resetRetry) _bufferingSeekRetried = false;
+  }
+
+  void _scheduleBufferingGrace() {
+    _bufferingGraceTimer?.cancel();
+    _bufferingGraceTimer = Timer(_bufferingGrace, () async {
+      _bufferingGraceTimer = null;
+      final track = state.current;
+      if (track == null || !_playRequested || _loadingStream) return;
+      final token = _loadToken;
+      final queueIndex = state.index;
+      if (!_bufferingSeekRetried) {
+        _bufferingSeekRetried = true;
+        final engine = _engine;
+        final saved = _bufferingAnchorPosition;
+        if (engine != null) {
+          try {
+            await engine.seek(saved);
+            _log(
+              'recovery: quiet seek retry ${track.source}:${track.id} at '
+              '${saved.inMilliseconds} ms after buffering stall',
+            );
+          } catch (_) {
+            // The recovery step below handles a failed seek.
+          }
+        }
+        if (!_isCurrentLoad(token, track, queueIndex)) return;
+        _scheduleBufferingGrace();
+        return;
+      }
+      final reason = _bufferingReason ?? 'buffering stall';
+      _bufferingReason = null;
+      _streamInterrupted = true;
+      await _recoverMidStream(reason);
+    });
+  }
+
   void _onEngineError(Object error) {
     _log('engine error: ${state.current?.source}:${state.current?.id}: $error');
     if (_loadingStream) return;
     if (!_playRequested && !state.playing) return;
-    unawaited(_recoverMidStream('$error'));
+    final track = state.current;
+    if (track == null) return;
+    if (_isFatalStreamError(error)) {
+      _log('engine error: fatal ${track.source}:${track.id}: $error, skipping');
+      _cancelBufferingGrace(resetRetry: true);
+      unawaited(_markUnavailableAndNext(track));
+      return;
+    }
+    final started =
+        _hasStartedAudio ||
+        _playingLogged ||
+        state.position > const Duration(milliseconds: 800);
+    // The stream broke: a later `completed` event must not count as a normal
+    // track end, even when the position already passed 75%.
+    _streamInterrupted = true;
+    if (!started) {
+      unawaited(_recoverMidStream('$error'));
+      return;
+    }
+    // The track already produced audio. Let ExoPlayer rebuffer: only after a
+    // grace period try one quiet seek back to the last audible position, and
+    // only if that fails run the regular mid-stream recovery.
+    _bufferingReason = '$error';
+    if (_bufferingGraceTimer != null) return;
+    final anchor = state.position > _lastAudiblePosition
+        ? state.position
+        : _lastAudiblePosition;
+    _bufferingAnchorPosition = anchor;
+    _scheduleBufferingGrace();
   }
 
   /// Warms the next queue track through the native player pipeline when the
@@ -1771,6 +1995,19 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
       _log('preload next: ${next.source}:${next.id} failed: $error');
     } finally {
       await _wakeLock?.release();
+    }
+  }
+
+  /// `true` when the current playback is a My Space wave with any filter on.
+  ///
+  /// Such a session is isolated from the taste profile: its tracks neither
+  /// enter the recent history nor change artist/tag weights.
+  bool get _isFilteredWave {
+    if (!state.wave) return false;
+    try {
+      return ref.read(mySpaceProvider).hasActiveFilters;
+    } catch (_) {
+      return false;
     }
   }
 
@@ -1886,17 +2123,30 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
         engine.positionStream.listen((position) {
           if (position > Duration.zero) {
             _cancelStartWatchdog();
+            if (position > const Duration(milliseconds: 800)) {
+              _hasStartedAudio = true;
+            }
             if (_playRequested && !_loadingStream) {
               _playingLogged = true;
+              _hasStartedAudio = true;
               _consecutiveFailedTracks = 0;
+              _lastNetworkSuccessAt = DateTime.now();
               if (state.connectionLost) {
                 state = state.copyWith(connectionLost: false, clearError: true);
               }
             }
           }
+          if (position > _lastAudiblePosition) {
+            _lastAudiblePosition = position;
+            if (_bufferingGraceTimer != null &&
+                position > _bufferingAnchorPosition) {
+              _cancelBufferingGrace(resetRetry: true);
+            }
+          }
           _listenTracker.onPosition(position, playing: state.playing);
           state = state.copyWith(position: position);
           _syncPlaybackState(position: position);
+          _maybeStartPrefetch(position);
           _maybePreloadNext(position);
         }),
       )
@@ -1914,6 +2164,10 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
           _syncPlaybackState(playing: playing);
           if (playing && !_loadingStream && _playRequested) {
             _consecutiveFailedTracks = 0;
+            _hasStartedAudio = true;
+            if (_bufferingGraceTimer != null) {
+              _cancelBufferingGrace(resetRetry: true);
+            }
             if (!_playingLogged && _trackWatch != null) {
               _playingLogged = true;
               _cancelStartWatchdog();
@@ -1943,6 +2197,10 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
           }
           state = state.copyWith(processing: processing);
           _syncPlaybackState(processing: processing);
+          if (processing == ProcessingState.ready &&
+              _bufferingGraceTimer != null) {
+            _cancelBufferingGrace(resetRetry: true);
+          }
         }),
       )
       ..add(engine.completedStream.listen((_) => unawaited(_onCompleted())))
@@ -1954,6 +2212,22 @@ final class PlaybackController extends Notifier<PlaybackSnapshot> {
     // A transition is already in flight: ignore a second completion event that
     // would reload or double-start the next track.
     if (state.pending) return;
+    // A broken stream (engine error, HLS bridge end) must not look like a
+    // natural end and must not count as completed75. One recovery of the same
+    // track from another source, at the last position, is tried first.
+    final brokenTrack = state.current;
+    if (_streamInterrupted &&
+        brokenTrack != null &&
+        !_reachedTrackEnd(brokenTrack)) {
+      _streamInterrupted = false;
+      _log(
+        'recovery: ${brokenTrack.source}:${brokenTrack.id} stream broke at '
+        '${state.position.inSeconds}s, not a normal end',
+      );
+      await _recoverMidStream('stream broke', maxAttempts: 1);
+      return;
+    }
+    _cancelBufferingGrace(resetRetry: true);
     final token = _loadToken;
     if (_handledCompletionToken == token) return;
     _handledCompletionToken = token;

@@ -14,41 +14,65 @@ final class LrcLibClient {
 
   final Dio _dio;
 
-  /// Maximum allowed duration difference between a track and its lyrics.
-  static const int durationToleranceSeconds = 6;
+  /// Maximum allowed duration difference between a track and a synced LRC.
+  static const int durationToleranceSeconds = 15;
+
+  /// Maximum duration difference accepted for plain (non-synced) lyrics.
+  static const int plainDurationToleranceSeconds = 6;
+
+  /// Duration window used to compare two LRCLIB candidates when one of them
+  /// has a junk album name.
+  static const int albumDurationToleranceSeconds = 3;
+
+  /// Upper bound of switchable lyrics variants kept for one track.
+  static const int maxVariantCount = 8;
 
   /// Lyrics for the track, or `null` when LrcLib has nothing.
   Future<Lyrics?> fetch({
     required String title,
     required String artist,
+    String? album,
     Duration? duration,
   }) async {
-    Lyrics? plainFallback;
+    final variants = await fetchVariants(
+      title: title,
+      artist: artist,
+      album: album,
+      duration: duration,
+    );
+    return variants.isEmpty ? null : variants.first;
+  }
+
+  /// All usable lyrics variants for the track, best first.
+  ///
+  /// Synced lines always rank before plain text. Inside each group a candidate
+  /// whose album matches [album] wins; without album info a junk album name
+  /// (`unnamed`, `2:03`, `site.kz`, the track title itself) loses to a
+  /// meaningful album of almost the same length. The rest follows the duration
+  /// distance and the LRCLIB order. The list powers the lyrics switch button.
+  Future<List<Lyrics>> fetchVariants({
+    required String title,
+    required String artist,
+    String? album,
+    Duration? duration,
+  }) async {
+    final items = <dynamic>[];
     final exact = await _get('/get', {
-      'artist_name': artist,
-      'track_name': title,
+      'artist_name': cleanLyricsText(artist),
+      'track_name': cleanLyricsText(title),
       if (duration != null && duration > Duration.zero)
         'duration': '${duration.inSeconds}',
     });
-    if (_durationMatches(exact, duration)) {
-      final found = _parse(exact);
-      if (found != null && found.isSynced) {
-        return _applyDurationOffset(found, exact, duration);
-      }
-      if (found != null) plainFallback = found;
+    if (_exactMatches(exact, title: title, artist: artist) &&
+        _durationMatches(exact, duration)) {
+      items.add(exact);
     }
-
     final byNames = await _get('/search', {
-      'track_name': title,
-      'artist_name': artist,
+      'track_name': cleanLyricsText(title),
+      'artist_name': cleanLyricsText(artist),
     }, search: true);
-    final names = _best(byNames, title, duration, relaxed: false);
-    if (names != null) {
-      if (names.isSynced) return names;
-      plainFallback ??= names;
-    }
-
-    return plainFallback;
+    if (byNames is List) items.addAll(byNames);
+    return _ranked(items, title, artist, album, duration, relaxed: false);
   }
 
   /// Smart lookup for reuploads: cleans tags, splits `artist - title`,
@@ -57,23 +81,34 @@ final class LrcLibClient {
   Future<Lyrics?> fetchSmart({
     required String title,
     required String artist,
+    String? album,
     Duration? duration,
   }) async {
     Lyrics? plainFallback;
     for (final candidate in _candidates(title, artist)) {
-      final found = await fetch(
+      final variants = await fetchVariants(
         title: candidate.title,
         artist: candidate.artist,
+        album: album,
         duration: duration,
       );
-      if (found == null) continue;
+      if (variants.isEmpty) continue;
+      final found = variants.first;
       if (found.isSynced) return found;
       plainFallback ??= found;
     }
 
     final cleaned = _clean(title);
+    final cleanedArtist = _clean(artist);
     final byText = await _get(r'/search', {'q': cleaned}, search: true);
-    final searched = _best(byText, cleaned, duration, relaxed: true);
+    final searched = _best(
+      byText,
+      cleaned,
+      artist,
+      duration,
+      relaxed: true,
+      album: album,
+    );
     if (searched != null) {
       if (searched.isSynced) return searched;
       plainFallback ??= searched;
@@ -81,16 +116,23 @@ final class LrcLibClient {
 
     // LrcLib did not find anything — try the exact artist + clean title.
     final exact = await _get('/search', {
-      'q': '$artist $cleaned',
+      'q': '$cleanedArtist $cleaned'.trim(),
     }, search: true);
-    final exactSearched = _best(exact, cleaned, duration, relaxed: true);
+    final exactSearched = _best(
+      exact,
+      cleaned,
+      artist,
+      duration,
+      relaxed: true,
+      album: album,
+    );
     if (exactSearched != null) {
       if (exactSearched.isSynced) return exactSearched;
       plainFallback ??= exactSearched;
     }
 
     if (plainFallback != null) return plainFallback;
-    return _lyricsOvh(artist: artist, title: cleaned);
+    return _lyricsOvh(artist: cleanedArtist, title: cleaned);
   }
 
   /// Fallback to the free lyrics.ovh database: returns plain lyrics only.
@@ -203,7 +245,9 @@ final class LrcLibClient {
     final seconds = (item['duration'] as num?)?.toInt();
     if (seconds == null || seconds <= 0) return lyrics;
     final diffSeconds = trackDuration.inSeconds - seconds;
-    if (diffSeconds.abs() < 2 || diffSeconds.abs() > 6) return lyrics;
+    if (diffSeconds.abs() < 2 || diffSeconds.abs() > durationToleranceSeconds) {
+      return lyrics;
+    }
     final offset = Duration(seconds: diffSeconds);
     return Lyrics(
       lines: <LyricsLine>[
@@ -214,44 +258,96 @@ final class LrcLibClient {
     );
   }
 
+  bool _exactMatches(
+    dynamic data, {
+    required String title,
+    required String artist,
+  }) {
+    if (data is! Map) return false;
+    final foundTitle = data['trackName'];
+    if (foundTitle is! String) return false;
+    return _titleKey(foundTitle) == _titleKey(title) &&
+        _artistMatches(data, artist);
+  }
+
+  bool _artistMatches(dynamic data, String artist) {
+    if (data is! Map) return false;
+    final found = data['artistName'];
+    if (found is! String) return false;
+    final wanted = lyricsArtistKey(artist);
+    return wanted.isNotEmpty && lyricsArtistKey(found) == wanted;
+  }
+
+  static bool _isSyncedItem(dynamic data) {
+    if (data is! Map) return false;
+    final synced = data['syncedLyrics'];
+    return synced is String && synced.trim().isNotEmpty;
+  }
+
   bool _durationMatches(
     dynamic data,
     Duration? duration, {
-    int toleranceSeconds = durationToleranceSeconds,
+    int? toleranceSeconds,
   }) {
     if (duration == null || duration <= Duration.zero) return true;
     if (data is! Map) return true;
     final seconds = (data['duration'] as num?)?.toInt();
     if (seconds == null) return true;
-    return (seconds - duration.inSeconds).abs() <= toleranceSeconds;
+    final tolerance =
+        toleranceSeconds ??
+        (_isSyncedItem(data)
+            ? durationToleranceSeconds
+            : plainDurationToleranceSeconds);
+    return (seconds - duration.inSeconds).abs() <= tolerance;
   }
 
   Lyrics? _best(
     dynamic data,
     String title,
+    String artist,
+    Duration? duration, {
+    required bool relaxed,
+    String? album,
+  }) {
+    final ranked = _ranked(
+      data,
+      title,
+      artist,
+      album,
+      duration,
+      relaxed: relaxed,
+    );
+    return ranked.isEmpty ? null : ranked.first;
+  }
+
+  /// Ranks the usable candidates of one LRCLIB answer, best first.
+  List<Lyrics> _ranked(
+    dynamic data,
+    String title,
+    String artist,
+    String? album,
     Duration? duration, {
     required bool relaxed,
   }) {
-    if (data is! List) return null;
+    if (data is! List) return const <Lyrics>[];
     final wanted = _titleKey(title);
-    if (wanted.isEmpty) return null;
-    Lyrics? bestSynced;
-    Lyrics? bestPlain;
-    dynamic bestSyncedItem;
-    var syncedDistance = 1 << 30;
-    var plainDistance = 1 << 30;
-    for (final item in data) {
+    if (wanted.isEmpty) return const <Lyrics>[];
+    final wantedAlbum = _meaningfulAlbumKey(album, title);
+    final entries = <_LyricsCandidate>[];
+    for (var index = 0; index < data.length; index++) {
+      final item = data[index];
       if (item is! Map<String, dynamic>) continue;
       final foundTitle = item['trackName'];
       if (foundTitle is! String) continue;
+      if (!_artistMatches(item, artist)) continue;
       final foundKey = _titleKey(foundTitle);
       if (foundKey.isEmpty) continue;
       final matches =
           foundKey == wanted ||
           (relaxed && (foundKey.contains(wanted) || wanted.contains(foundKey)));
       if (!matches) continue;
-      // A synced/plain candidate whose length differs from the real track by
-      // more than the tolerance is usually a remix, sped-up or live version.
+      // Synced LRC whose length differs by more than 15 seconds belongs to a
+      // different edit; plain text uses the tighter tolerance.
       if (!_durationMatches(item, duration)) continue;
       final parsed = _parse(item);
       if (parsed == null) continue;
@@ -259,32 +355,133 @@ final class LrcLibClient {
       final distance = duration != null && seconds != null
           ? (seconds - duration.inSeconds).abs()
           : 0;
-      if (parsed.isSynced) {
-        if (distance < syncedDistance) {
-          bestSynced = parsed;
-          bestSyncedItem = item;
-          syncedDistance = distance;
+      final albumName = item['albumName'] is String
+          ? item['albumName'] as String
+          : '';
+      entries.add(
+        _LyricsCandidate(
+          lyrics: _applyDurationOffset(parsed, item, duration),
+          synced: parsed.isSynced,
+          distance: distance,
+          index: index,
+          albumScore: _albumScore(albumName, wantedAlbum),
+          junkAlbum: _isJunkAlbumName(albumName, wanted),
+          durationSeconds: seconds,
+        ),
+      );
+    }
+    if (entries.isEmpty) return const <Lyrics>[];
+
+    // A junk album loses only when a real album of almost the same length
+    // sits next to it in the same group (synced or plain).
+    bool demoted(_LyricsCandidate entry) {
+      if (wantedAlbum != null || !entry.junkAlbum) return false;
+      final seconds = entry.durationSeconds;
+      if (seconds == null) return false;
+      for (final other in entries) {
+        if (other == entry || other.junkAlbum || other.synced != entry.synced) {
+          continue;
         }
-      } else if (distance < plainDistance) {
-        bestPlain = parsed;
-        plainDistance = distance;
+        final otherSeconds = other.durationSeconds;
+        if (otherSeconds == null) continue;
+        if ((otherSeconds - seconds).abs() <= albumDurationToleranceSeconds) {
+          return true;
+        }
       }
+      return false;
     }
-    if (bestSynced != null) {
-      bestSynced = _applyDurationOffset(bestSynced, bestSyncedItem, duration);
+
+    entries.sort((a, b) {
+      // Clean timed lines always beat plain text.
+      final bySynced = (b.synced ? 1 : 0) - (a.synced ? 1 : 0);
+      if (bySynced != 0) return bySynced;
+      if (wantedAlbum != null) {
+        final byAlbum = b.albumScore - a.albumScore;
+        if (byAlbum != 0) return byAlbum;
+      } else {
+        final byJunk = (demoted(a) ? 1 : 0) - (demoted(b) ? 1 : 0);
+        if (byJunk != 0) return byJunk;
+      }
+      final byDistance = a.distance - b.distance;
+      if (byDistance != 0) return byDistance;
+      return a.index - b.index;
+    });
+
+    final seen = <String>{};
+    final result = <Lyrics>[];
+    for (final entry in entries) {
+      final key = entry.lyrics.isSynced
+          ? 's:${entry.lyrics.lines.map((line) => '${line.time.inMilliseconds}:${line.text}').join('|')}'
+          : 'p:${entry.lyrics.plain ?? ''}';
+      if (!seen.add(key)) continue;
+      result.add(entry.lyrics);
+      if (result.length >= maxVariantCount) break;
     }
-    // Exact synced lines always win over plain text.
-    return bestSynced ?? bestPlain;
+    return result;
   }
+
+  /// Album key used for ranking, or `null` when the track has no useful
+  /// album (empty or the same as its own title).
+  String? _meaningfulAlbumKey(String? album, String title) {
+    final value = album?.trim() ?? '';
+    if (value.isEmpty) return null;
+    final key = _albumKey(value);
+    if (key.isEmpty || key == _titleKey(title)) return null;
+    return key;
+  }
+
+  int _albumScore(String albumName, String? wantedAlbumKey) {
+    if (wantedAlbumKey == null) return 0;
+    final key = _albumKey(albumName);
+    if (key.isEmpty) return 0;
+    if (key == wantedAlbumKey) return 2;
+    if (key.contains(wantedAlbumKey) || wantedAlbumKey.contains(key)) return 1;
+    return 0;
+  }
+
+  /// `true` for album names that are clearly not a real release.
+  static bool _isJunkAlbumName(String albumName, String titleKey) {
+    final raw = albumName.trim();
+    if (raw.isEmpty) return true;
+    final lower = raw.toLowerCase();
+    switch (lower) {
+      case 'unnamed':
+      case 'unknown':
+      case 'unknown album':
+      case 'no album':
+      case 'n/a':
+      case 'na':
+      case 'none':
+        return true;
+    }
+    // Timing strings such as `2:03` or `1:02:03`.
+    if (RegExp(r'^\d{1,2}:\d{2}(?::\d{2})?$').hasMatch(lower)) return true;
+    // Domain names and pirate catalogue tags.
+    if (RegExp(
+      r'\.(?:kz|ru|com|net|org|mp3|fm)\b',
+      caseSensitive: false,
+    ).hasMatch(lower)) {
+      return true;
+    }
+    if (lower.contains('lmusic') || lower.contains('muzofond')) return true;
+    final key = _albumKey(raw);
+    return key.isEmpty || key == titleKey;
+  }
+
+  static String _albumKey(String value) => value
+      .toLowerCase()
+      .replaceAll('ё', 'е')
+      .replaceAll(RegExp(r'[^a-zа-я0-9]+'), '')
+      .trim();
 
   List<({String title, String artist})> _candidates(
     String title,
     String artist,
   ) {
     final cleaned = _clean(title);
+    final cleanedArtist = _clean(artist);
     final result = <({String title, String artist})>{};
-    result.add((title: cleaned, artist: artist));
-    result.add((title: title, artist: artist));
+    result.add((title: cleaned, artist: cleanedArtist));
 
     for (final separator in const [' - ', ' — ', ' – ', ' -- ']) {
       if (!cleaned.contains(separator)) continue;
@@ -292,79 +489,41 @@ final class LrcLibClient {
       if (parts.length < 2) continue;
       final left = _clean(parts.first);
       final right = _clean(parts.sublist(1).join(separator));
+      result.add((title: right, artist: cleanedArtist));
       result.add((title: right, artist: left));
       result.add((title: left, artist: right));
     }
     return result.toList();
   }
 
-  String _clean(String value) {
-    var v = value;
-    // Remove co-author attributions: "(при уч. ...)", "[при уч. ...]",
-    // "при уч. ...", "(совм. с ...)", "совм. с ...", "(feat. ...)", "ft. ...".
-    v = v.replaceAll(
-      RegExp(
-        r'\s*(?:\((при уч\.|совм\. с|feat\.)[^)]*\)'
-        r'|\[(?:при уч\.|совм\. с)[^\]]*\]'
-        r'|(?:при уч\.|совм\. с|feat\.|ft\.)\s+\S.*)',
-      ),
-      '',
-    );
-    const tags =
-        r'official|audio|lyrics|lyric|slowed|reverb|video|visualizer|explicit|'
-        r'clean|hd|hq|4k|8k|remaster(?:ed)?|remix|rmx|mashup|bootleg|'
-        r'sped\s*up|speed\s*up|nightcore|bass\s*boosted|tiktok|version|'
-        r'live|acoustic|instrumental|karaoke|караоке|минус|cover|кавер|'
-        r'премьера|клип|lyric\s+video|color\s+coded|m/?v';
-    // Any bracket that contains a known tag is an upload suffix, not a title.
-    v = v.replaceAll(
-      RegExp('\\([^)]*(?:$tags)[^)]*\\)', caseSensitive: false),
-      '',
-    );
-    v = v.replaceAll(
-      RegExp('\\[[^\\]]*(?:$tags)[^\\]]*\\]', caseSensitive: false),
-      '',
-    );
-    v = v.replaceAll(
-      RegExp('\\{[^\\}]*(?:$tags)[^\\}]*\\}', caseSensitive: false),
-      '',
-    );
-    // A trailing dash tag: "- Official Audio", "- Lyrics", "- HD", "- Remix".
-    v = v.replaceAll(
-      RegExp(
-        '\\s*[-–—|]\\s*(?:$tags)(?:\\s+(?:version|edit|audio|video))?\\s*\$',
-        caseSensitive: false,
-      ),
-      '',
-    );
-    // A plain trailing tag without a dash, e.g. "Song HD" or "Song Lyrics".
-    v = v.replaceAll(
-      RegExp(
-        r'\s+(?:official\s+(?:music\s+)?(?:audio|video)|lyrics?|hd|hq|4k)\s*$',
-        caseSensitive: false,
-      ),
-      '',
-    );
-    for (final tag in const [
-      r'\s*feat\.?\s*',
-      r'\s*ft\.?\s*',
-      r'\s*\(feat\.?\s*',
-      r'\s*[,\s]+&\s*',
-    ]) {
-      v = v.replaceAll(RegExp(tag, caseSensitive: false), ' ');
-    }
-    return v.trim().replaceAll(RegExp(r'\s+'), ' ');
-  }
+  String _clean(String value) => cleanLyricsText(value);
 
-  String _titleKey(String value) => value
-      .toLowerCase()
-      .replaceAll(RegExp(r'\(.*?\)|\[.*\]|\{.*?\}'), ' ')
-      .replaceAll(RegExp(r'[^a-zа-яё0-9]+'), '')
-      .trim();
+  String _titleKey(String value) => lyricsTitleKey(value);
+}
+
+/// One parsed LRCLIB candidate with its ranking inputs.
+final class _LyricsCandidate {
+  const _LyricsCandidate({
+    required this.lyrics,
+    required this.synced,
+    required this.distance,
+    required this.index,
+    required this.albumScore,
+    required this.junkAlbum,
+    required this.durationSeconds,
+  });
+
+  final Lyrics lyrics;
+  final bool synced;
+  final int distance;
+  final int index;
+  final int albumScore;
+  final bool junkAlbum;
+  final int? durationSeconds;
 }
 
 /// LRCLIB provider adapter for the lyrics cascade.
-final class LrcLibLyricsSource implements LyricsSource {
+final class LrcLibLyricsSource implements LyricsSource, VariantLyricsSource {
   /// Creates the adapter.
   const LrcLibLyricsSource(this._client);
 
@@ -380,6 +539,25 @@ final class LrcLibLyricsSource implements LyricsSource {
   Future<Lyrics?> fetchLyrics({
     required String title,
     required String artist,
+    String? album,
     Duration? duration,
-  }) => _client.fetchSmart(title: title, artist: artist, duration: duration);
+  }) => _client.fetchSmart(
+    title: title,
+    artist: artist,
+    album: album,
+    duration: duration,
+  );
+
+  @override
+  Future<List<Lyrics>> fetchLyricsVariants({
+    required String title,
+    required String artist,
+    String? album,
+    Duration? duration,
+  }) => _client.fetchVariants(
+    title: title,
+    artist: artist,
+    album: album,
+    duration: duration,
+  );
 }

@@ -43,9 +43,9 @@ final class MirrorsConfig {
       Uri.parse('https://api.codetabs.com/v1/proxy?quest='),
     ],
     ruMp3Mirrors: [
-      Uri.parse('https://muzofond.fm'),
       Uri.parse('https://hitmotop.com'),
-      Uri.parse('https://muzika.fun'),
+      Uri.parse('https://w1.muzika.fun'),
+      Uri.parse('https://muzofond.fm'),
     ],
   );
 
@@ -165,11 +165,48 @@ final class MirrorsConfig {
       if (trimmed.isEmpty) continue;
       final uri = Uri.tryParse(trimmed);
       if (uri == null) continue;
-      if (uri.scheme != 'http' && uri.scheme != 'https') continue;
-      if (uri.host.isEmpty) continue;
+      // Only encrypted public endpoints: a plain `http://` mirror could be
+      // read or changed on the way, so it never enters the working list.
+      if (uri.scheme != 'https') continue;
+      if (!isSafeMirrorHost(uri.host)) continue;
       if (!seen.add(uri.toString().toLowerCase())) continue;
       out.add(uri);
     }
     return out;
+  }
+
+  /// `true` when [host] is a public name or address.
+  ///
+  /// Loopback, link-local, private IPv4 ranges and local IPv6 ranges are
+  /// rejected, so a changed `mirrors.json` cannot point the player at the
+  /// user's local network (SSRF).
+  static bool isSafeMirrorHost(String host) {
+    final value = host.trim().toLowerCase();
+    if (value.isEmpty) return false;
+    if (value == 'localhost' || value.endsWith('.localhost')) return false;
+    if (value == '0.0.0.0' || value == '::1' || value == '::') return false;
+    if (value.contains(':')) {
+      final v6 = value.replaceAll(RegExp(r'[\[\]]'), '');
+      // Unique local, link-local and loopback IPv6 addresses.
+      if (v6.startsWith('fe80') || v6.startsWith('fc') || v6.startsWith('fd')) {
+        return false;
+      }
+      return true;
+    }
+    final match = RegExp(r'^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$')
+        .firstMatch(value);
+    if (match == null) return true;
+    final first = int.parse(match.group(1)!);
+    final second = int.parse(match.group(2)!);
+    final third = int.parse(match.group(3)!);
+    final fourth = int.parse(match.group(4)!);
+    if (first > 255 || second > 255 || third > 255 || fourth > 255) {
+      return false;
+    }
+    if (first == 0 || first == 10 || first == 127) return false;
+    if (first == 169 && second == 254) return false;
+    if (first == 172 && second >= 16 && second <= 31) return false;
+    if (first == 192 && second == 168) return false;
+    return true;
   }
 }

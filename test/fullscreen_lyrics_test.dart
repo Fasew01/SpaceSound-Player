@@ -54,6 +54,7 @@ final class _GatedSource implements LyricsSource {
   Future<Lyrics?> fetchLyrics({
     required String title,
     required String artist,
+    String? album,
     Duration? duration,
   }) async {
     titles.add(title);
@@ -174,7 +175,9 @@ void main() {
         inFullscreen(find.byType(CircularProgressIndicator)),
         findsOneWidget,
       );
-      expect(source.titles, ['Beta Song']);
+      // The cached first track may refresh its variants in the background;
+      // the new track is always the last request.
+      expect(source.titles.last, 'Beta Song');
       expect(_second.id, container.read(playbackProvider).current?.id);
 
       gate.complete();

@@ -5,6 +5,7 @@ import 'dart:io' show SocketException;
 import 'package:dio/dio.dart';
 import 'package:spacesound/core/audio/audio_engine.dart';
 import 'package:spacesound/core/config/network_limits.dart';
+import 'package:spacesound/core/network/host_cooldown.dart';
 import 'package:spacesound/core/utils/isolate_parse.dart';
 import 'package:spacesound/features/my_space/domain/match_score.dart'
     show isNonMusicTrack;
@@ -15,7 +16,13 @@ import 'package:spacesound/features/sources/soundcloud/soundcloud_models.dart';
 /// Thin SoundCloud API client: `client_id` discovery, search, stream resolve.
 final class SoundCloudClient {
   /// Creates the client. [dio] carries proxy and timeout settings.
-  SoundCloudClient({required this.dio, this.store, this.log, this.loadMirrors});
+  SoundCloudClient({
+    required this.dio,
+    this.store,
+    this.log,
+    this.loadMirrors,
+    HostCooldownRegistry? cooldown,
+  }) : cooldown = cooldown ?? soundCloudHostCooldown;
 
   static final Uri _api = Uri.parse('https://api-v2.soundcloud.com');
   static final RegExp _scriptPattern = RegExp(
@@ -36,6 +43,9 @@ final class SoundCloudClient {
 
   /// Loads proxy/mirror prefixes used when direct SoundCloud fails.
   final Future<List<Uri>> Function()? loadMirrors;
+
+  /// Shared host cooldown registry (SoundCloud HLS receive timeouts).
+  final HostCooldownRegistry cooldown;
 
   List<Uri>? _mirrors;
   String? _memoryId;
@@ -489,9 +499,51 @@ final class SoundCloudClient {
   Future<Uri> resolvePlayable(
     TrackRef ref, {
     bool preferProgressive = true,
+  }) async => (await resolvePlayableInfo(
+    ref,
+    preferProgressive: preferProgressive,
+  )).uri;
+
+  /// Resolves a playable URL and reports whether it is a Go+ preview.
+  ///
+  /// A true short track (an interlude of 35 seconds and less that the app
+  /// already knows is short) is not treated as a preview. The flag lets the
+  /// resolver keep a 30-second fragment as the last fallback only.
+  Future<({Uri uri, bool isPreview})> resolvePlayableInfo(
+    TrackRef ref, {
+    bool preferProgressive = true,
   }) async {
     final stopwatch = Stopwatch()..start();
     final track = await fetchTrack(ref.sourceId);
+    final uri = await _resolveTrackStream(
+      track,
+      ref,
+      preferProgressive: preferProgressive,
+      stopwatch: stopwatch,
+    );
+    return (
+      uri: uri,
+      isPreview: isGoPlusPreview(track, expected: ref.duration),
+    );
+  }
+
+  /// `true` when [track] is a cut Go+ fragment rather than a full upload.
+  static bool isGoPlusPreview(SoundCloudTrack track, {Duration? expected}) {
+    // The app already knows the track is short: play it as is.
+    if (expected != null &&
+        expected > Duration.zero &&
+        expected <= SoundCloudTrack.previewMaxDuration) {
+      return false;
+    }
+    return track.isPreview;
+  }
+
+  Future<Uri> _resolveTrackStream(
+    SoundCloudTrack track,
+    TrackRef ref, {
+    required bool preferProgressive,
+    required Stopwatch stopwatch,
+  }) async {
     var candidates = track.streams();
     if (preferProgressive) {
       // Plain MP3 first on every platform: ExoPlayer plays it directly
@@ -514,6 +566,19 @@ final class SoundCloudClient {
           throw StateError('SoundCloud returned no stream URL');
         }
         final uri = Uri.parse(url);
+        // A stalled HLS host is never played again during its cooldown: skip
+        // this transcoding and let the caller fall through to the next source.
+        if (_isHlsUri(uri) && cooldown.isCoolingUri(uri)) {
+          lastError = StateError(
+            'SoundCloud HLS host ${uri.host} is in cooldown',
+          );
+          log?.call(
+            'soundcloud: playable ${ref.sourceId} '
+            '${transcoding.protocol}/${transcoding.preset} skipped, '
+            '${uri.host} cooling',
+          );
+          continue;
+        }
         log?.call(
           'soundcloud: playable ${ref.sourceId} '
           '${transcoding.protocol}/${transcoding.preset} in '
@@ -641,6 +706,13 @@ final class SoundCloudClient {
         options: options,
       );
     } on DioException catch (error, stack) {
+      if (error.type == DioExceptionType.receiveTimeout) {
+        cooldown.markUri(target);
+        log?.call(
+          'soundcloud: ${target.host} receiveTimeout, cooling '
+          '${HostCooldownRegistry.defaultCooldown.inMinutes} min',
+        );
+      }
       if (!_isConnectionFailure(error) || (cancelToken?.isCancelled ?? false)) {
         rethrow;
       }
@@ -684,6 +756,12 @@ final class SoundCloudClient {
     } catch (_) {
       return const <Uri>[];
     }
+  }
+
+  static bool _isHlsUri(Uri uri) {
+    final path = uri.path.toLowerCase();
+    if (path.endsWith('.m3u8')) return true;
+    return uri.toString().toLowerCase().contains('.m3u8');
   }
 
   static bool _isConnectionFailure(DioException error) {

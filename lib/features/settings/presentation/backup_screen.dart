@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:spacesound/core/backup/profile_backup.dart';
 import 'package:spacesound/core/i18n/generated/app_localizations.dart';
+import 'package:spacesound/core/providers/app_providers.dart';
 import 'package:spacesound/core/providers/db_providers.dart';
 import 'package:spacesound/core/providers/network_providers.dart';
 import 'package:spacesound/core/providers/settings_providers.dart';
@@ -73,6 +74,10 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
         dio: ref.read(dioProvider),
         soundCloud: ref.read(soundCloudClientProvider),
         sources: [ref.read(youtubeMusicSourceProvider), source],
+        // Every import step goes to latest.log, so a failed link shows the
+        // exact request that broke.
+        log: (message) => ref.read(loggerProvider).info(message),
+        proxyEnabled: ref.read(settingsProvider).proxy.isEnabled,
       );
       final imported = await service.importText(
         input,
@@ -105,6 +110,10 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       );
     } on YandexCaptchaException {
       _finish(l10n.backupPlaylistCaptcha, error: true);
+    } on VkPrivatePlaylistException {
+      _finish(l10n.backupPlaylistVkPrivate, error: true);
+    } on SpotifyProxyException {
+      _finish(l10n.backupPlaylistProxy, error: true);
     } catch (error) {
       _finish('${l10n.backupPlaylistEmpty}: $error', error: true);
     }

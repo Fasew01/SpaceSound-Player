@@ -480,18 +480,6 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
             maxLines: 2,
             textAlign: TextAlign.center,
           ),
-          if (track.album != null && track.album!.trim().isNotEmpty) ...[
-            const SizedBox(height: 2),
-            AlbumLink(
-              artist: track.artist,
-              album: track.album!,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: colors.onSurfaceVariant,
-              ),
-              maxLines: 2,
-              textAlign: TextAlign.center,
-            ),
-          ],
           const SizedBox(height: 10),
           RepaintBoundary(
             child: _PlayerProgress(notifier: notifier, showTime: true),

@@ -26,6 +26,15 @@ android {
             keyPassword = keystoreProperties.getProperty("keyPassword")
         }
     }
+    // A real release build needs key.properties and the keystore file it
+    // points to. Without both, local builds fall back to the debug key so
+    // contributors can still build; CI checks the signer and fails on debug.
+    val releaseStoreFile = keystoreProperties.getProperty("storeFile")
+    val releaseSigningReady = keystorePropertiesFile.exists() &&
+        releaseStoreFile != null &&
+        releaseStoreFile.isNotBlank() &&
+        file(releaseStoreFile).exists()
+
     // Pinned to 37 (docs/DECISIONS.md): the Android plugin set needs API 37.
     compileSdk = 37
     ndkVersion = flutter.ndkVersion
@@ -52,9 +61,7 @@ android {
 
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = if (keystorePropertiesFile.exists()) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
+            signingConfig = if (releaseSigningReady) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
         }
     }
 

@@ -52,4 +52,37 @@ void main() {
     expect(savedPassword, 'secret');
     expect(await repo.proxyPassword(), 'secret');
   });
+
+  test('moves a plain proxy password into secure storage once', () async {
+    SharedPreferences.setMockInitialValues({'proxy.password': 'legacy'});
+    final prefs = await SharedPreferences.getInstance();
+    String? secureValue;
+
+    await SettingsRepository.migrateLegacyProxyPassword(
+      prefs,
+      readSecure: () async => secureValue,
+      writeSecure: (value) async => secureValue = value,
+    );
+
+    expect(secureValue, 'legacy');
+    expect(prefs.getString('proxy.password'), isNull);
+  });
+
+  test(
+    'migration keeps the password that is already in secure storage',
+    () async {
+      SharedPreferences.setMockInitialValues({'proxy.password': 'legacy'});
+      final prefs = await SharedPreferences.getInstance();
+      String? secureValue = 'current';
+
+      await SettingsRepository.migrateLegacyProxyPassword(
+        prefs,
+        readSecure: () async => secureValue,
+        writeSecure: (value) async => secureValue = value,
+      );
+
+      expect(secureValue, 'current');
+      expect(prefs.getString('proxy.password'), isNull);
+    },
+  );
 }

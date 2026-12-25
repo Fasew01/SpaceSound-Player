@@ -165,6 +165,10 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
     }
 
     final lyrics = ref.watch(lyricsProvider(currentTrack));
+    // More than one LRCLIB record with this title: show the switch button.
+    final variantCount =
+        ref.watch(lyricsVariantsProvider(currentTrack)).asData?.value.length ??
+        0;
     final offsetSeconds = ref.watch(
       lyricsOffsetProvider((
         title: currentTrack.title,
@@ -231,6 +235,7 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
         state,
         currentTrack,
         offsetSeconds,
+        variantCount,
       );
     }
 
@@ -258,6 +263,8 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
                 children: [
                   Text(l10n.lyricsTitle, style: theme.textTheme.titleSmall),
                   const Spacer(),
+                  if (variantCount > 1)
+                    _variantButton(l10n, currentTrack, variantCount),
                   IconButton(
                     iconSize: 18,
                     padding: EdgeInsets.zero,
@@ -301,6 +308,8 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
                   children: [
                     Text(l10n.lyricsTitle, style: theme.textTheme.titleSmall),
                     const Spacer(),
+                    if (variantCount > 1)
+                      _variantButton(l10n, currentTrack, variantCount),
                     IconButton(
                       icon: const Icon(Icons.fullscreen),
                       onPressed: () => showDialog<void>(
@@ -321,6 +330,25 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
     );
   }
 
+  Widget _variantButton(
+    AppLocalizations l10n,
+    SourceTrack track,
+    int count, {
+    double iconSize = 18,
+  }) {
+    return IconButton(
+      key: const ValueKey('lyrics_variant_next'),
+      tooltip: l10n.lyricsVariantNext,
+      iconSize: iconSize,
+      padding: EdgeInsets.zero,
+      visualDensity: VisualDensity.compact,
+      constraints: const BoxConstraints.tightFor(width: 32, height: 30),
+      icon: const Icon(Icons.autorenew_rounded),
+      onPressed: () =>
+          ref.read(lyricsVariantProvider(track).notifier).next(count),
+    );
+  }
+
   Widget _fullscreen(
     BuildContext context,
     AppLocalizations l10n,
@@ -329,6 +357,7 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
     PlaybackSnapshot state,
     SourceTrack track,
     double offsetSeconds,
+    int variantCount,
   ) {
     final total = state.duration ?? track.duration ?? Duration.zero;
     final maxSeconds = total.inMilliseconds / 1000;
@@ -379,6 +408,8 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
                     ],
                   ),
                 ),
+                if (variantCount > 1)
+                  _variantButton(l10n, track, variantCount, iconSize: 20),
                 Container(
                   margin: const EdgeInsets.only(right: 4),
                   padding: const EdgeInsets.symmetric(

@@ -250,26 +250,71 @@ void main() {
       );
     });
 
-    test('long sets pass only in Focus', () {
+    test('long sets over 8 minutes are dropped even in Focus', () {
       final long = _track(seconds: 13 * 60);
-      expect(
-        passesWaveFilters(
-          long,
-          mood: Mood.calm,
-          vocal: VocalFilter.any,
-          language: LanguageFilter.any,
-        ),
-        isFalse,
+      for (final mood in [Mood.calm, Mood.focus, Mood.any, Mood.energy]) {
+        expect(
+          passesWaveFilters(
+            long,
+            mood: mood,
+            vocal: VocalFilter.any,
+            language: LanguageFilter.any,
+          ),
+          isFalse,
+          reason: mood.name,
+        );
+      }
+    });
+
+    test('Sleep preset accepts long calming audio and drops regular songs', () {
+      final rain = _track(
+        id: 'rain',
+        title: 'Heavy Rain Sounds for Sleep',
+        artist: 'Nature Sounds',
+        seconds: 30 * 60,
+      );
+      final brown = _track(
+        id: 'brown',
+        title: 'Brown Noise 10 Hours',
+        artist: 'Sleep Lab',
+        seconds: 10 * 60,
+      );
+      final song = _track(
+        id: 'song',
+        title: 'Dance Hit',
+        artist: 'Pop Star',
+        genre: 'pop',
+        seconds: 200,
       );
       expect(
         passesWaveFilters(
-          long,
-          mood: Mood.focus,
+          rain,
+          mood: Mood.sleep,
           vocal: VocalFilter.any,
           language: LanguageFilter.any,
         ),
         isTrue,
       );
+      expect(
+        passesWaveFilters(
+          brown,
+          mood: Mood.sleep,
+          vocal: VocalFilter.any,
+          language: LanguageFilter.any,
+        ),
+        isTrue,
+      );
+      expect(
+        passesWaveFilters(
+          song,
+          mood: Mood.sleep,
+          vocal: VocalFilter.any,
+          language: LanguageFilter.any,
+        ),
+        isFalse,
+      );
+      expect(isRecommendable(rain, Mood.sleep), isTrue);
+      expect(isRecommendable(brown, Mood.sleep), isTrue);
     });
 
     test('mood avoid words drop an obvious mismatch', () {

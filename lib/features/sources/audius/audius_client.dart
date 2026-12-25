@@ -273,6 +273,16 @@ final class AudiusClient {
   /// first answer within the node timeout. Slow or dead nodes never delay a
   /// live one.
   Future<T> _withNode<T>(Future<T> Function(String node) request) async {
+    // Fast-fail when every known node (cached + fallback) is already cooling:
+    // waiting for another discovery request only delays the source cascade.
+    final known = <String>{
+      ..._memoryNodes,
+      if (prefs != null) ...?prefs!.getStringList(_nodesKey),
+      ..._fallbackNodes,
+    };
+    if (!known.any((node) => !_isNodeCoolingDown(node))) {
+      throw StateError('Audius: all nodes are cooling down');
+    }
     final discovered = await discoverNodes();
     // Always include the public fallback list: cached discovery nodes may all
     // be dead, and the fallback hosts are the safety net for that case.

@@ -34,6 +34,51 @@ final class _PageAdapter implements HttpClientAdapter {
   void close({bool force = false}) {}
 }
 
+final class _HeaderAdapter implements HttpClientAdapter {
+  _HeaderAdapter(this.handle);
+
+  final ({int status, String body, Map<String, List<String>>? headers})
+  Function(RequestOptions options)
+  handle;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<List<int>>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    final response = handle(options);
+    return ResponseBody.fromString(
+      response.body,
+      response.status,
+      headers: {
+        Headers.contentTypeHeader: ['text/html; charset=utf-8'],
+        ...?response.headers,
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
+final class _FailingAdapter implements HttpClientAdapter {
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<List<int>>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    throw DioException(
+      requestOptions: options,
+      type: DioExceptionType.connectionTimeout,
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
 final class _RouteAdapter implements HttpClientAdapter {
   _RouteAdapter(this.handle);
 
@@ -271,7 +316,7 @@ void main() {
         '${jsonEncode(nextData)}</script>';
     final dio = Dio()
       ..httpClientAdapter = _PageAdapter((options) {
-        expect(options.uri.path, contains('/embed/playlist/abc123'));
+        expect(options.uri.path, contains('playlist/abc123'));
         return html;
       });
     final service = _service(dio, {'Artist C Song C': _trackC});
@@ -283,28 +328,50 @@ void main() {
   });
 
   test('parses a Yandex Music playlist and resolves tracks', () async {
-    final state = {
-      'playlist': {
-        'title': 'Моя подборка',
-        'kind': 'playlist',
-        'tracks': [
-          {
-            'id': 1,
-            'title': 'Song C',
-            'artists': [
-              {'name': 'Artist C'},
-            ],
-          },
-        ],
-      },
+    // The page carries ids only; the titles come from the JSON API.
+    final preload = {
+      'uid': 42,
+      'kind': 1004,
+      'playlistUuid': '0f4c1a2b-1111-2222-3333-444455556666',
+      'title': 'Моя подборка',
+      'trackCount': 1,
+      'tracks': [
+        {'originalIndex': 0, 'id': 1},
+      ],
     };
+    final escaped = jsonEncode(
+      jsonEncode({'preloadedPlaylistByUuid': preload}),
+    );
     final html =
-        '<html><script>window.__INITIAL_STATE__ = ${jsonEncode(state)};'
-        '</script></html>';
+        '<html><script>self.__next_f.push([1,$escaped])</script></html>';
+    final apiUrls = <String>[];
     final dio = Dio()
-      ..httpClientAdapter = _PageAdapter((options) {
-        expect(options.uri.host, 'music.yandex.ru');
-        return html;
+      ..httpClientAdapter = _RouteAdapter((options) {
+        final uri = options.uri;
+        if (uri.host == 'api.music.yandex.ru') {
+          apiUrls.add(uri.toString());
+          if (uri.path.startsWith('/users/')) {
+            return (status: 404, body: '');
+          }
+          return (
+            status: 200,
+            body: jsonEncode({
+              'title': 'Моя подборка',
+              'tracks': [
+                {
+                  'track': {
+                    'title': 'Song C',
+                    'durationMs': 190000,
+                    'artists': [
+                      {'name': 'Artist C'},
+                    ],
+                  },
+                },
+              ],
+            }),
+          );
+        }
+        return (status: 200, body: html);
       });
     final service = _service(dio, {'Artist C Song C': _trackC});
     final imported = await service.importUrl(
@@ -312,6 +379,11 @@ void main() {
     );
     expect(imported.name, 'Yandex Music - Моя подборка');
     expect(imported.tracks.single.id, 'c');
+    expect(
+      apiUrls.last,
+      'https://api.music.yandex.ru/playlist/'
+      '0f4c1a2b-1111-2222-3333-444455556666?richTracks=true',
+    );
   });
 
   test('resolves a SoundCloud playlist via hydration fallback', () async {
@@ -474,36 +546,31 @@ void main() {
     },
   );
 
-  test('parses the new Yandex playlists/lk.<uuid> link via handler', () async {
-    final handlerQueries = <Map<String, String>>[];
+  test('parses the new Yandex playlists/lk.<uuid> link via the API', () async {
+    final apiUrls = <String>[];
     final dio = Dio()
       ..httpClientAdapter = _RouteAdapter((options) {
         final uri = options.uri;
-        if (uri.host == 'music.yandex.ru' &&
-            uri.path == '/handlers/playlist.jsx') {
-          handlerQueries.add(uri.queryParameters);
+        if (uri.host == 'api.music.yandex.ru') {
+          apiUrls.add(uri.toString());
           return (
             status: 200,
             body: jsonEncode({
-              'playlist': {
-                'title': 'Ночной поток',
-                'trackCount': 1,
-                'tracks': [
-                  {
-                    'id': 1,
+              'title': 'Ночной поток',
+              'trackCount': 1,
+              'tracks': [
+                {
+                  'track': {
                     'title': 'Song C',
+                    'durationMs': 190000,
                     'artists': [
                       {'name': 'Artist C'},
                     ],
                   },
-                ],
-              },
+                },
+              ],
             }),
           );
-        }
-        if (uri.host == 'music.yandex.ru' &&
-            uri.path.startsWith('/playlists/')) {
-          return (status: 200, body: '<html></html>');
         }
         return (status: 404, body: '');
       });
@@ -514,10 +581,11 @@ void main() {
     );
     expect(imported.name, 'Yandex Music - Ночной поток');
     expect(imported.tracks.single.id, 'c');
-    expect(handlerQueries, isNotEmpty);
+    // The `lk.` prefix is part of the uuid and must reach the API.
     expect(
-      handlerQueries.first['playlistUuid'],
-      '0f4c1a2b-1111-2222-3333-444455556666',
+      apiUrls.single,
+      'https://api.music.yandex.ru/playlist/'
+      'lk.0f4c1a2b-1111-2222-3333-444455556666?richTracks=true',
     );
   });
 
@@ -550,6 +618,11 @@ void main() {
         '</script></html>';
     final dio = Dio()
       ..httpClientAdapter = _PageAdapter((options) {
+        // The inner API answers with an HTML error here, so the importer
+        // falls back to the playlist pages.
+        if (options.method != 'GET') {
+          return '<html><body>error</body></html>';
+        }
         seenHosts.add(options.uri.host);
         seenCookies.add(options.headers['Cookie']?.toString());
         // The primary www host returns a consent interstitial without
@@ -572,58 +645,11 @@ void main() {
     expect(imported.tracks.single.id, 'c');
   });
 
-  test('parses a plain Yandex playlists/<uuid> link via handler', () async {
-    final handlerQueries = <Map<String, String>>[];
-    final dio = Dio()
-      ..httpClientAdapter = _RouteAdapter((options) {
-        final uri = options.uri;
-        if (uri.host == 'music.yandex.ru' &&
-            uri.path == '/handlers/playlist.jsx') {
-          handlerQueries.add(uri.queryParameters);
-          return (
-            status: 200,
-            body: jsonEncode({
-              'playlist': {
-                'title': 'Публичный список',
-                'trackCount': 1,
-                'tracks': [
-                  {
-                    'id': 1,
-                    'title': 'Song C',
-                    'artists': [
-                      {'name': 'Artist C'},
-                    ],
-                  },
-                ],
-              },
-            }),
-          );
-        }
-        if (uri.host == 'music.yandex.ru' &&
-            uri.path.startsWith('/playlists/')) {
-          return (status: 200, body: '<html></html>');
-        }
-        return (status: 404, body: '');
-      });
-    final service = _service(dio, {'Artist C Song C': _trackC});
-    final imported = await service.importUrl(
-      'https://music.yandex.ru/playlists/'
-      '0f4c1a2b-1111-2222-3333-444455556666',
-    );
-
-    expect(imported.name, 'Yandex Music - Публичный список');
-    expect(imported.tracks.single.id, 'c');
-    expect(
-      handlerQueries.first['playlistUuid'],
-      '0f4c1a2b-1111-2222-3333-444455556666',
-    );
-  });
-
   test('Yandex captcha produces a typed safe error, not a bypass', () async {
     final dio = Dio()
       ..httpClientAdapter = _RouteAdapter((options) {
         final uri = options.uri;
-        if (uri.path == '/handlers/playlist.jsx') {
+        if (uri.host == 'api.music.yandex.ru') {
           return (status: 403, body: jsonEncode({'error': 'captcha'}));
         }
         if (uri.host == 'music.yandex.ru') {
@@ -720,4 +746,498 @@ void main() {
       expect(edited.tracks.single.id, 'reupload');
     },
   );
+
+  test('writes every import step to the diagnostics log', () async {
+    final lines = <String>[];
+    final dio = Dio()
+      ..httpClientAdapter = _RouteAdapter(
+        (options) => (status: 200, body: '<html></html>'),
+      );
+    final service = PlaylistImportService(
+      dio: dio,
+      soundCloud: SoundCloudClient(dio: dio),
+      sources: const [],
+      log: lines.add,
+      proxyEnabled: true,
+    );
+
+    await expectLater(
+      service.importUrl('https://open.spotify.com/playlist/abc123'),
+      throwsA(isA<StateError>()),
+    );
+
+    expect(lines.first, contains('kind=spotify'));
+    expect(lines.first, contains('proxy=true'));
+    expect(lines.first, contains('spotify.com/playlist/abc123'));
+    expect(
+      lines.any((line) => line.contains('spotify page')),
+      isTrue,
+      reason: lines.join('\n'),
+    );
+    expect(
+      lines.any((line) => line.contains('no __NEXT_DATA__')),
+      isTrue,
+      reason: lines.join('\n'),
+    );
+    expect(
+      lines.any((line) => line.contains('failed kind=spotify')),
+      isTrue,
+      reason: lines.join('\n'),
+    );
+  });
+
+  group('playlist links', () {
+    test('reads the YouTube list id from every link format', () {
+      const urls = [
+        'https://www.youtube.com/watch?v=abc&list=PL123&index=2',
+        'https://music.youtube.com/playlist?list=PL123',
+        'https://youtube.com/playlist?list=PL123',
+        'https://youtu.be/abc?list=PL123',
+        'youtube.com/watch?v=abc&list=PL123',
+      ];
+      for (final url in urls) {
+        final uri = Uri.parse(url.startsWith('http') ? url : 'https://$url');
+        expect(PlaylistImportService.youtubeListId(uri), 'PL123', reason: url);
+      }
+      expect(
+        PlaylistImportService.youtubeListId(
+          Uri.parse('https://www.youtube.com/watch?v=abc'),
+        ),
+        isNull,
+      );
+    });
+
+    test('reads a VK playlist reference from a link', () {
+      expect(
+        PlaylistImportService.vkPlaylistRef(
+          Uri.parse('https://vk.com/music/playlist/-123_45_abcDEF'),
+        ),
+        '-123_45_abcDEF',
+      );
+      expect(
+        PlaylistImportService.vkPlaylistRef(
+          Uri.parse('https://vk.ru/music/playlist/-123_45'),
+        ),
+        '-123_45',
+      );
+      expect(
+        PlaylistImportService.vkPlaylistRef(
+          Uri.parse('https://vk.com/audio?act=audio_playlist-7_8_hash'),
+        ),
+        '-7_8_hash',
+      );
+    });
+
+    test('YouTube inner API answer wins over the page HTML', () async {
+      RequestOptions? apiRequest;
+      final dio = Dio()
+        ..httpClientAdapter = _RouteAdapter((options) {
+          if (options.uri.path.startsWith('/youtubei/v1/browse')) {
+            apiRequest = options;
+            return (
+              status: 200,
+              body: jsonEncode({
+                'metadata': {
+                  'playlistMetadataRenderer': {'title': 'Night Mix'},
+                },
+                'contents': {
+                  'playlistVideoRenderer': {
+                    'title': {
+                      'runs': [
+                        {'text': 'Song C (Official Video)'},
+                      ],
+                    },
+                    'shortBylineText': {
+                      'runs': [
+                        {'text': 'Artist C - Topic'},
+                      ],
+                    },
+                    'lengthText': {'simpleText': '3:10'},
+                  },
+                },
+              }),
+            );
+          }
+          return (status: 404, body: '');
+        });
+      final service = _service(dio, {'Artist C Song C': _trackC});
+
+      final imported = await service.importUrl(
+        'https://music.youtube.com/playlist?list=PL123',
+      );
+
+      expect(apiRequest, isNotNull);
+      expect(apiRequest!.method, 'POST');
+      final body = apiRequest!.data.toString();
+      expect(body, contains('"browseId":"VLPL123"'));
+      expect(body, contains('"clientName":"WEB"'));
+      expect(body, contains('"clientVersion":"2.20241201.01.00"'));
+      final headers = apiRequest!.headers;
+      expect(headers['Cookie'].toString(), contains('CONSENT=YES+cb'));
+      expect(headers['User-Agent'].toString(), contains('Mozilla'));
+      expect(imported.name, 'YouTube Music - Night Mix');
+      expect(imported.tracks.single.id, 'c');
+    });
+
+    test('YouTube inner API reads the current lockupViewModel rows', () async {
+      final dio = Dio()
+        ..httpClientAdapter = _RouteAdapter((options) {
+          if (options.uri.path.startsWith('/youtubei/v1/browse')) {
+            return (
+              status: 200,
+              body: jsonEncode({
+                'metadata': {
+                  'playlistMetadataRenderer': {'title': 'Popular Music Videos'},
+                },
+                'contents': [
+                  {
+                    'lockupViewModel': {
+                      'contentId': 'fOT0BUpITw8',
+                      'contentImage': {
+                        'thumbnailViewModel': {
+                          'overlays': [
+                            {
+                              'thumbnailBottomOverlayViewModel': {
+                                'badges': [
+                                  {
+                                    'thumbnailBadgeViewModel': {'text': '3:10'},
+                                  },
+                                ],
+                              },
+                            },
+                          ],
+                        },
+                      },
+                      'metadata': {
+                        'lockupMetadataViewModel': {
+                          'title': {
+                            'content': 'Song C (Official Video) - Artist C',
+                          },
+                          'metadata': {
+                            'contentMetadataViewModel': {
+                              'metadataRows': [
+                                {
+                                  'metadataParts': [
+                                    {
+                                      'text': {'content': 'Artist C'},
+                                    },
+                                  ],
+                                },
+                              ],
+                            },
+                          },
+                        },
+                      },
+                    },
+                  },
+                ],
+              }),
+            );
+          }
+          return (status: 404, body: '');
+        });
+      final service = _service(dio, {'Artist C Song C': _trackC});
+
+      final imported = await service.importUrl(
+        'https://www.youtube.com/playlist?list=PL123',
+      );
+
+      expect(imported.name, 'YouTube Music - Popular Music Videos');
+      expect(imported.tracks.single.id, 'c');
+    });
+
+    test('Yandex warms the session up and sends its cookies', () async {
+      final handlerCookies = <String?>[];
+      final dio = Dio()
+        ..httpClientAdapter = _HeaderAdapter((options) {
+          final uri = options.uri;
+          if (uri.host == 'yandex.ru' &&
+              (uri.path.isEmpty || uri.path == '/')) {
+            return (
+              status: 200,
+              body: '<html>main page</html>',
+              headers: {
+                'set-cookie': [
+                  'Session_id=abc123; Path=/; Domain=.yandex.ru',
+                  '_yasc=xyz; Path=/',
+                ],
+              },
+            );
+          }
+          if (uri.host == 'api.music.yandex.ru') {
+            handlerCookies.add(options.headers['Cookie']?.toString());
+            return (
+              status: 200,
+              body: jsonEncode({
+                'uid': 42,
+                'kind': 42,
+                'playlistUuid': 'b938363e-0000-4000-8000-000000000000',
+                'title': 'Утро',
+                'trackCount': 1,
+                'tracks': [
+                  {
+                    'track': {
+                      'id': '1',
+                      'title': 'Song C',
+                      'durationMs': 190000,
+                      'artists': [
+                        {'name': 'Artist C'},
+                      ],
+                    },
+                  },
+                ],
+              }),
+              headers: null,
+            );
+          }
+          return (status: 200, body: '<html></html>', headers: null);
+        });
+      final service = _service(dio, {'Artist C Song C': _trackC});
+
+      final imported = await service.importUrl(
+        'https://music.yandex.ru/users/someone/playlists/42',
+      );
+
+      expect(imported.name, 'Yandex Music - Утро');
+      expect(handlerCookies, isNotEmpty);
+      expect(handlerCookies.first, contains('Session_id=abc123'));
+    });
+
+    test('Yandex HTML instead of JSON becomes a captcha error', () async {
+      final urls = <String>[];
+      final dio = Dio()
+        ..httpClientAdapter = _RouteAdapter((options) {
+          urls.add(options.uri.toString());
+          if (options.uri.host == 'api.music.yandex.ru') {
+            return (
+              status: 200,
+              body: '<html>showcaptcha passport.yandex.ru</html>',
+            );
+          }
+          return (status: 200, body: '<html></html>');
+        });
+      final service = _service(dio, const {});
+
+      await expectLater(
+        service.importUrl('https://music.yandex.ru/users/someone/playlists/42'),
+        throwsA(isA<YandexCaptchaException>()),
+      );
+      expect(
+        urls,
+        contains(
+          'https://api.music.yandex.ru/users/someone/playlists/42'
+          '?richTracks=true',
+        ),
+      );
+    });
+
+    test('Yandex reads rich tracks of the current JSON API', () async {
+      final urls = <String>[];
+      final dio = Dio()
+        ..httpClientAdapter = _RouteAdapter((options) {
+          urls.add(options.uri.toString());
+          if (options.uri.host == 'api.music.yandex.ru') {
+            return (
+              status: 200,
+              body: jsonEncode({
+                'owner': {'uid': 414787002, 'login': 'yamusic-top'},
+                'uid': 414787002,
+                'kind': 1076,
+                'playlistUuid': 'ch.448df3eb-daee-408a-a60a-252259db2f3b',
+                'title': 'Чарт',
+                'trackCount': 1,
+                'tracks': [
+                  {
+                    'originalIndex': 0,
+                    'id': 159811486,
+                    'track': {
+                      'id': '159811486',
+                      'title': 'Song C',
+                      'durationMs': 190000,
+                      'artists': [
+                        {'id': 3892062, 'name': 'Artist C'},
+                      ],
+                      'albums': [
+                        {'id': 39688866, 'title': 'Some Album'},
+                      ],
+                    },
+                  },
+                ],
+              }),
+            );
+          }
+          return (status: 200, body: '<html></html>');
+        });
+      final service = _service(dio, {'Artist C Song C': _trackC});
+
+      final imported = await service.importUrl(
+        'https://music.yandex.ru/playlists/'
+        'ch.448df3eb-daee-408a-a60a-252259db2f3b',
+      );
+
+      expect(imported.name, 'Yandex Music - Чарт');
+      expect(imported.tracks.single.id, 'c');
+      // The uuid keeps the `ch.` prefix, the album is not taken as a track.
+      expect(
+        urls,
+        contains(
+          'https://api.music.yandex.ru/playlist/'
+          'ch.448df3eb-daee-408a-a60a-252259db2f3b?richTracks=true',
+        ),
+      );
+    });
+
+    test('Yandex gets owner and kind from the page preload', () async {
+      final preload = {
+        'owner': {'uid': 42, 'login': 'someone'},
+        'uid': 42,
+        'kind': 1004,
+        'playlistUuid': 'b938363e-0000-4000-8000-000000000000',
+        'title': 'Утро',
+        'trackCount': 1,
+        'tracks': [
+          {'originalIndex': 0, 'id': 159811486},
+        ],
+      };
+      final payload = jsonEncode({
+        'playlistUuid': 'b938363e-0000-4000-8000-000000000000',
+        'preloadedPlaylistByUuid': preload,
+      });
+      final escaped = jsonEncode(payload);
+      final html =
+          '<html><body><script>self.__next_f.push([1,$escaped])'
+          '</script></body></html>';
+      final urls = <String>[];
+      final dio = Dio()
+        ..httpClientAdapter = _RouteAdapter((options) {
+          urls.add(options.uri.toString());
+          if (options.uri.host == 'api.music.yandex.ru') {
+            if (options.uri.path.startsWith('/playlist/')) {
+              // A shared link has no owner, so the uuid call comes first.
+              return (
+                status: 200,
+                body: jsonEncode({
+                  'uid': 42,
+                  'kind': 1004,
+                  'title': 'Утро',
+                  'tracks': [
+                    {
+                      'track': {
+                        'title': 'Song C',
+                        'durationMs': 190000,
+                        'artists': [
+                          {'name': 'Artist C'},
+                        ],
+                      },
+                    },
+                  ],
+                }),
+              );
+            }
+            return (status: 200, body: jsonEncode(preload));
+          }
+          return (status: 200, body: html);
+        });
+      final service = _service(dio, {'Artist C Song C': _trackC});
+
+      final imported = await service.importUrl(
+        'https://music.yandex.ru/users/someone/playlists/1004',
+      );
+
+      expect(imported.name, 'Yandex Music - Утро');
+      expect(imported.tracks.single.id, 'c');
+    });
+
+    test('Spotify reads the defaultData entity shape', () async {
+      final nextData = {
+        'props': {
+          'pageProps': {
+            'state': {
+              'data': {
+                'defaultData': {
+                  'entity': {
+                    'name': 'Night Drive',
+                    'trackList': [
+                      {
+                        'title': 'Song C',
+                        'subtitle': 'Artist C',
+                        'duration': 190000,
+                      },
+                    ],
+                  },
+                },
+              },
+            },
+          },
+        },
+      };
+      final html =
+          '<script id="__NEXT_DATA__" type="application/json">'
+          '${jsonEncode(nextData)}</script>';
+      final paths = <String>[];
+      final dio = Dio()
+        ..httpClientAdapter = _PageAdapter((options) {
+          paths.add(options.uri.path);
+          return html;
+        });
+      final service = _service(dio, {'Artist C Song C': _trackC});
+
+      final imported = await service.importUrl(
+        'https://open.spotify.com/playlist/abc123',
+      );
+
+      expect(imported.name, 'Spotify - Night Drive');
+      expect(imported.tracks.single.id, 'c');
+      // The v1.7.0 embed page answers first, the normal page is a fallback.
+      expect(paths.first, '/embed/playlist/abc123');
+    });
+
+    test('Spotify network failure asks for a proxy', () async {
+      final dio = Dio()..httpClientAdapter = _FailingAdapter();
+      final service = _service(dio, const {});
+
+      await expectLater(
+        service.importUrl('https://open.spotify.com/playlist/abc123'),
+        throwsA(isA<SpotifyProxyException>()),
+      );
+    });
+
+    test('parses VK audio rows from the mobile page', () async {
+      final audio = jsonEncode(<Object>[101, -7, 'Artist C', 'Song C', 190]);
+      final escaped = audio.replaceAll('"', '&quot;');
+      final html =
+          '<html><head><meta property="og:title" content="My Mix"></head>'
+          '<body>'
+          '<div class="audio_row" data-audio="$escaped"></div>'
+          '</body></html>';
+      final urls = <String>[];
+      final dio = Dio()
+        ..httpClientAdapter = _PageAdapter((options) {
+          urls.add(options.uri.toString());
+          return html;
+        });
+      final service = _service(dio, {'Artist C Song C': _trackC});
+
+      final imported = await service.importUrl(
+        'https://vk.ru/music/playlist/-7_8_abc',
+      );
+
+      expect(imported.name, 'VK - My Mix');
+      expect(imported.tracks.single.id, 'c');
+      expect(urls.first, contains('audio_playlist-7_8_abc'));
+    });
+
+    test('VK login page becomes a safe private-playlist error', () async {
+      final dio = Dio()
+        ..httpClientAdapter = _PageAdapter(
+          (_) => '<html><body>Войти ВКонтакте</body></html>',
+        );
+      final service = _service(dio, const {});
+
+      await expectLater(
+        service.importUrl('https://vk.com/music/playlist/-7_8_abc'),
+        throwsA(isA<VkPrivatePlaylistException>()),
+      );
+    });
+  });
 }

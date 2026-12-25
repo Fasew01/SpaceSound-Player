@@ -36,7 +36,11 @@ void main() {
       }
       expect(
         NetworkLimits.streamLoadTimeout,
-        lessThanOrEqualTo(const Duration(seconds: 12)),
+        lessThanOrEqualTo(const Duration(seconds: 4)),
+      );
+      expect(
+        NetworkLimits.streamRetryTimeout,
+        lessThanOrEqualTo(const Duration(seconds: 4)),
       );
       expect(
         NetworkLimits.soundCloudResolveTimeout,

@@ -1,8 +1,12 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:spacesound/core/db/app_database.dart';
 import 'package:spacesound/core/i18n/generated/app_localizations.dart';
+import 'package:spacesound/core/providers/db_providers.dart';
 import 'package:spacesound/features/artist/presentation/artist_providers.dart';
+import 'package:spacesound/features/artist/presentation/favorite_artists.dart';
+import 'package:spacesound/features/my_space/domain/track_fingerprint.dart';
 import 'package:spacesound/features/player/playback_controller.dart';
 import 'package:spacesound/features/search/presentation/search_providers.dart';
 import 'package:spacesound/features/sources/models/source_track.dart';
@@ -297,6 +301,7 @@ class _ArtistCard extends ConsumerWidget {
                 ),
               ),
               const SizedBox(width: 8),
+              _ArtistLikeButton(name: artist.name),
               Icon(Icons.chevron_right_rounded, color: colors.onSurfaceVariant),
             ],
           ),
@@ -325,8 +330,44 @@ class _ArtistTile extends ConsumerWidget {
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       ),
-      trailing: const Icon(Icons.chevron_right_rounded),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _ArtistLikeButton(name: artist.name),
+          const Icon(Icons.chevron_right_rounded),
+        ],
+      ),
       onTap: () => context.push('/artist/${Uri.encodeComponent(artist.name)}'),
+    );
+  }
+}
+
+/// Favorite toggle backed by the unified liked-artist storage.
+class _ArtistLikeButton extends ConsumerWidget {
+  const _ArtistLikeButton({required this.name});
+
+  final String name;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final colors = Theme.of(context).colorScheme;
+    final likedRows =
+        ref.watch(likedArtistsProvider).value ?? const <LikedArtist>[];
+    final liked = likedRows.any(
+      (row) =>
+          favoriteArtistNamesMatch(row.name, name) ||
+          favoriteArtistNamesMatch(row.key, name),
+    );
+    return IconButton(
+      key: ValueKey('search_artist_like_$name'),
+      tooltip: liked ? l10n.artistLiked : l10n.artistLike,
+      visualDensity: VisualDensity.compact,
+      icon: Icon(
+        liked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+        color: liked ? colors.error : null,
+      ),
+      onPressed: () => toggleFavoriteArtist(ref, name),
     );
   }
 }

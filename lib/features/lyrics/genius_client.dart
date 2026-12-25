@@ -23,11 +23,14 @@ final class GeniusLyricsProvider implements LyricsSource {
   Future<Lyrics?> fetchLyrics({
     required String title,
     required String artist,
+    String? album,
     Duration? duration,
   }) async {
-    final query = '$title $artist'.trim();
+    final cleanTitle = cleanLyricsText(title);
+    final cleanArtist = cleanLyricsText(artist);
+    final query = '$cleanTitle $cleanArtist'.trim();
     if (query.isEmpty) return null;
-    final hit = await _search(query, title: title, artist: artist);
+    final hit = await _search(query, title: cleanTitle, artist: cleanArtist);
     if (hit == null) return null;
     final text = await _fetchPage(hit.url);
     if (text == null || text.isEmpty) return null;
@@ -131,27 +134,25 @@ final class GeniusLyricsProvider implements LyricsSource {
     required String title,
     required String artist,
   }) {
-    final wantedTitle = _normalize(title);
-    final wantedArtist = _normalize(artist);
+    final wantedTitle = _titleKey(title);
+    final wantedArtist = lyricsArtistKey(artist);
+    if (wantedTitle.isEmpty || wantedArtist.isEmpty) return null;
     ({String url, String title, String artist})? best;
     var bestScore = -1;
     for (final hit in hits) {
-      final hitTitle = _normalize(hit.title);
-      final hitArtist = _normalize(hit.artist);
+      final hitTitle = _titleKey(hit.title);
+      // Strict normalized artist equality: never substitute a same-named song
+      // by a different artist.
+      if (lyricsArtistKey(hit.artist) != wantedArtist) continue;
       if (hitTitle.isEmpty) continue;
       final titleMatch =
           hitTitle == wantedTitle ||
           hitTitle.contains(wantedTitle) ||
           wantedTitle.contains(hitTitle);
-      final artistMatch =
-          wantedArtist.isEmpty ||
-          hitArtist.contains(wantedArtist) ||
-          wantedArtist.contains(hitArtist) ||
-          _sharesArtistToken(hitArtist, wantedArtist);
-      if (!titleMatch || !artistMatch) continue;
+      if (!titleMatch) continue;
       final score =
           (hitTitle == wantedTitle ? 2 : 1) +
-          (hitArtist == wantedArtist ? 2 : 1);
+          (lyricsArtistKey(hit.artist) == wantedArtist ? 2 : 1);
       if (score > bestScore) {
         bestScore = score;
         best = hit;
@@ -160,19 +161,7 @@ final class GeniusLyricsProvider implements LyricsSource {
     return best;
   }
 
-  static bool _sharesArtistToken(String left, String right) {
-    final leftTokens = left.split(' ').where((token) => token.length > 2);
-    for (final token in leftTokens) {
-      if (right.contains(token)) return true;
-    }
-    return false;
-  }
-
-  static String _normalize(String value) => value
-      .toLowerCase()
-      .replaceAll(RegExp(r'\(.*?\)|\[.*?\]'), ' ')
-      .replaceAll(RegExp(r'[^a-zа-я0-9]+'), ' ')
-      .trim();
+  static String _titleKey(String value) => lyricsTitleKey(value);
 
   /// Parses lyrics text from a Genius HTML page.
   ///

@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:spacesound/core/audio/audio_engine.dart';
 import 'package:spacesound/features/my_space/domain/match_score.dart'
-    show isNonMusicTrack, normalizeText;
+    show isNonMusicTrack, normalizeText, selfTitledMatchAllowed;
 import 'package:spacesound/features/my_space/domain/track_fingerprint.dart'
     show hasReuploadMarkers;
 import 'package:spacesound/features/sources/models/source_track.dart';
@@ -20,7 +20,7 @@ final class SoundCloudMatchSource implements MusicSource {
   const SoundCloudMatchSource({
     required this.soundCloud,
     this.limit = 8,
-    this.maxCandidates = 5,
+    this.maxCandidates = 3,
     this.log,
   });
 
@@ -51,7 +51,13 @@ final class SoundCloudMatchSource implements MusicSource {
 
   @override
   Future<Uri> resolveStream(TrackRef ref) async {
-    if (ref.source == 'soundcloud') return soundCloud.resolveStream(ref);
+    // A track that already came from SoundCloud keeps its own id. Resolving
+    // it again here hits the same dead track and only doubles the HTTP 404.
+    if (ref.source == 'soundcloud') {
+      throw StateError(
+        'SoundCloud track ${ref.sourceId} already used its own source',
+      );
+    }
     final title = ref.title?.trim() ?? '';
     final artist = ref.artist?.trim() ?? '';
     final queries = buildSoundCloudQueries(title: title, artist: artist);
@@ -95,35 +101,115 @@ final class SoundCloudMatchSource implements MusicSource {
         );
         continue;
       }
-      for (final match in candidates) {
+      final batch = <SourceTrack>[];
+      for (final match in candidates.take(3)) {
         final idKey = '${match.source}:${match.id}';
         // Cut off duplicate hits already tried by an earlier query. Several
         // uploads from one artist are allowed: a Go+ hit from a profile must
         // not hide a playable upload by the same uploader.
-        if (!triedIds.add(idKey)) continue;
-        try {
-          final uri = await soundCloud.resolveStream(match.ref);
-          log?.call(
-            'soundcloud-match: "$query" -> ${match.id} '
-            'resolveMs=${stopwatch.elapsedMilliseconds} '
-            'source=soundcloud-match cacheHit=false '
-            'queryMs=${queryWatch.elapsedMilliseconds}',
-          );
-          return uri;
-        } catch (error, stack) {
+        if (triedIds.add(idKey)) batch.add(match);
+      }
+      if (batch.isEmpty) continue;
+      // Resolve the top 3 hits in parallel: dead HLS transcodings (for
+      // example `hls/abr_sq` 404) must not delay a playable progressive MP3
+      // sitting one or two candidates below.
+      final winner = await _resolveBatch(
+        batch,
+        query: query,
+        stopwatch: stopwatch,
+        queryWatch: queryWatch,
+        onError: (error, stack) {
           lastError = error;
           lastStack = stack;
-          log?.call(
-            'soundcloud-match: "$query" candidate ${match.id} resolve '
-            'failed in ${queryWatch.elapsedMilliseconds} ms: $error',
-          );
-        }
-      }
+        },
+      );
+      if (winner != null) return winner;
     }
-    if (lastError != null) {
-      Error.throwWithStackTrace(lastError, lastStack ?? StackTrace.current);
+    final failure = lastError;
+    if (failure != null) {
+      Error.throwWithStackTrace(failure, lastStack ?? StackTrace.current);
     }
     throw StateError('No SoundCloud match for "$title" by "$artist"');
+  }
+
+  Future<Uri?> _resolveBatch(
+    List<SourceTrack> batch, {
+    required String query,
+    required Stopwatch stopwatch,
+    required Stopwatch queryWatch,
+    required void Function(Object error, StackTrace stack) onError,
+  }) {
+    final completer = Completer<Uri?>();
+    var remaining = batch.length;
+    Uri? fallback;
+    String? fallbackId;
+
+    void finishIfDone() {
+      if (completer.isCompleted || remaining > 0) return;
+      completer.complete(fallback);
+    }
+
+    for (final match in batch) {
+      unawaited(
+        soundCloud
+            .resolveStream(match.ref)
+            .then(
+              (uri) {
+                if (completer.isCompleted) return;
+                if (_preferProgressive(match, uri)) {
+                  log?.call(
+                    'soundcloud-match: "$query" -> ${match.id} '
+                    'resolveMs=${stopwatch.elapsedMilliseconds} '
+                    'source=soundcloud-match cacheHit=false '
+                    'queryMs=${queryWatch.elapsedMilliseconds}',
+                  );
+                  completer.complete(uri);
+                  return;
+                }
+                fallback ??= uri;
+                fallbackId ??= match.id;
+                remaining--;
+                finishIfDone();
+              },
+              onError: (Object error, StackTrace stack) {
+                onError(error, stack);
+                log?.call(
+                  'soundcloud-match: "$query" candidate ${match.id} resolve '
+                  'failed in ${queryWatch.elapsedMilliseconds} ms: $error',
+                );
+                if (completer.isCompleted) return;
+                remaining--;
+                if (remaining > 0) return;
+                if (fallback != null) {
+                  log?.call(
+                    'soundcloud-match: "$query" -> $fallbackId '
+                    'fallback (HLS) resolveMs=${stopwatch.elapsedMilliseconds} '
+                    'source=soundcloud-match cacheHit=false '
+                    'queryMs=${queryWatch.elapsedMilliseconds}',
+                  );
+                  completer.complete(fallback);
+                } else {
+                  completer.complete(null);
+                }
+              },
+            ),
+      );
+    }
+    return completer.future;
+  }
+
+  static bool _preferProgressive(SourceTrack match, Uri uri) {
+    // HLS goes through the local bridge or a playlist URL; a progressive MP3
+    // lives directly on `sndcdn.com`. Keep HLS only as a last resort when no
+    // candidate in the batch has a progressive stream.
+    final host = uri.host.toLowerCase();
+    if (host == '127.0.0.1' || host == 'localhost') return false;
+    final path = uri.path.toLowerCase();
+    final text = uri.toString().toLowerCase();
+    if (path.endsWith('.m3u8') || text.contains('.m3u8')) return false;
+    return host.endsWith('sndcdn.com') ||
+        path.endsWith('.mp3') ||
+        path.endsWith('.m4a');
   }
 
   static bool _genericArtist(String artist) {
@@ -139,6 +225,16 @@ final RegExp _spamCandidate = RegExp(
   r'\b(?:type\s+beat|free\s+(?:download|beat|type)|1\s*hour|10\s*hours?|'
   r'full\s+album|loop|podcast|reaction|tutorial|preset|sample\s+pack|'
   r'dj\s+set|mashup\s+pack|stems?)\b',
+  caseSensitive: false,
+);
+
+/// Concert, fan recording and cover markers. An upload with one of them must
+/// not replace a studio original.
+final RegExp _fanVersionMarker = RegExp(
+  // No `\b`: Dart treats Cyrillic letters as non-word characters, so a word
+  // boundary never matches `выступление`. Whitespace and brackets do.
+  r'(?:^|[\s\-–—|(\[{])(?:live|concert|концерт\w*|выступление|cover|кавер\w*)'
+  r'(?:$|[\s\-–—|)\]}])',
   caseSensitive: false,
 );
 
@@ -194,10 +290,22 @@ List<SourceTrack> rankSoundCloudMatches(
       .toSet();
   final scored = <(int, int, SourceTrack)>[];
   final seenIds = <String>{};
+  final fanIds = <String>{};
+  final wantedHasFanMarkers = _fanVersionMarker.hasMatch('$title $artist');
   for (final candidate in candidates) {
     if (candidate.isPreview) continue;
     if (isNonMusicTrack(candidate)) continue;
     if (!seenIds.add('${candidate.source}:${candidate.id}')) continue;
+    // A self-titled track (`Нервы — Нервы`) must not match another song that
+    // only starts with the artist name (`Нервы - Батареи`).
+    if (!selfTitledMatchAllowed(
+      title: title,
+      artist: artist,
+      candidateTitle: candidate.title,
+      candidateArtist: candidate.artist,
+    )) {
+      continue;
+    }
     final candTitle = normalizeText(candidate.title);
     final candArtist = normalizeText(candidate.artist);
     final spammy =
@@ -205,6 +313,11 @@ List<SourceTrack> rankSoundCloudMatches(
         _spamCandidate.hasMatch(candidate.artist);
     if (spammy && !wantedIsEdit) continue;
     if (!wantedIsEdit && hasReuploadMarkers(candidate)) continue;
+    // Concert, fan and cover uploads lose points when the original track is a
+    // studio recording, so the clean studio hit always wins the ranking.
+    final fanVersion =
+        !wantedHasFanMarkers &&
+        _fanVersionMarker.hasMatch('${candidate.title} ${candidate.artist}');
     var score = 0;
     if (wantedTitle.isNotEmpty) {
       if (candTitle == wantedTitle) {
@@ -244,8 +357,22 @@ List<SourceTrack> rankSoundCloudMatches(
         score -= 2;
       }
     }
+    if (fanVersion) {
+      score -= 8;
+      fanIds.add('${candidate.source}:${candidate.id}');
+    }
     if (score < minScore) continue;
     scored.add((score, scored.length, candidate));
+  }
+  // Drop concert/fan reuploads when at least one studio hit is present. They
+  // stay as a last resort when nothing else can play.
+  if (fanIds.isNotEmpty &&
+      scored.any(
+        (entry) => !fanIds.contains('${entry.$3.source}:${entry.$3.id}'),
+      )) {
+    scored.removeWhere(
+      (entry) => fanIds.contains('${entry.$3.source}:${entry.$3.id}'),
+    );
   }
   scored.sort((a, b) {
     final byScore = b.$1.compareTo(a.$1);

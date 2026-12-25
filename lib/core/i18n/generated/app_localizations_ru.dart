@@ -56,6 +56,9 @@ class AppLocalizationsRu extends AppLocalizations {
   String get moodNight => 'Ночь';
 
   @override
+  String get moodSleep => 'Для сна';
+
+  @override
   String get playerError => 'Не удалось включить этот трек';
 
   @override
@@ -67,6 +70,9 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get lyricsNotFound => 'Текста нет';
+
+  @override
+  String get lyricsVariantNext => 'Другой вариант текста';
 
   @override
   String get searchHint => 'Трек, артист или альбом';
@@ -253,7 +259,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get backupImportHint =>
-      'Ссылка на плейлист (SoundCloud, YouTube Music, Яндекс Музыка, Spotify) или список треков «Исполнитель - Название» построчно';
+      'Ссылка на плейлист (SoundCloud, YouTube Music, Яндекс Музыка, Spotify, ВКонтакте) или список треков «Исполнитель - Название» построчно';
 
   @override
   String backupPlaylistImporting(Object done, Object total) {
@@ -270,7 +276,15 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get backupPlaylistCaptcha =>
-      'Яндекс Музыка запросила проверку «я не робот». Откройте публичную ссылку в браузере или попробуйте импортировать её позже.';
+      'Яндекс Музыка запросила проверку «я не робот» или вход в аккаунт. Откройте публичную ссылку в браузере, попробуйте позже или вставьте список треков текстом.';
+
+  @override
+  String get backupPlaylistVkPrivate =>
+      'ВКонтакте не отдал треки по ссылке: плейлист закрыт или нужен вход. Откройте ссылку в браузере или вставьте список треков текстом — «Исполнитель - Название» построчно.';
+
+  @override
+  String get backupPlaylistProxy =>
+      'Spotify недоступен с этого соединения. Включите прокси в настройках и повторите импорт.';
 
   @override
   String get backupJsonExport => 'Экспорт в JSON';

@@ -329,6 +329,12 @@ void main() {
         find.byKey(const ValueKey('player_title_marquee')),
         findsOneWidget,
       );
+      // Mobile player keeps only title and clickable artist lines; the album
+      // line is intentionally not shown.
+      expect(
+        find.text('An Equally Long Album Name For Layout Testing'),
+        findsNothing,
+      );
     },
   );
 }

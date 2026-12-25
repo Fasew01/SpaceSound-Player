@@ -185,6 +185,12 @@ abstract class AppLocalizations {
   /// **'Ночь'**
   String get moodNight;
 
+  /// No description provided for @moodSleep.
+  ///
+  /// In ru, this message translates to:
+  /// **'Для сна'**
+  String get moodSleep;
+
   /// No description provided for @playerError.
   ///
   /// In ru, this message translates to:
@@ -208,6 +214,12 @@ abstract class AppLocalizations {
   /// In ru, this message translates to:
   /// **'Текста нет'**
   String get lyricsNotFound;
+
+  /// No description provided for @lyricsVariantNext.
+  ///
+  /// In ru, this message translates to:
+  /// **'Другой вариант текста'**
+  String get lyricsVariantNext;
 
   /// No description provided for @searchHint.
   ///
@@ -578,7 +590,7 @@ abstract class AppLocalizations {
   /// No description provided for @backupImportHint.
   ///
   /// In ru, this message translates to:
-  /// **'Ссылка на плейлист (SoundCloud, YouTube Music, Яндекс Музыка, Spotify) или список треков «Исполнитель - Название» построчно'**
+  /// **'Ссылка на плейлист (SoundCloud, YouTube Music, Яндекс Музыка, Spotify, ВКонтакте) или список треков «Исполнитель - Название» построчно'**
   String get backupImportHint;
 
   /// No description provided for @backupPlaylistImporting.
@@ -602,8 +614,20 @@ abstract class AppLocalizations {
   /// No description provided for @backupPlaylistCaptcha.
   ///
   /// In ru, this message translates to:
-  /// **'Яндекс Музыка запросила проверку «я не робот». Откройте публичную ссылку в браузере или попробуйте импортировать её позже.'**
+  /// **'Яндекс Музыка запросила проверку «я не робот» или вход в аккаунт. Откройте публичную ссылку в браузере, попробуйте позже или вставьте список треков текстом.'**
   String get backupPlaylistCaptcha;
+
+  /// No description provided for @backupPlaylistVkPrivate.
+  ///
+  /// In ru, this message translates to:
+  /// **'ВКонтакте не отдал треки по ссылке: плейлист закрыт или нужен вход. Откройте ссылку в браузере или вставьте список треков текстом — «Исполнитель - Название» построчно.'**
+  String get backupPlaylistVkPrivate;
+
+  /// No description provided for @backupPlaylistProxy.
+  ///
+  /// In ru, this message translates to:
+  /// **'Spotify недоступен с этого соединения. Включите прокси в настройках и повторите импорт.'**
+  String get backupPlaylistProxy;
 
   /// No description provided for @backupJsonExport.
   ///

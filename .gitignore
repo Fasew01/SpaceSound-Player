@@ -51,7 +51,11 @@ app.*.map.json
 android/key.properties
 *.jks
 *.keystore
+*.p12
+*.mobileprovision
 .env
+.env.*
+google-services.json
 logs/
 *.db
 *.sqlite

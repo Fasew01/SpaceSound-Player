@@ -688,6 +688,8 @@ class _BlackHolePainter extends CustomPainter {
       case Mood.sad:
       case Mood.night:
         return _magenta;
+      case Mood.sleep:
+        return const Color(0xFF7C9CFF);
     }
   }
 

@@ -175,6 +175,8 @@ final class MySpaceController extends Notifier<MySpaceState> {
   Map<String, DateTime> _likedDates = <String, DateTime>{};
   Set<String> _favoriteGenres = <String>{};
   int _likesCount = 0;
+  int _totalSignals = 0;
+  double _coldStartWeight = 1.0;
 
   /// Disliked tracks from the local database and the current session.
   final Set<String> _dislikedFingerprints = <String>{};
@@ -320,7 +322,12 @@ final class MySpaceController extends Notifier<MySpaceState> {
     ].join('|');
     if (_sources.isEmpty || signature != _sourceSignature) {
       final loaded = await ref.read(recommendationSourcesProvider.future);
-      _sources = loaded.entries;
+      // RusMp3 and open MP3 mirrors must never generate recommendation lists,
+      // not even as a fallback. Filtering here protects against an override or
+      // a stale provider list supplying one.
+      _sources = loaded.entries
+          .where((entry) => entry.kind != RecommendationSourceKind.rusmp3)
+          .toList(growable: false);
       _sourceSignature = signature;
       // A pinned source that just went down (or was filtered out by the
       // cache) must not block the cascade.
@@ -510,24 +517,101 @@ final class MySpaceController extends Notifier<MySpaceState> {
   Future<void> handleLike(SourceTrack track, {required bool liked}) async {
     final artistKeys = _artistKeysOf(track.artist);
     final primaryKey = primaryArtistKey(track.artist);
+    // A like inside a filtered wave still saves the track to Favorites (the
+    // repository does that), but it must not teach the standard wave unless
+    // the track is a normal song from a non-Sleep filter.
+    final isolated = _isFilteredWave;
+    final seedAllowed =
+        !isolated || (state.mood != Mood.sleep && !isBackgroundTrack(track));
     if (liked) {
-      _likedArtists
-        ..addAll(artistKeys)
-        ..add(primaryKey);
-      _likedTitles.add(normalizeText(track.title));
-      _taste.addArtist(track.artist, 6);
-      _taste.addTags(track, 3);
+      if (seedAllowed) {
+        _likedArtists
+          ..addAll(artistKeys)
+          ..add(primaryKey);
+        _likedTitles.add(normalizeText(track.title));
+      }
+      if (!isolated) {
+        _taste.addArtist(track.artist, 6);
+        _taste.addTags(track, 3);
+      }
     } else {
       _likedArtists
         ..removeAll(artistKeys)
         ..remove(primaryKey);
       _likedTitles.remove(normalizeText(track.title));
-      _taste.addArtist(track.artist, -4);
-      _taste.addTags(track, -2);
+      if (!isolated) {
+        _taste.addArtist(track.artist, -4);
+        _taste.addTags(track, -2);
+      }
+    }
+    if (isolated) {
+      _logDebug(
+        'like update isolated: "${track.title}" — ${track.artist} '
+        'mood=${state.mood.name} seedAllowed=$seedAllowed',
+      );
     }
     _rescoreBuffer();
     _logDebug('like update: "${track.title}" — ${track.artist} liked=$liked');
     await requestTailRebuild(reason: liked ? 'like' : 'unlike');
+  }
+
+  /// Words that mark a soundscape or background recording.
+  static const List<String> _backgroundWords = <String>[
+    'rain',
+    'noise',
+    'sleep',
+    'ambient',
+    'asmr',
+    'ocean',
+    'waves',
+    'thunder',
+    'storm',
+    'fireplace',
+    'nature sounds',
+    'soundscape',
+    'lullaby',
+    'meditation',
+    'дождь',
+    'шум',
+    'сон',
+    'волны',
+    'гроза',
+    'камин',
+    'природа',
+    'релакс',
+    'колыбельная',
+    'медитац',
+  ];
+
+  /// `true` when the current playback is a My Space wave with any filter on.
+  ///
+  /// Such plays must not change the taste profile: a Sleep or mood wave is a
+  /// separate listening session, not a signal about the user's music taste.
+  bool get _isFilteredWave {
+    if (!state.hasActiveFilters) return false;
+    try {
+      return ref.read(playbackProvider).wave;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// `true` for long or soundscape tracks: noise, rain, ambient, 8 minutes
+  /// and more. Such a track is never a seed for the standard wave.
+  static bool isBackgroundTrack(SourceTrack track) {
+    final duration = track.duration;
+    if (duration != null && duration >= const Duration(minutes: 8)) {
+      return true;
+    }
+    return looksLikeBackgroundText(
+      [track.title, track.artist, track.genre ?? '', ...track.tags].join(' '),
+    );
+  }
+
+  /// `true` when the text names rain, noise, sleep or another soundscape.
+  static bool looksLikeBackgroundText(String text) {
+    final lower = text.toLowerCase();
+    return _backgroundWords.any(lower.contains);
   }
 
   /// Applies an explicit like of an artist page to the recommendations.
@@ -640,6 +724,16 @@ final class MySpaceController extends Notifier<MySpaceState> {
     ListenSignal signal, {
     bool spamGuard = false,
   }) {
+    // Taste profile isolation: a play from a filtered My Space wave changes
+    // nothing in the standard profile — no artist or tag weights, no tail
+    // rebuild. The wave keeps its own session history for de-duplication.
+    if (_isFilteredWave) {
+      _logDebug(
+        'listen isolated: "${track.title}" — ${track.artist} '
+        'signal=${signal.name} mood=${state.mood.name}',
+      );
+      return;
+    }
     if (signal == ListenSignal.quickSkip) {
       _logDebug('listen: quick skip "${track.title}" — ${track.artist}');
       return;
@@ -890,6 +984,7 @@ final class MySpaceController extends Notifier<MySpaceState> {
       ..._favoriteGenres,
       if (state.genre.isNotEmpty) state.genre,
     };
+    final localeRussian = _preferredRuLocale();
     final eligible = <SourceTrack>[];
     for (final track in found) {
       if (!passesWaveFilters(
@@ -898,6 +993,7 @@ final class MySpaceController extends Notifier<MySpaceState> {
         vocal: state.vocal,
         language: state.language,
         russianContext: russianContext,
+        localeRussian: localeRussian,
         genre: state.genre,
       )) {
         _logDebug(
@@ -1063,6 +1159,7 @@ final class MySpaceController extends Notifier<MySpaceState> {
         familiarity: state.familiarity,
         favoriteGenres: activeGenres,
         likesCount: _likesCount,
+        coldStartWeight: _coldStartWeight,
         likedDates: _likedDates,
         duplicateCount: duplicateCount,
         previousArtist: _recentArtists.isEmpty ? null : _recentArtists.last,
@@ -1074,6 +1171,7 @@ final class MySpaceController extends Notifier<MySpaceState> {
         freshRelease: match?.isFreshRelease() ?? false,
         discoverTasteLinked: tasteLinked,
         genre: state.genre,
+        localeRussian: localeRussian,
       );
       if (startupRu && russianCandidate) score += 3;
       _seen.add(trackKey(displayTrack));
@@ -1331,16 +1429,27 @@ final class MySpaceController extends Notifier<MySpaceState> {
     if (isRussian) _emittedRussianCount++;
   }
 
-  String _queryForSource(RecommendationSourceKind kind, String baseQuery) =>
-      adaptRecommendationQuery(
-        baseQuery,
-        sourceKind: kind.name,
-        mood: state.mood,
-        vocal: state.vocal,
-        language: state.language,
-        familiarity: state.familiarity,
-        genre: state.genre,
-      );
+  String _queryForSource(RecommendationSourceKind kind, String baseQuery) {
+    // With a real profile (at least one like or favorite artist) the wave is
+    // built from the artist graph. Broad mood/genre tag expansion is forbidden
+    // for Deezer in that mode; the hard client-side filters still apply.
+    final pureGraph =
+        _totalSignals >= 1 &&
+        state.familiarity != Familiarity.discover &&
+        state.mood != Mood.sleep;
+    if (pureGraph && kind == RecommendationSourceKind.deezer) {
+      return baseQuery;
+    }
+    return adaptRecommendationQuery(
+      baseQuery,
+      sourceKind: kind.name,
+      mood: pureGraph ? Mood.any : state.mood,
+      vocal: state.vocal,
+      language: state.language,
+      familiarity: state.familiarity,
+      genre: pureGraph ? '' : state.genre,
+    );
+  }
 
   Future<int> _fetchPage(List<RecommendationSourceEntry> sources) async {
     // A filter tap may reset the plan while a page is still loading.
@@ -1428,8 +1537,18 @@ final class MySpaceController extends Notifier<MySpaceState> {
     );
     await _reloadDislikes();
 
+    // Sleep and soundscape likes stay in Favorites but never seed the
+    // standard wave: the profile graph is built from normal songs only.
+    final seedLikes = likes
+        .where(
+          (like) => !looksLikeBackgroundText(
+            '${like.title} '
+            '${like.artist}',
+          ),
+        )
+        .toList(growable: false);
     _likedArtists = <String>{
-      for (final like in likes) ...{
+      for (final like in seedLikes) ...{
         ..._artistKeysOf(like.artist),
         primaryArtistKey(like.artist),
       },
@@ -1444,7 +1563,7 @@ final class MySpaceController extends Notifier<MySpaceState> {
       // Settings storage is unavailable in isolated tests.
     }
     _likedTitles = {
-      for (final like in likes.take(10)) normalizeText(like.title),
+      for (final like in seedLikes.take(10)) normalizeText(like.title),
     };
     _historyArtists = <String>{
       for (final entry in history) ...{
@@ -1466,11 +1585,27 @@ final class MySpaceController extends Notifier<MySpaceState> {
       final text = '${like.title} ${like.artist}'.toLowerCase();
       return _instrumentalLikeWords.any(text.contains);
     });
+    final favoriteArtists = <String>[];
     try {
-      _favoriteGenres = ref.read(settingsProvider).favoriteGenres.toSet();
+      final settings = ref.read(settingsProvider);
+      _favoriteGenres = settings.favoriteGenres.toSet();
+      for (final artist in settings.favoriteArtists) {
+        final trimmed = artist.trim();
+        if (trimmed.isNotEmpty) favoriteArtists.add(trimmed);
+      }
+      _coldStartWeight = coldStartWeight(
+        likesCount: likes.length,
+        favoriteArtists: favoriteArtists,
+      );
     } catch (_) {
       _favoriteGenres = <String>{};
+      _coldStartWeight = coldStartWeight(likesCount: likes.length);
     }
+    final favoriteKeys = <String>{
+      for (final artist in favoriteArtists) favoriteArtistKey(artist),
+    }..remove('');
+    _totalSignals = likes.length + favoriteKeys.length;
+    _coldStartWeight = coldStartWeightForSignals(_totalSignals);
     _externalTracks.clear();
     for (final entry in history) {
       final key =
@@ -1497,38 +1632,27 @@ final class MySpaceController extends Notifier<MySpaceState> {
     // when the user has no likes yet, so random old artists cannot flood the
     // wave.
     final weight = <String, int>{};
-    for (final like in likes) {
+    for (final like in seedLikes) {
       final key = normalizeText(like.artist);
       if (key.isEmpty) continue;
       weight.update(key, (value) => value + 1, ifAbsent: () => 1);
     }
-    if (weight.isEmpty) {
-      for (final entry in history.take(20)) {
-        final key = normalizeText(entry.artist);
-        if (key.isEmpty) continue;
-        weight.update(key, (value) => value + 1, ifAbsent: () => 1);
-      }
-    }
     final ordered = weight.entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));
+    // With signals the graph is seeded by artists from liked tracks and by the
+    // favorite artists picked during onboarding; history is not a seed.
     final artists = <String>[
       for (final entry in ordered.take(_seedLimit))
         _originalName(entry.key, likes, history),
     ];
-    // Favorite artists picked during onboarding seed the very first wave,
-    // even before the user has any likes or history.
-    try {
-      for (final artist in ref.read(settingsProvider).favoriteArtists) {
-        final trimmed = artist.trim();
-        if (trimmed.isEmpty) continue;
-        if (!artists.any(
-          (name) => normalizeText(name) == normalizeText(trimmed),
-        )) {
-          artists.add(trimmed);
-        }
+    for (final artist in favoriteArtists) {
+      final trimmed = artist.trim();
+      if (trimmed.isEmpty) continue;
+      if (!artists.any(
+        (name) => normalizeText(name) == normalizeText(trimmed),
+      )) {
+        artists.add(trimmed);
       }
-    } catch (_) {
-      // Settings storage is unavailable in isolated tests.
     }
 
     // Russian UI with no fixed language filter: the start of the wave leans
@@ -1536,20 +1660,54 @@ final class MySpaceController extends Notifier<MySpaceState> {
     _ruStartupPriority =
         _preferredRuLocale() && state.language == LanguageFilter.any;
 
-    // Cold start: no likes and no history. Pull popular chart tracks from
-    // YouTube Music and use 3-5 of them as radio seeds.
-    if (artists.isEmpty && state.familiarity != Familiarity.discover) {
-      await _loadColdStartSeeds(artists);
+    // Zero-signal profile: the only cold-start path. The seed pool is built
+    // from onboarding artists' top-3 tracks; never from charts or history.
+    // The Sleep preset is a soundscape wave and skips the artist graph.
+    if (state.mood == Mood.sleep) {
+      _queries = _moodQueries();
+      if (state.language == LanguageFilter.ru) {
+        _queries = [for (final q in _queries) '$q русский'];
+      }
+      _cursor = 0;
+      _expansions = 0;
+      _logDebug('plan built: sleep preset queries=${_queries.length}');
+      return;
     }
-    // Radio mixes (RDAMVM...) around liked tracks and chart seeds give
-    // similar artists and songs, not a flood of one liked artist.
-    // When a fast open source already gave cold-start seeds, start the first
-    // track immediately instead of waiting for radio graphs.
-    final fastColdStart =
-        _seedTracks.isNotEmpty &&
-        (_activeSource?.kind == RecommendationSourceKind.deezer ||
-            _activeSource?.kind == RecommendationSourceKind.rusmp3);
-    if (!fastColdStart) await _preloadRadio(likes, history);
+    if (_totalSignals == 0 && state.familiarity != Familiarity.discover) {
+      await _loadColdStartSeeds(artists);
+    } else {
+      // Signaled profile: build the wave from the artist graph seeded by
+      // favorite artists and artists from liked tracks.
+      await _preloadRadio(likes, history, artists);
+    }
+
+    // With signals the wave is built purely from liked artists/tracks and
+    // favorite artists; no broad genre/mood/skew queries are added.
+    if (_totalSignals >= 1 && state.familiarity != Familiarity.discover) {
+      final signaled = <String>[];
+      final seenSignaled = <String>{};
+      void addSignaled(String value) {
+        final trimmed = value.trim();
+        if (trimmed.isEmpty) return;
+        if (seenSignaled.add(trimmed.toLowerCase())) signaled.add(trimmed);
+      }
+
+      for (final like in likes.take(10)) {
+        addSignaled('${like.artist} ${like.title}');
+        addSignaled(like.artist);
+      }
+      for (final artist in artists) {
+        addSignaled(artist);
+      }
+      _queries = signaled;
+      _cursor = 0;
+      _expansions = 0;
+      _logDebug(
+        'plan built: signaled graph queries=${_queries.length} '
+        'signals=$_totalSignals artists=${artists.length}',
+      );
+      return;
+    }
 
     // Taste queries come directly from liked tracks and favorite artists.
     final tasteQueries = <String>[];
@@ -1804,11 +1962,12 @@ final class MySpaceController extends Notifier<MySpaceState> {
     return out;
   }
 
-  /// Fetches radio mixes for liked tracks and chart seeds when the source
-  /// supports YouTube Music Radio (`RDAMVM...`).
+  /// Loads the graph around liked tracks and seed artists when the source
+  /// supports YouTube Music Radio or the Deezer artist graph.
   Future<void> _preloadRadio(
     List<Like> likes,
     List<HistoryEntry> history,
+    List<String> seedArtists,
   ) async {
     List<RecommendationSourceEntry> sources;
     try {
@@ -1828,7 +1987,7 @@ final class MySpaceController extends Notifier<MySpaceState> {
       }
     }
 
-    for (final like in likes.take(3)) {
+    for (final like in likes.take(4)) {
       addSeed(like.source, like.sourceId);
     }
     for (final seed in _seedTracks.take(2)) {
@@ -1838,39 +1997,37 @@ final class MySpaceController extends Notifier<MySpaceState> {
       addSeed(item.source, item.sourceId);
     }
 
-    final seedArtists = <String>[];
-    void addArtist(String raw) {
+    final graphArtists = <String>[];
+    final seenArtists = <String>{};
+    for (final raw in seedArtists) {
       final name = raw.trim();
-      if (name.isEmpty) return;
-      final key = normalizeText(name);
-      if (seedArtists.any((existing) => normalizeText(existing) == key)) {
-        return;
-      }
-      seedArtists.add(name);
+      if (name.isEmpty) continue;
+      if (seenArtists.add(normalizeText(name))) graphArtists.add(name);
     }
 
-    for (final like in likes.take(3)) {
-      addArtist(like.artist);
-    }
-    for (final item in history.take(3)) {
-      addArtist(item.artist);
-    }
     const maxPerSource = 20;
     final russianContext = state.language == LanguageFilter.ru;
 
     final radioWatch = Stopwatch()..start();
-    Duration radioBudget() {
-      final left = _fastSourceDeadline - radioWatch.elapsed;
+    Duration slowBudget() {
+      final left = _remainingSlowBudget();
+      return left ?? Duration.zero;
+    }
+
+    Duration fastBudget() {
+      final left = const Duration(milliseconds: 4000) - radioWatch.elapsed;
       return left > Duration.zero ? left : Duration.zero;
     }
 
     Future<int> runSeeds(
       Future<List<SourceTrack>> Function(String seed) loader,
-      List<String> seeds,
-    ) async {
+      List<String> seeds, {
+      int maxSeeds = 3,
+      required Duration Function() budgetFor,
+    }) async {
       var loaded = 0;
-      for (final seed in seeds.take(2)) {
-        final budget = radioBudget();
+      for (final seed in seeds.take(maxSeeds)) {
+        final budget = budgetFor();
         if (budget <= Duration.zero) return loaded;
         try {
           final tracks = await loader(seed).timeout(budget);
@@ -1891,26 +2048,26 @@ final class MySpaceController extends Notifier<MySpaceState> {
 
     // Once a source feeds this wave it stays pinned: a fallback graph must
     // never inject its tracks into a wave recommended by another service.
-    // While YouTube Music/InnerTube is available, only its graph is allowed:
-    // a failed YouTube Music radio must not let Deezer or SoundCloud pre-pin
-    // the wave before search has decided which service works.
-    // Once a source feeds this wave it stays pinned: a fallback graph must
-    // never inject its tracks into a wave recommended by another service.
     final pinned = _activeSource;
     final candidates = pinned != null
         ? sources.where((entry) => entry.kind == pinned.kind).toList()
         : sources;
     for (final entry in candidates) {
-      if (radioBudget() <= Duration.zero) return;
+      final budgetFor = _isSlowSource(entry.kind) ? slowBudget : fastBudget;
+      if (budgetFor() <= Duration.zero) return;
       final seeds = entry.kind == RecommendationSourceKind.soundcloud
           ? scSeedIds
           : ytSeedIds;
       var loaded = 0;
       if (entry.radioLoader != null && seeds.isNotEmpty) {
-        loaded += await runSeeds(entry.radioLoader!, seeds);
+        loaded += await runSeeds(
+          entry.radioLoader!,
+          seeds,
+          budgetFor: budgetFor,
+        );
       }
       if (loaded == 0 && entry.relatedChainLoader != null && seeds.isNotEmpty) {
-        final budget = radioBudget();
+        final budget = budgetFor();
         if (budget <= Duration.zero) return;
         try {
           final tracks = await entry.relatedChainLoader!(seeds.take(5).toList())
@@ -1927,38 +2084,21 @@ final class MySpaceController extends Notifier<MySpaceState> {
         }
       }
       if (loaded == 0 && entry.relatedLoader != null && seeds.isNotEmpty) {
-        loaded += await runSeeds(entry.relatedLoader!, seeds);
+        loaded += await runSeeds(
+          entry.relatedLoader!,
+          seeds,
+          budgetFor: budgetFor,
+        );
       }
       if (loaded == 0 &&
           entry.artistRadioLoader != null &&
-          seedArtists.isNotEmpty) {
-        loaded += await runSeeds(entry.artistRadioLoader!, seedArtists);
-      }
-      // Genre/new/similar sections and radio endpoints. The selected genre
-      // comes first so switching it visibly changes the wave; onboarding
-      // favorite genres only act as a fallback when the user picked no genre.
-      if (entry.genreRadioLoader != null) {
-        final genres = <String>[
-          if (state.genre.isNotEmpty) state.genre,
-          for (final genre in _favoriteGenres)
-            if (genre != state.genre) genre,
-        ];
-        for (final genre in genres.take(2)) {
-          final budget = radioBudget();
-          if (budget <= Duration.zero) return;
-          try {
-            final tracks = await entry.genreRadioLoader!(genre).timeout(budget);
-            if (tracks.isEmpty) continue;
-            loaded += await _addScored(
-              tracks,
-              russianContext: russianContext,
-              fromRadio: true,
-            );
-            if (loaded >= maxPerSource) break;
-          } catch (error) {
-            _logWarning('genre radio failed for $genre: $error');
-          }
-        }
+          graphArtists.isNotEmpty) {
+        loaded += await runSeeds(
+          entry.artistRadioLoader!,
+          graphArtists,
+          maxSeeds: 4,
+          budgetFor: budgetFor,
+        );
       }
       if (loaded > 0) {
         // A fast source may already be pinned while this graph was loading.
@@ -1969,45 +2109,66 @@ final class MySpaceController extends Notifier<MySpaceState> {
     }
   }
 
+  /// Builds the zero-signal start pool strictly from the top-3 popular tracks
+  /// of onboarding artists for the app locale.
   Future<void> _loadColdStartSeeds(List<String> artists) async {
-    List<SourceTrack> chartTracks = const <SourceTrack>[];
+    List<RecommendationSourceEntry> sources;
     try {
-      final sources = await _ensureSources();
-      final pinned = _activeSource;
-      final candidates = pinned != null
-          ? sources.where((entry) => entry.kind == pinned.kind).toList()
-          : sources;
-      for (final entry in candidates) {
-        final loader = entry.chartLoader;
-        if (loader == null) continue;
-        Duration budget;
-        if (_isSlowSource(entry.kind)) {
-          final left = _remainingSlowBudget();
-          if (left == null) continue;
-          budget = left;
-        } else {
-          budget = _fastSourceDeadline;
-        }
-        try {
-          chartTracks = await loader().timeout(budget);
-        } on TimeoutException {
-          _logWarning('chart loader ${entry.kind.name} timed out');
-          chartTracks = const <SourceTrack>[];
-        } catch (error) {
-          _logWarning('chart loader failed: $error');
-          chartTracks = const <SourceTrack>[];
-        }
-        if (chartTracks.isNotEmpty) {
-          _activeSource = entry;
-          break;
-        }
-      }
+      sources = await _ensureSources();
     } catch (error) {
       _logWarning('cold start sources unavailable: $error');
-      chartTracks = const <SourceTrack>[];
+      return;
     }
-    if (chartTracks.isEmpty) return;
-    final seeds = pickColdStartSeeds(chartTracks);
+    RecommendationSourceEntry? entry;
+    for (final source in sources) {
+      if (source.artistTopLoader == null) continue;
+      if (entry == null || source.kind == RecommendationSourceKind.deezer) {
+        entry = source;
+      }
+    }
+    final loader = entry?.artistTopLoader;
+    if (entry == null || loader == null) return;
+
+    final russian = _preferredRuLocale();
+    final pool = onboardingArtists(russian: russian);
+    final perArtist = await Future.wait(<Future<List<SourceTrack>>>[
+      for (final artist in pool)
+        () async {
+          try {
+            final tracks = await loader(artist)
+                .timeout(const Duration(seconds: 3));
+            return tracks
+                .where(passesColdStartFilter)
+                .take(3)
+                .toList(growable: false);
+          } catch (_) {
+            return const <SourceTrack>[];
+          }
+        }(),
+    ]);
+    // Interleave top tracks so the pool spans artists/genres instead of
+    // taking everything from the first artist only.
+    final candidates = <SourceTrack>[];
+    final seen = <String>{};
+    for (var round = 0; round < 3; round++) {
+      for (final tracks in perArtist) {
+        if (round >= tracks.length) continue;
+        final track = tracks[round];
+        if (seen.add('${track.source}:${track.id}')) candidates.add(track);
+      }
+    }
+    if (candidates.isEmpty) return;
+    final seeds = pickColdStartSeeds(candidates);
+    if (seeds.isEmpty) return;
+    _activeSource = entry;
+    _addColdStartSeeds(seeds.toList(growable: false), artists);
+    _logDebug(
+      'cold start pool: ${seeds.length} seeds from ${pool.length} '
+      'onboarding artists (ru=$russian)',
+    );
+  }
+
+  void _addColdStartSeeds(List<SourceTrack> seeds, List<String> artists) {
     if (seeds.isEmpty) return;
     _seedTracks.addAll(seeds);
     for (final seed in seeds) {
@@ -2112,6 +2273,20 @@ final class MySpaceController extends Notifier<MySpaceState> {
   /// electronic/rock when no genre is chosen): never calm/ambient/piano.
   List<String> _moodQueries() {
     final mood = state.mood;
+    if (mood == Mood.sleep) {
+      // Sleep preset: calming noise colours, weather, water, fire and sleepy
+      // ambient; never regular songs.
+      return const [
+        'white noise sleep',
+        'brown noise sleep',
+        'pink noise sleep',
+        'rain sounds for sleep',
+        'thunderstorm rain sleep',
+        'ocean waves sleep',
+        'fireplace crackling sleep',
+        'sleepy ambient music',
+      ];
+    }
     if (state.genre.isNotEmpty) {
       final term = genreQueryTerm(state.genre);
       if (mood != Mood.any) {
@@ -2166,6 +2341,7 @@ final class MySpaceController extends Notifier<MySpaceState> {
     _emittedCount = 0;
     _emittedRussianCount = 0;
     _ruStartupPriority = false;
+    _totalSignals = 0;
   }
 
   void _logDebug(String message) {

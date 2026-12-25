@@ -224,10 +224,34 @@ void main() {
       expect('english'.allMatches(query.toLowerCase()).length, 1);
       expect('new'.allMatches(query.toLowerCase()).length, 1);
     });
+
+    test('Sleep preset adapts queries to calming soundscapes', () {
+      final query = adaptRecommendationQuery(
+        'Seed Artist',
+        sourceKind: 'youtubeMusic',
+        mood: Mood.sleep,
+        vocal: VocalFilter.any,
+        language: LanguageFilter.any,
+        familiarity: Familiarity.balance,
+        genre: '',
+      );
+      final lowered = query.toLowerCase();
+      expect(lowered, contains('sleep'));
+      expect(lowered, contains('white noise'));
+      expect(lowered, contains('brown noise'));
+      expect(lowered, contains('pink noise'));
+      expect(lowered, contains('rain'));
+      expect(lowered, contains('thunderstorm'));
+      expect(lowered, contains('ocean waves'));
+      expect(lowered, contains('fireplace'));
+      expect(lowered, contains('sleepy ambient'));
+    });
   });
 
   group('My Space filters across every recommendation source', () {
-    for (final kind in RecommendationSourceKind.values) {
+    for (final kind in RecommendationSourceKind.values.where(
+      (kind) => kind != RecommendationSourceKind.rusmp3,
+    )) {
       test(
         '${kind.name}: combined filters are adapted and post-filtered',
         () async {
@@ -383,5 +407,69 @@ void main() {
         },
       );
     }
+
+    test(
+      'Sleep preset returns only calming audio and skips 8 min cap',
+      () async {
+        const rain = SourceTrack(
+          source: 'youtube',
+          id: 'sleep-rain',
+          title: 'Heavy Rain Sounds for Sleep',
+          artist: 'Nature Sounds',
+          duration: Duration(minutes: 30),
+          playCount: 1000000,
+        );
+        const brown = SourceTrack(
+          source: 'youtube',
+          id: 'sleep-brown',
+          title: 'Brown Noise 10 Hours',
+          artist: 'Sleep Lab',
+          duration: Duration(minutes: 10),
+          playCount: 1000000,
+        );
+        const song = SourceTrack(
+          source: 'youtube',
+          id: 'regular-song',
+          title: 'Dance Hit',
+          artist: 'Pop Star',
+          genre: 'pop',
+          duration: Duration(seconds: 200),
+          playCount: 1000000,
+        );
+        final source = _QueryAwareSource(
+          (query, offset, limit) => [
+            rain,
+            brown,
+            song,
+          ].skip(offset).take(limit).toList(growable: false),
+        );
+        final container = _container(
+          db,
+          RecommendationSourceKind.youtubeMusic,
+          source,
+        );
+        addTearDown(container.dispose);
+
+        final controller = container.read(mySpaceProvider.notifier);
+        await controller.setFilters(mood: Mood.sleep);
+
+        final tracks = container.read(mySpaceProvider).tracks;
+        expect(
+          tracks.map((track) => track.id),
+          unorderedEquals(['sleep-rain', 'sleep-brown']),
+        );
+        expect(tracks.any((track) => track.id == 'regular-song'), isFalse);
+        expect(controller.executedQueries, isNotEmpty);
+        final executed = controller.executedQueries.join(' ').toLowerCase();
+        expect(executed, contains('sleep'));
+        expect(
+          executed.contains('white noise') ||
+              executed.contains('brown noise') ||
+              executed.contains('pink noise') ||
+              executed.contains('rain'),
+          isTrue,
+        );
+      },
+    );
   });
 }

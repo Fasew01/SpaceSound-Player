@@ -182,12 +182,43 @@ final class SettingsRepository {
   /// Opens the real storage: preferences plus the platform key store.
   static Future<SettingsRepository> create() async {
     const secure = FlutterSecureStorage();
+    final prefs = await SharedPreferences.getInstance();
+    await migrateLegacyProxyPassword(
+      prefs,
+      readSecure: () => secure.read(key: _proxyPasswordKey),
+      writeSecure: (value) =>
+          secure.write(key: _proxyPasswordKey, value: value),
+    );
     return SettingsRepository(
-      prefs: await SharedPreferences.getInstance(),
+      prefs: prefs,
       readProxyPassword: () => secure.read(key: _proxyPasswordKey),
       writeProxyPassword: (value) =>
           secure.write(key: _proxyPasswordKey, value: value),
     );
+  }
+
+  /// Moves a proxy password that an old build kept in plain preferences into
+  /// the secure store.
+  ///
+  /// The plain copy is always removed when it is found. A password that is
+  /// already in the secure store wins, so the soft migration never resets a
+  /// saved setting.
+  static Future<void> migrateLegacyProxyPassword(
+    SharedPreferences prefs, {
+    required Future<String?> Function() readSecure,
+    required Future<void> Function(String value) writeSecure,
+  }) async {
+    final legacy = prefs.getString(_proxyPasswordKey);
+    if (legacy == null || legacy.isEmpty) return;
+    try {
+      final existing = await readSecure();
+      if (existing == null || existing.isEmpty) {
+        await writeSecure(legacy);
+      }
+      await prefs.remove(_proxyPasswordKey);
+    } catch (_) {
+      // Secure storage may be unavailable; keep the value for another try.
+    }
   }
 
   /// Reads the saved settings. Missing values fall back to defaults.
@@ -287,6 +318,24 @@ final class SettingsRepository {
     double seconds,
   ) async {
     await prefs.setDouble(lyricsOffsetKey(title, artist), seconds);
+  }
+
+  /// Key for the chosen lyrics variant index of one track.
+  static String lyricsVariantKey(String title, String artist) {
+    final safeTitle = title.trim().toLowerCase();
+    final safeArtist = artist.trim().toLowerCase();
+    return 'lyrics.variant.$safeTitle|$safeArtist';
+  }
+
+  /// Reads the saved lyrics variant index for [title] + [artist].
+  int loadLyricsVariant(String title, String artist) {
+    final value = prefs.getInt(lyricsVariantKey(title, artist)) ?? 0;
+    return value < 0 ? 0 : value;
+  }
+
+  /// Persists the chosen lyrics variant index for [title] + [artist].
+  Future<void> saveLyricsVariant(String title, String artist, int index) async {
+    await prefs.setInt(lyricsVariantKey(title, artist), index < 0 ? 0 : index);
   }
 
   /// Saves only the player volume and mute state, without touching the rest

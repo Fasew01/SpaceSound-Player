@@ -155,8 +155,13 @@ void main() {
 
     final controller = local.read(playbackProvider.notifier);
     await controller.playAll(_tracks);
+    // Background prefetch only starts once the current track is really
+    // playing (position >= 500 ms), never during the startup resolution.
+    expect(prefetched, isEmpty);
+    engine.position.add(const Duration(milliseconds: 500));
+    await Future<void>.delayed(Duration.zero);
 
-    // The prefetch starts right after the current track begins and does not
+    // The prefetch starts after the current track is playing and does not
     // block playback or the next switch.
     expect(prefetched.single.sourceId, '2');
     await controller.next();
@@ -166,7 +171,7 @@ void main() {
     await Future<void>.delayed(Duration.zero);
   });
 
-  test('prefetches the next five queue tracks in the background', () async {
+  test('prefetches only the next two queue tracks after 500 ms', () async {
     final prefetched = <TrackRef>[];
     final gate = Completer<bool>();
     final tracks = [
@@ -195,8 +200,14 @@ void main() {
 
     final controller = local.read(playbackProvider.notifier);
     await controller.playAll(tracks);
+    engine.position.add(const Duration(milliseconds: 400));
+    await Future<void>.delayed(Duration.zero);
+    expect(prefetched, isEmpty);
+    engine.position.add(const Duration(milliseconds: 500));
+    await Future<void>.delayed(Duration.zero);
 
-    expect(prefetched.map((ref) => ref.sourceId), ['2', '3', '4', '5', '6']);
+    // Sequential capped background prefetch: only next[1] and next[2].
+    expect(prefetched.map((ref) => ref.sourceId), ['2', '3']);
     expect(local.read(playbackProvider).current?.id, '1');
     gate.complete(true);
     await Future<void>.delayed(Duration.zero);
@@ -251,6 +262,7 @@ void main() {
 
     final controller = local.read(playbackProvider.notifier);
     await controller.playAll(tracks);
+    engine.position.add(const Duration(milliseconds: 600));
     await Future<void>.delayed(const Duration(milliseconds: 30));
 
     final state = local.read(playbackProvider);
@@ -296,6 +308,7 @@ void main() {
       addTearDown(local.dispose);
 
       await local.read(playbackProvider.notifier).playAll(tracks);
+      engine.position.add(const Duration(milliseconds: 600));
       await Future<void>.delayed(const Duration(milliseconds: 30));
 
       final state = local.read(playbackProvider);
@@ -308,6 +321,53 @@ void main() {
       expect(saved.map((item) => item.sourceId), ['1', '2', '5', '6']);
     },
   );
+
+  test('removing an unavailable upcoming track while playing keeps the current '
+      'index and never reloads or advances', () async {
+    final attempts = <String>[];
+    final tracks = [
+      for (var i = 1; i <= 5; i++)
+        SourceTrack(
+          source: 'soundcloud',
+          id: '$i',
+          title: 'Track $i',
+          artist: 'Artist $i',
+          duration: const Duration(seconds: 200),
+        ),
+    ];
+    final local = ProviderContainer(
+      overrides: [
+        audioEngineProvider.overrideWithValue(engine),
+        databaseProvider.overrideWithValue(db),
+        streamPrefetcherProvider.overrideWith(
+          (ref) => (track) async {
+            attempts.add(track.sourceId);
+            return track.sourceId != '4';
+          },
+        ),
+      ],
+    );
+    addTearDown(local.dispose);
+
+    final controller = local.read(playbackProvider.notifier);
+    // Start on track 3 so the removed future track (4) shifts the tail
+    // right after the current index.
+    await controller.playAll(tracks, index: 2);
+    engine.position.add(const Duration(milliseconds: 900));
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+
+    final state = local.read(playbackProvider);
+    expect(state.current?.id, '3');
+    expect(state.index, 2);
+    expect(state.queue.map((track) => track.id), ['1', '2', '3', '5']);
+    expect(state.playing, isTrue);
+    expect(state.pending, isFalse);
+    expect(state.connectionLost, isFalse);
+    // Only the initial load of track 3 happened: no reload and no false
+    // transition to track 5.
+    expect(engine.loaded.map((ref) => ref.sourceId), ['3']);
+    expect(attempts, containsAll(['4', '5']));
+  });
 
   test('a stale load cannot overwrite a newer skipped track', () async {
     final gate = Completer<void>();
